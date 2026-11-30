@@ -32,6 +32,7 @@ public sealed class ProjectDefinition : Bindable
 public sealed class TemplateDefinition : Bindable
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public string Kind { get; set; } = "set";
     private string code = "new.template", execute = "dbo.usp_Import", displayName = "", description = "";
     private int version = 1;
     private bool transactionEnabled = true;

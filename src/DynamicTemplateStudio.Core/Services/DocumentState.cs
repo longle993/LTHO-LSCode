@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicTemplateStudio.Core.Models;
 
 namespace DynamicTemplateStudio.Core.Services;
@@ -7,6 +8,14 @@ public static class DocumentState
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
     public static string Capture(ProjectDefinition project) => JsonSerializer.Serialize(project, Options);
+    public static string CaptureForStorage(ProjectDefinition project)
+    {
+        var document = JsonSerializer.SerializeToNode(project, Options)!.AsObject();
+        if (document[nameof(ProjectDefinition.Templates)] is JsonArray templates)
+            foreach (var template in templates.OfType<JsonObject>())
+                template.Remove(nameof(TemplateDefinition.SampleJson));
+        return document.ToJsonString(Options);
+    }
     public static ProjectDefinition Restore(string json) => JsonSerializer.Deserialize<ProjectDefinition>(json, Options) ?? throw new InvalidDataException("Invalid draft.");
     public static T Clone<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;
 }

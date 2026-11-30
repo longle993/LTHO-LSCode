@@ -11,16 +11,29 @@ type KeyPair = { column: string; references: string };
 type ParentKey = { strategy: string; column: string; references: string; pairs: KeyPair[] };
 type StudioTable = { name: string; from: string; mode: string; parent?: string; rowKey?: boolean;
   parentKey?: ParentKey; columns: Field[] };
-type Template = { templateCode: string; execute: string; sampleJson: string; tables: StudioTable[];
+type TemplateKind = "get" | "set";
+type TemplateFilter = "all" | TemplateKind;
+type Template = { templateCode: string; kind?: TemplateKind; execute: string; sampleJson: string; tables: StudioTable[];
   id?: string; displayName?: string; description?: string; version?: number; transactionEnabled?: boolean };
-type Project = { projectName: string; templates: Template[] };
-type SaveIssue = { templateCode: string; table: string; field: string; tableIndex?: number | null;
+type Project = { projectName: string; description?: string; templates: Template[] };
+type SaveIssue = { templateCode: string; templateKind?: TemplateKind; table: string; field: string; tableIndex?: number | null;
   fieldIndex?: number | null; location: string; message: string };
 type SaveResult = { valid: boolean; issues: SaveIssue[] };
 type Preview = { json?: string; diagnostics: { message: string; table: string; field: string; isWarning: boolean }[];
   tables?: Record<string, Record<string, unknown>[]>; truncated?: boolean };
 const views = [["fields", "Thiết kế"], ["json", "JSON Preview"], ["mapping", "Test Mapping"]] as const;
 const sqlTypes = ["char", "varchar", "nvarchar", "smalldatetime", "bit", "numeric", "int"];
+const templateKinds = [{ value: "get", label: "GET" }, { value: "set", label: "SET" }];
+const kindOf = (template: Template) => template.kind ?? "set";
+const inFilter = (template: Template, filter: TemplateFilter) => filter === "all" || kindOf(template) === filter;
+const sameTemplate = (left: Template, right: Template) => kindOf(left) === kindOf(right) &&
+  (Boolean(left.id && left.id === right.id) || left.templateCode.toLowerCase() === right.templateCode.toLowerCase());
+const belongsTo = (issue: SaveIssue, template: Template | undefined) => template &&
+  issue.templateCode === template.templateCode && (issue.templateKind ?? "set") === kindOf(template);
+function durableProject(project: Project | undefined) {
+  if (!project) return undefined;
+  return JSON.stringify({ ...project, templates: project.templates.map(({ sampleJson: _sample, ...template }) => template) });
+}
 
 export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   confirm: (message: string) => Promise<boolean>;
@@ -40,14 +53,17 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   const [saveIssues, setSaveIssues] = useState<SaveIssue[]>([]);
   const [issueTarget, setIssueTarget] = useState<{ location: string; field?: number }>();
   const latestProject = useRef<Project | undefined>(undefined);
+  const latestSavedProject = useRef<Project | undefined>(undefined);
   const attemptedAutoSave = useRef<Project | undefined>(undefined);
   const pendingAutoSave = useRef<Promise<void> | undefined>(undefined);
   const [templateIndex, selectTemplate] = useState(0);
+  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>("all");
   const [tableIndex, selectTable] = useState(0);
   const [view, setView] = useState<"fields" | "json" | "mapping">("fields");
   const [preview, setPreview] = useState<Preview>();
   const [status, setStatus] = useState("");
   const [newTemplateCode, setNewTemplateCode] = useState<string>();
+  const [newTemplateKind, setNewTemplateKind] = useState<TemplateKind>("set");
   const [newTemplateError, setNewTemplateError] = useState("");
   const [fieldIndex, selectField] = useState<number>();
   const [settingsOpen, setSettingsOpen] = useState(true);
@@ -62,7 +78,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   useEffect(() => onBusy(task.busy), [onBusy, task.busy]);
   const template = project?.templates[templateIndex];
   const table = template?.tables[tableIndex];
-  const templateIssues = saveIssues.filter((issue) => issue.templateCode === template?.templateCode);
+  const templateIssues = saveIssues.filter((issue) => belongsTo(issue, template));
   const tableIssues = templateIssues.filter((issue) => issue.table === table?.name &&
     (issue.tableIndex == null || issue.tableIndex === tableIndex));
   const fieldIssues = (index: number) => tableIssues.filter((issue) => issue.field === table?.columns[index]?.name &&
@@ -113,8 +129,9 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   function apply(next: Project) {
     latestProject.current = next;
     setProject(next);
-    const changed = next !== savedProject && JSON.stringify(next) !== JSON.stringify(savedProject);
-    const hasPendingChanges = changed || (pendingAutoSave.current !== undefined && next !== attemptedAutoSave.current);
+    const changed = next !== savedProject && durableProject(next) !== durableProject(savedProject);
+    const hasPendingChanges = changed || (pendingAutoSave.current !== undefined &&
+      durableProject(next) !== durableProject(attemptedAutoSave.current));
     setDirty(hasPendingChanges);
     onDirty(hasPendingChanges);
     setPreview(undefined);
@@ -125,25 +142,27 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     setRedo([]);
     apply(next);
   }
+  function restoreTemplateSelection(snapshot: Project) {
+    const selected = snapshot.templates[templateIndex];
+    const index = selected && inFilter(selected, templateFilter) ? templateIndex :
+      snapshot.templates.findIndex((item) => inFilter(item, templateFilter));
+    selectTemplate(index);
+    selectTable(Math.min(tableIndex, Math.max(0, (snapshot.templates[index]?.tables.length ?? 0) - 1)));
+    setChecked([]); selectField(undefined); setRename(undefined);
+  }
   function undo() {
     if (!project || !history.length) return;
     setRedo((old) => [...old, project]);
     setHistory(history.slice(0, -1));
     apply(history[history.length - 1]);
-    const snapshot = history[history.length - 1];
-    const index = Math.min(templateIndex, Math.max(0, snapshot.templates.length - 1));
-    selectTemplate(index); selectTable(Math.min(tableIndex, Math.max(0, (snapshot.templates[index]?.tables.length ?? 0) - 1)));
-    setChecked([]); selectField(undefined); setRename(undefined);
+    restoreTemplateSelection(history[history.length - 1]);
   }
   function redoChange() {
     if (!project || !redo.length) return;
     setHistory((old) => [...old.slice(-49), project]);
     setRedo(redo.slice(0, -1));
     apply(redo[redo.length - 1]);
-    const snapshot = redo[redo.length - 1];
-    const index = Math.min(templateIndex, Math.max(0, snapshot.templates.length - 1));
-    selectTemplate(index); selectTable(Math.min(tableIndex, Math.max(0, (snapshot.templates[index]?.tables.length ?? 0) - 1)));
-    setChecked([]); selectField(undefined); setRename(undefined);
+    restoreTemplateSelection(redo[redo.length - 1]);
   }
   function editTemplate(update: (value: Template) => Template) {
     if (!project) return;
@@ -170,13 +189,14 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     const selectedProject = opened.draft && await confirm("Mở bản nháp Studio đã lưu?") ? opened.draft : opened.project;
     const openedDraft = selectedProject === opened.draft;
     latestProject.current = selectedProject;
+    latestSavedProject.current = opened.project;
     attemptedAutoSave.current = openedDraft ? selectedProject : undefined;
     setAutoSaveError("");
     setSaveIssues([]);
     setProject(selectedProject);
     setSavedProject(opened.project);
     setHistory([]); setRedo([]); setChecked([]);
-    selectTemplate(0); selectTable(0); setView("fields");
+    setTemplateFilter("all"); selectTemplate(0); selectTable(0); setView("fields");
     setPreview(undefined); setDirty(openedDraft); onDirty(openedDraft);
     setStatus(opened.skippedTemplates?.length
       ? `Không đọc được template: ${opened.skippedTemplates.join(", ")}.`
@@ -185,8 +205,9 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   function markSaved(snapshot: Project) {
     const current = latestProject.current;
     if (!current) return;
+    latestSavedProject.current = snapshot;
     setSavedProject(snapshot);
-    const changed = current !== snapshot && JSON.stringify(current) !== JSON.stringify(snapshot);
+    const changed = current !== snapshot && durableProject(current) !== durableProject(snapshot);
     setDirty(changed); onDirty(changed);
   }
   const save = () => task.run(async () => {
@@ -204,14 +225,21 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     await pendingAutoSave.current;
     setAutoSaveError("");
     const result = await request<SaveResult & { project: Project }>("templateStudio.saveTemplate", { project, template: templateIndex });
-    if (result.valid) markSaved(result.project);
-    setSaveIssues((previous) => result.valid ? previous.filter((item) => item.templateCode !== template.templateCode) : result.issues);
+    const saved = latestSavedProject.current ?? result.project;
+    const templates = [...saved.templates];
+    const existing = templates.findIndex((item) => sameTemplate(item, template));
+    if (existing < 0) templates.push(template);
+    else templates[existing] = template;
+    const snapshot = { ...saved, projectName: project.projectName, description: project.description, templates };
+    if (result.valid) markSaved(snapshot);
+    setSaveIssues((previous) => result.valid ? previous.filter((item) => !belongsTo(item, template)) : result.issues);
     setStatus(result.valid
-      ? `Đã lưu riêng template ${template.templateCode}.${JSON.stringify(project) !== JSON.stringify(result.project) ? " Các template khác vẫn còn thay đổi." : ""}`
+      ? `Đã lưu riêng template ${template.templateCode}.${durableProject(project) !== durableProject(snapshot) ? " Các template khác vẫn còn thay đổi." : ""}`
       : "");
   });
   useEffect(() => {
-    if (!autosave || !project || !dirty || autoSaving || task.busy || confirming || attemptedAutoSave.current === project) return;
+    if (!autosave || !project || !dirty || autoSaving || task.busy || confirming ||
+      durableProject(attemptedAutoSave.current) === durableProject(project)) return;
     const snapshot = project;
     const timer = window.setTimeout(() => {
       if (latestProject.current !== snapshot) return;
@@ -240,7 +268,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     return () => window.clearTimeout(timer);
   }, [autosave, project, dirty, autoSaving, task.busy, confirming]);
   function goToIssue(issue: SaveIssue) {
-    const index = project?.templates.findIndex((item) => item.templateCode === issue.templateCode) ?? -1;
+    const index = project?.templates.findIndex((item) => belongsTo(issue, item)) ?? -1;
     if (!project || index < 0) return;
     const tables = project.templates[index].tables;
     const affectedTable = issue.tableIndex != null && tables[issue.tableIndex]?.name === issue.table
@@ -249,6 +277,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     const affectedField = issue.fieldIndex != null && columns[issue.fieldIndex]?.name === issue.field
       ? issue.fieldIndex : columns.findIndex((item) => item.name === issue.field);
     selectTemplate(index);
+    if (!inFilter(project.templates[index], templateFilter)) setTemplateFilter(kindOf(project.templates[index]));
     selectTable(Math.max(0, affectedTable));
     setView("fields");
     setRename(undefined);
@@ -356,11 +385,25 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     {project && <div className="studio-session">
       <fieldset disabled={task.busy} className="studio-session-controls">
       <div className="tool-toolbar studio-template-toolbar">
-        <Select label="Template" value={String(templateIndex)} disabled={!project.templates.length} floating
+        <Select label="Loại template" value={templateFilter}
+          options={[{ value: "all", label: "Tất cả" }, ...templateKinds]}
+          onChange={(value) => {
+            const filter = value as TemplateFilter;
+            setTemplateFilter(filter);
+            if (!template || !inFilter(template, filter)) {
+              selectTemplate(project.templates.findIndex((item) => inFilter(item, filter)));
+              selectTable(0); setPreview(undefined); setView("fields");
+            }
+          }} />
+        <Select label="Template" value={String(templateIndex)} disabled={!project.templates.some((item) => inFilter(item, templateFilter))} floating
           searchOptions="Tìm template"
-          options={project.templates.map((item, index) => ({ value: String(index), label: item.templateCode }))}
+          options={project.templates.flatMap((item, index) => inFilter(item, templateFilter) ? [{
+            value: String(index), label: templateFilter === "all" ? kindOf(item).toUpperCase() + " · " + item.templateCode : item.templateCode,
+          }] : [])}
           onChange={(value) => { selectTemplate(Number(value)); selectTable(0); setPreview(undefined); setView("fields"); }} />
-        <Button onClick={() => { setNewTemplateError(""); setNewTemplateCode(""); }}>Thêm template</Button>
+        <Button onClick={() => {
+          setNewTemplateError(""); setNewTemplateCode(""); setNewTemplateKind(templateFilter === "get" ? "get" : "set");
+        }}>Thêm template</Button>
       </div>
       </fieldset>
       {template && <div className="studio-tabs" role="tablist" aria-label="Chế độ Studio">
@@ -384,7 +427,8 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
         <ul>
           {saveIssues.map((issue, index) => <li key={index}>
             <Button variant="ghost" disabled={task.busy} onClick={() => goToIssue(issue)}>
-              <strong>{[issue.templateCode, issue.table, issue.field, issue.location].filter(Boolean).join(" › ")}</strong>
+              <strong>{[(issue.templateKind ?? "set").toUpperCase() + " · " + issue.templateCode,
+                issue.table, issue.field, issue.location].filter(Boolean).join(" › ")}</strong>
               <span>{issue.message}</span>
             </Button>
           </li>)}
@@ -556,6 +600,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
       {template && view === "mapping" && <fieldset className="studio-preview" disabled={task.busy}>
         <label>Dữ liệu mẫu <textarea className="block w-full font-mono" rows={8} value={template.sampleJson}
           onChange={(event) => editTemplate((value) => ({ ...value, sampleJson: event.target.value }))} /></label>
+        <small className="muted">Thay đổi dữ liệu mẫu chỉ dùng trong phiên này.</small>
         <div className="tool-toolbar">
           <Button variant="primary" onClick={() => void inspect("mapping")}>Chạy mapping</Button>
           <Button onClick={() => void task.run(async () => {
@@ -606,16 +651,19 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
         event.preventDefault();
         const templateCode = newTemplateCode.trim();
         if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(templateCode) ||
-          project.templates.some(item => item.templateCode.toLowerCase() === templateCode.toLowerCase())) {
+          project.templates.some(item => kindOf(item) === newTemplateKind && item.templateCode.toLowerCase() === templateCode.toLowerCase())) {
           setNewTemplateError("Mã template sai định dạng hoặc đã tồn tại.");
           return;
         }
         change({ ...project, templates: [...project.templates,
-          { templateCode, execute: "dbo.usp_Import", sampleJson: "{}", tables: [] }] });
+          { id: crypto.randomUUID(), templateCode, kind: newTemplateKind, execute: "dbo.usp_Import", sampleJson: "{}", tables: [] }] });
+        if (templateFilter !== "all") setTemplateFilter(newTemplateKind);
         selectTemplate(project.templates.length); selectTable(0); setView("fields");
         setNewTemplateCode(undefined);
       }}>
         <div className="modal-copy">
+          <Select label="Loại template mới" value={newTemplateKind} options={templateKinds}
+            onChange={value => { setNewTemplateKind(value as TemplateKind); setNewTemplateError(""); }} />
           <label>Mã template <input autoFocus value={newTemplateCode}
             onChange={event => { setNewTemplateCode(event.target.value); setNewTemplateError(""); }} /></label>
           {newTemplateError && <p role="alert" className="form-error">{newTemplateError}</p>}

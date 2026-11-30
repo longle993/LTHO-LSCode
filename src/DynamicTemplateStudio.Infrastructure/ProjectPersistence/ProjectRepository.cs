@@ -14,10 +14,45 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
     public Action<string>? AfterCommitFile { get; set; }
     private readonly SemaphoreSlim writes = new(1);
     private readonly Dictionary<string, string> fingerprints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Guid> templateIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> skippedTemplates = [];
-    private readonly HashSet<string> discoveredTemplateCodes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> discoveredTemplates = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<string> SkippedTemplates => skippedTemplates;
-    public IReadOnlySet<string> DiscoveredTemplateCodes => discoveredTemplateCodes;
+    public bool IsDiscovered(TemplateDefinition template) => discoveredTemplates.Contains(TemplatePath(template.Kind, template.TemplateCode));
+
+    private static string TemplateDirectory(string kind) => kind == "get" ? "templates/get" : "templates";
+    private static string TemplatePath(string kind, string code) => TemplateDirectory(kind) + "/" + code + ".json";
+    private static string SamplePath(TemplateDefinition template)
+        => (template.Kind == "get" ? "samples/get/" : "samples/") + template.TemplateCode + ".sample.json";
+    private static bool SameTemplate(TemplateDefinition a, TemplateDefinition b)
+        => a.Kind == b.Kind && a.TemplateCode.Equals(b.TemplateCode, StringComparison.OrdinalIgnoreCase);
+    private static IEnumerable<(string Kind, string Code)> ManifestTemplates(JsonObject manifest)
+        => manifest["templates"]!.AsArray().Select(item => ("set", item!.GetValue<string>()))
+            .Concat((manifest["getTemplates"]?.AsArray() ?? []).Select(item => ("get", item!.GetValue<string>())));
+
+    public async Task<ProjectDefinition> OpenForTemplateSaveAsync(string folder, TemplateDefinition template, CancellationToken cancellation)
+    {
+        var directory = SafePath(folder, TemplateDirectory(template.Kind));
+        var path = templateIds.Keys.FirstOrDefault(file => templateIds[file] == template.Id && fingerprints.ContainsKey(file) &&
+            directory.Equals(Path.GetDirectoryName(file), StringComparison.OrdinalIgnoreCase))
+            ?? SafePath(folder, TemplatePath(template.Kind, template.TemplateCode));
+        var originalFingerprints = new Dictionary<string, string>(fingerprints, StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var project = await OpenAsync(folder, cancellation);
+            var exists = File.Exists(path);
+            if (originalFingerprints.TryGetValue(path, out var expected)
+                ? !exists || Hash(await File.ReadAllTextAsync(path, cancellation)) != expected : exists)
+                throw new IOException($"File changed outside Studio: {path}. Reopen or export a copy.");
+            return project;
+        }
+        finally
+        {
+            // Re-reading the project for a partial save must not mark unseen edits as part of the editing session.
+            fingerprints.Clear();
+            foreach (var (file, fingerprint) in originalFingerprints) fingerprints[file] = fingerprint;
+        }
+    }
     public static string SafePath(string root, string relative)
     {
         root = Path.GetFullPath(root);
@@ -35,51 +70,59 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
         var manifestText = await File.ReadAllTextAsync(manifestPath, cancellation);
         var manifest = JsonNode.Parse(manifestText)!.AsObject();
         if (manifest["schemaVersion"]?.GetValue<int>() != 1) throw new IOException("Unsupported project schema version.");
-        var project = new ProjectDefinition { ProjectName = manifest["projectName"]!.GetValue<string>(), Description = manifest["description"]?.GetValue<string>() ?? "", Extra = manifest.Where(p => !new[] { "projectName", "description", "schemaVersion", "templates" }.Contains(p.Key)).ToDictionary(p => p.Key, p => JsonSerializer.SerializeToElement(p.Value)) };
-        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var project = new ProjectDefinition { ProjectName = manifest["projectName"]!.GetValue<string>(), Description = manifest["description"]?.GetValue<string>() ?? "", Extra = manifest.Where(p => !new[] { "projectName", "description", "schemaVersion", "templates", "getTemplates" }.Contains(p.Key)).ToDictionary(p => p.Key, p => JsonSerializer.SerializeToElement(p.Value)) };
+        var pathsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var templatesWithSampleFile = new HashSet<TemplateDefinition>();
         skippedTemplates.Clear();
-        discoveredTemplateCodes.Clear();
-        foreach (var codeNode in manifest["templates"]!.AsArray())
+        discoveredTemplates.Clear();
+        foreach (var (kind, code) in ManifestTemplates(manifest))
         {
-            var code = codeNode!.GetValue<string>();
-            if (!TemplateValidator.SafeCode(code) || !codes.Add(code)) throw new IOException("Invalid or duplicate template code in manifest.");
-            await LoadTemplateAsync(code);
+            if (!TemplateValidator.SafeCode(code) || !pathsSeen.Add(TemplatePath(kind, code))) throw new IOException("Invalid or duplicate template code in manifest.");
+            await LoadTemplateAsync(kind, code);
         }
 
-        var templateDirectory = SafePath(folder, "templates");
-        if (Directory.Exists(templateDirectory))
+        foreach (var kind in new[] { "set", "get" })
         {
+            var templateDirectory = SafePath(folder, TemplateDirectory(kind));
+            if (!Directory.Exists(templateDirectory)) continue;
             var paths = Directory.EnumerateFiles(templateDirectory, "*.json")
                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase);
             foreach (var path in paths)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var code = Path.GetFileNameWithoutExtension(path);
-                if (codes.Contains(code)) continue;
+                var relative = TemplatePath(kind, code);
+                if (pathsSeen.Contains(relative)) continue;
                 try
                 {
                     if (!TemplateValidator.SafeCode(code)) throw new IOException("Invalid template filename.");
-                    await LoadTemplateAsync(code);
-                    codes.Add(code);
-                    discoveredTemplateCodes.Add(code);
+                    await LoadTemplateAsync(kind, code);
+                    pathsSeen.Add(relative);
+                    discoveredTemplates.Add(relative);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    skippedTemplates.Add(Path.GetFileName(path));
+                    skippedTemplates.Add(kind == "set" ? Path.GetFileName(path) : "get/" + Path.GetFileName(path));
                 }
             }
         }
 
-        async Task LoadTemplateAsync(string code)
+        async Task LoadTemplateAsync(string kind, string code)
         {
-            var path = SafePath(folder, "templates/" + code + ".json");
+            var path = SafePath(folder, TemplatePath(kind, code));
             try
             {
                 var text = await File.ReadAllTextAsync(path, cancellation);
                 var template = serializer.Deserialize(text);
                 if (template.TemplateCode != code) throw new IOException("Manifest code and template code differ.");
-                var sample = SafePath(folder, "samples/" + code + ".sample.json");
-                if (File.Exists(sample)) { template.SampleJson = await File.ReadAllTextAsync(sample, cancellation); fingerprints[sample] = Hash(template.SampleJson); }
+                template.Kind = kind;
+                if (templateIds.TryGetValue(path, out var id)) template.Id = id;
+                var sample = SafePath(folder, SamplePath(template));
+                if (File.Exists(sample))
+                {
+                    template.SampleJson = await File.ReadAllTextAsync(sample, cancellation);
+                    templatesWithSampleFile.Add(template);
+                }
                 project.Templates.Add(template); fingerprints[path] = Hash(text);
             }
             catch (Exception e) when (e is IOException or JsonException or InvalidOperationException) { throw new IOException($"Cannot open {path}: {e.Message}. Original files were not changed.", e); }
@@ -91,22 +134,33 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
             var saved = DocumentState.Restore(metadataText);
             foreach (var t in project.Templates)
             {
-                var m = saved.Templates.FirstOrDefault(x => x.TemplateCode == t.TemplateCode);
+                var m = saved.Templates.FirstOrDefault(x => SameTemplate(x, t));
                 if (m is null) continue;
+                if (!templatesWithSampleFile.Contains(t)) t.SampleJson = m.SampleJson;
                 t.Id = m.Id; t.DisplayName = m.DisplayName; t.Description = m.Description; t.TransactionEnabled = m.TransactionEnabled; t.CreatedAt = m.CreatedAt; t.ModifiedAt = m.ModifiedAt;
                 foreach (var table in t.Tables)
                     foreach (var c in table.Columns)
                         c.Description = m.Tables.FirstOrDefault(x => x.Name == table.Name)?.Columns.FirstOrDefault(x => x.Name == c.Name)?.Description ?? "";
             }
         }
+        foreach (var template in project.Templates)
+            templateIds[SafePath(folder, TemplatePath(template.Kind, template.TemplateCode))] = template.Id;
         fingerprints[manifestPath] = Hash(manifestText);
         return project;
     }
     public async Task<bool> SaveAsync(ProjectDefinition project, string folder, CancellationToken cancellation = default)
         => (await SaveWithDiagnosticsAsync(project, folder, cancellation)).Count == 0;
 
-    public async Task<IReadOnlyList<(int TemplateIndex, Diagnostic Issue)>> SaveWithDiagnosticsAsync(
+    public Task<IReadOnlyList<(int TemplateIndex, Diagnostic Issue)>> SaveWithDiagnosticsAsync(
         ProjectDefinition project, string folder, CancellationToken cancellation = default)
+        => SaveWithDiagnosticsAsync(project, folder, null, cancellation);
+
+    public Task<IReadOnlyList<(int TemplateIndex, Diagnostic Issue)>> SaveTemplateWithDiagnosticsAsync(
+        ProjectDefinition project, string folder, int templateIndex, CancellationToken cancellation = default)
+        => SaveWithDiagnosticsAsync(project, folder, templateIndex, cancellation);
+
+    private async Task<IReadOnlyList<(int TemplateIndex, Diagnostic Issue)>> SaveWithDiagnosticsAsync(
+        ProjectDefinition project, string folder, int? templateIndex, CancellationToken cancellation)
     {
         await writes.WaitAsync(cancellation);
         try
@@ -114,11 +168,13 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
             Directory.CreateDirectory(folder);
             ValidateProject(project);
             if (File.Exists(SafePath(folder, ".studio/transaction.json"))) throw new IOException("Recover the interrupted save first.");
-            var errors = project.Templates.SelectMany((template, index) => TemplateValidator.Validate(template, true)
-                .Select(issue => (TemplateIndex: index, Issue: issue))).ToList();
+            var templatesToSave = project.Templates.Select((template, index) => (Template: template, Index: index))
+                .Where(entry => templateIndex is null || entry.Index == templateIndex).ToArray();
+            var errors = templatesToSave.SelectMany(entry => TemplateValidator.Validate(entry.Template, true)
+                .Select(issue => (TemplateIndex: entry.Index, Issue: issue))).ToList();
             if (errors.Count > 0)
             {
-                await AtomicWriteAsync(SafePath(folder, ".studio/draft.json"), DocumentState.Capture(project), cancellation);
+                await AtomicWriteAsync(SafePath(folder, ".studio/draft.json"), DocumentState.CaptureForStorage(project), cancellation);
                 var initialManifest = SafePath(folder, "project.json");
                 if (!File.Exists(initialManifest))
                 {
@@ -128,31 +184,35 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
                 return errors;
             }
             var files = new Dictionary<string, string?>();
-            foreach (var t in project.Templates)
-            {
-                files["templates/" + t.TemplateCode + ".json"] = serializer.Serialize(t);
-                files["samples/" + t.TemplateCode + ".sample.json"] = t.SampleJson;
-            }
-            files[".studio/metadata.json"] = DocumentState.Capture(project);
+            foreach (var (template, _) in templatesToSave)
+                files[TemplatePath(template.Kind, template.TemplateCode)] = serializer.Serialize(template);
+            files[".studio/metadata.json"] = DocumentState.CaptureForStorage(project);
             var manifest = JsonNode.Parse(JsonSerializer.Serialize(project.Extra))!.AsObject();
             manifest["projectName"] = project.ProjectName; manifest["description"] = project.Description; manifest["schemaVersion"] = 1;
-            manifest["templates"] = new JsonArray(project.Templates.Select(t => (JsonNode?)JsonValue.Create(t.TemplateCode)).ToArray());
+            manifest["templates"] = TemplateCodes("set");
+            var getTemplates = TemplateCodes("get");
+            if (getTemplates.Count > 0) manifest["getTemplates"] = getTemplates;
+            else manifest.Remove("getTemplates");
+            JsonArray TemplateCodes(string kind) => new(project.Templates.Where(t => t.Kind == kind)
+                .Select(t => (JsonNode?)JsonValue.Create(t.TemplateCode)).ToArray());
             var manifestText = manifest.ToJsonString(new() { WriteIndented = true });
             var manifestPath = SafePath(folder, "project.json");
             if (File.Exists(manifestPath))
             {
                 var previous = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath, cancellation))!.AsObject();
-                var templateDirectory = SafePath(folder, "templates");
-                var loadedCodes = fingerprints.Keys.Where(path => Path.GetDirectoryName(path)?.Equals(templateDirectory, StringComparison.OrdinalIgnoreCase) == true)
-                    .Select(Path.GetFileNameWithoutExtension);
-                var retainedCodes = project.Templates.Select(t => t.TemplateCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var previousCodes = previous["templates"]!.AsArray().Select(x => x!.GetValue<string>());
-                foreach (var old in previousCodes.Concat(loadedCodes).Distinct(StringComparer.OrdinalIgnoreCase))
+                var retained = project.Templates.Select(t => TemplatePath(t.Kind, t.TemplateCode)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var kind in new[] { "set", "get" })
                 {
-                    if (old is null || retainedCodes.Contains(old)) continue;
-                    if (!TemplateValidator.SafeCode(old)) throw new IOException("Unsafe code in original manifest.");
-                    files["templates/" + old + ".json"] = null;
-                    files["samples/" + old + ".sample.json"] = null;
+                    var directory = SafePath(folder, TemplateDirectory(kind));
+                    var loaded = fingerprints.Keys.Where(path => Path.GetDirectoryName(path)?.Equals(directory, StringComparison.OrdinalIgnoreCase) == true)
+                        .Select(Path.GetFileNameWithoutExtension);
+                    foreach (var code in ManifestTemplates(previous).Where(item => item.Kind == kind).Select(item => item.Code)
+                        .Concat(loaded).Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (code is null || !TemplateValidator.SafeCode(code)) throw new IOException("Unsafe code in original manifest.");
+                        var relative = TemplatePath(kind, code);
+                        if (!retained.Contains(relative)) files[relative] = null;
+                    }
                 }
             }
             files["project.json"] = manifestText; // Manifest is committed last.
@@ -211,7 +271,9 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
     private static void ValidateProject(ProjectDefinition project)
     {
         if (string.IsNullOrWhiteSpace(project.ProjectName)) throw new InvalidOperationException("Project name is required.");
-        if (project.Templates.Any(t => !TemplateValidator.SafeCode(t.TemplateCode)) || project.Templates.Select(t => t.TemplateCode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != project.Templates.Count) throw new InvalidOperationException("Template codes must be unique safe filenames.");
+        if (project.Templates.Any(t => t.Kind is not ("get" or "set") || !TemplateValidator.SafeCode(t.TemplateCode)) ||
+            project.Templates.Select(t => TemplatePath(t.Kind, t.TemplateCode)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != project.Templates.Count)
+            throw new InvalidOperationException("Template codes must be unique safe filenames within each type.");
     }
     public static async Task AtomicWriteAsync(string path, string text, CancellationToken cancellation = default)
     {

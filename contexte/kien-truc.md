@@ -119,6 +119,12 @@ Kiểm chứng ngày 28/11/2026 gồm 166 kiểm tra Core, 209 kiểm tra WebVie
 
 Monaco nhận gợi ý inline từ `xml.complete` hoặc `sql.complete` mà không gửi ID kết nối. Provider dùng vùng chèn do bộ phân tích XML trả về hoặc tiền tố SQL cục bộ. Phần hiển thị chỉ nối tiếp tiền tố đang gõ. Khi danh sách IntelliSense hoặc ghost text đang hiện, Monaco xử lý Tab trước luồng nhảy giữa placeholder của LSCode.
 
+## Xem trước Grid/Dir và phân loại template Studio
+
+Controller Preview dựng bố cục từ buffer XML trong editor qua `xml.controllerPreview`. `XmlControllerPreview` đọc kiểu trường và độ rộng có hiệu lực tại từng dòng Dir. Giao diện dùng thông tin đó để dựng ô xem trước và vẫn cho đối chiếu category và lưới chi tiết. Nguồn đối chiếu ngày 30/11/2026 là hai bản JavaScript `dirpreview.js` và `dirview.js`.
+
+Dynamic Template Studio xác định loại từ thư mục. `templates/*.json` là SET và `templates/get/*.json` là GET. Manifest v1 tiếp tục lưu danh sách SET ở `templates` và dùng `getTemplates` cho danh sách GET nếu có. Loại là metadata của Studio. JSON runtime của từng template giữ cùng cấu trúc hiện có. Studio vẫn đọc sample cũ nhưng snapshot dùng để ghi metadata hoặc bản nháp bỏ nội dung sample.
+
 ## Workspace Main, nguồn snippet và điều hướng bảng
 
 `ProjectConventions.ResolveMenuFile` ưu tiên đường dẫn chính xác dưới root/Main. Với link có thư mục ảo không tồn tại, nó fallback theo đúng tên file trong `Main`, giới hạn 1.000 kết quả và vẫn từ chối đoạn `..`; `project.controller` đưa file ASPX đã tìm thấy vào đầu danh sách để `ControllerExplorer` dựng node Main cùng source controller.

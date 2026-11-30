@@ -3,19 +3,24 @@ using System.Xml.Linq;
 
 namespace LSCode.Core;
 
-public sealed record GridPreviewColumn(string Name, string Label, int Width);
+public sealed record GridPreviewColumn(string Name, string Label, int Width, bool Numeric = false);
 public sealed record DirPreviewDetail(string Controller, GridPreviewColumn[] Columns, string? Error);
+public sealed record DirPreviewControl(string Kind, bool Required, bool ReadOnly, int Rows, string? Option);
+public sealed record DirPreviewTracks(int[] Widths, int Anchor);
 public sealed record DirPreviewCell(string Name, string Label, bool IsLabel, int Column, int Span,
-    string? Description = null, DirPreviewDetail? Detail = null);
-public sealed record DirPreviewCategory(string Label, int[] Widths, IReadOnlyList<DirPreviewCell[]> Rows);
+    string? Description = null, DirPreviewDetail? Detail = null, DirPreviewControl? Control = null, bool FullWidth = false);
+public sealed record DirPreviewCategory(string Label, int[] Widths, IReadOnlyList<DirPreviewCell[]> Rows,
+    IReadOnlyList<DirPreviewTracks> RowTracks);
 public sealed record DirPreviewLayout(int[] Widths, IReadOnlyList<DirPreviewCell[]> Rows,
-    IReadOnlyList<DirPreviewCategory> Categories);
+    IReadOnlyList<DirPreviewCategory> Categories, IReadOnlyList<DirPreviewTracks> RowTracks);
 public sealed record ControllerPreviewView(string Name, IReadOnlyList<GridPreviewColumn> Columns, DirPreviewLayout? Layout = null);
 public sealed record XmlControllerPreview(string Kind, string Title, string Subtitle, IReadOnlyList<string?> Toolbar,
     IReadOnlyList<ControllerPreviewView> Views)
 {
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private static readonly Regex BareField = new(@"^[\p{L}_][\p{L}\p{N}_.$]*(?:%l)?$", RegexOptions.IgnoreCase);
+    private static readonly Regex DirReference = new(@"^\[(?<name>[^\]\r\n]+)\](?:\s*\.(?<part>Label|Description|Footer))?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static XmlControllerPreview Read(string text, string? path = null, IReadOnlyDictionary<string, string>? buffers = null)
         => Read(text, path, buffers, true);
@@ -46,12 +51,12 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
                     .Select(XmlViewWidths.FieldName)
                     .Distinct(Names)
                     .Select(name => (Name: name, Field: fields[name].FirstOrDefault()))
-                    .Where(entry => entry.Field is not null && !Hidden(entry.Field))
+                    .Where(entry => entry.Field is null || (!Hidden(entry.Field) && GridWidth(entry.Field) != 0))
                     .Select(entry =>
                     {
-                        var field = entry.Field!;
-                        var width = int.TryParse(Attribute(field, "width"), out var pixels) && pixels > 0 ? pixels : 120;
-                        return new GridPreviewColumn(entry.Name, FieldCaption(field, entry.Name), width);
+                        if (entry.Field is not { } field) return new GridPreviewColumn(entry.Name, entry.Name, 80);
+                        var width = GridWidth(field);
+                        return new GridPreviewColumn(entry.Name, FieldCaption(field, entry.Name), width, Numeric(field));
                     }).ToArray(),
                 isDir ? DirLayout(view, fields, includeDetails ? Detail : null) : null))
             .Where(view => view.Columns.Count > 0 || view.Layout?.Rows.Count > 0 || view.Layout?.Categories.Count > 0).ToArray();
@@ -103,58 +108,123 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
     private static DirPreviewLayout DirLayout(XElement view, ILookup<string, XElement> fields,
         Func<string, DirPreviewDetail>? detailFor)
     {
-        var widths = Array.Empty<int>();
+        var currentWidths = Array.Empty<int>();
         var categories = Children(view, "categories").SelectMany(section => Children(section, "category"))
             .Where(category => Attribute(category, "index").Length > 0).ToArray();
         var categoryTracks = categories.ToLookup(category => Attribute(category, "index"), Names);
         var rows = new Dictionary<string, List<DirPreviewCell[]>>(Names) { [""] = [] };
-        var maskLengths = new Dictionary<string, int>(Names);
+        var tracks = new Dictionary<string, List<DirPreviewTracks>>(Names) { [""] = [] };
         foreach (var item in Children(view, "item").Where(item => !Hidden(item)))
         {
             var value = Attribute(item, "value");
             var mask = XmlViewWidths.LayoutMask.Match(value);
             if (!mask.Success)
             {
-                if (widths.Length == 0) widths = ReadWidths(value);
+                var widths = ReadWidths(value);
+                if (widths.Length > 0) currentWidths = widths;
                 continue;
             }
             var slots = mask.Groups["slots"].Value;
-            var references = XmlViewWidths.LayoutFields.Matches(value[mask.Length..]);
-            var cells = XmlViewWidths.Spans(slots).Zip(references, (span, reference) => (span, reference))
+            var references = value[mask.Length..].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var category = references.Take(slots.Count(slot => slot == '1')).Select(token => DirReference.Match(token))
+                .Where(reference => reference.Success)
+                .Select(reference => fields[XmlViewWidths.FieldName(reference.Groups["name"].Value)].FirstOrDefault())
+                .OfType<XElement>().Select(field => Attribute(field, "categoryIndex")).FirstOrDefault(categoryTracks.Contains) ?? "";
+            var cells = XmlViewWidths.Spans(slots).Zip(references, (span, token) => (span, token))
                 .Select(entry =>
                 {
-                    var name = XmlViewWidths.FieldName(entry.reference.Groups["name"].Value);
+                    var reference = DirReference.Match(entry.token);
+                    if (!reference.Success)
+                        return new DirPreviewCell(entry.token, entry.token, false, entry.span.Start + 1, entry.span.Length, entry.token);
+                    var name = XmlViewWidths.FieldName(reference.Groups["name"].Value);
                     var field = fields[name].FirstOrDefault();
-                    if (field is null || Hidden(field)) return null;
+                    var part = reference.Groups["part"].Value;
+                    var isLabel = Names.Equals(part, "Label");
+                    if (field is null)
+                        return new DirPreviewCell(name, name, isLabel, entry.span.Start + 1, entry.span.Length,
+                            part.Length > 0 && !isLabel ? name : null);
+                    if (Hidden(field)) return null;
                     var items = Children(field, "items").FirstOrDefault(node => Names.Equals(Attribute(node, "style"), "Grid"));
                     var controller = items is null ? "" : Attribute(items, "controller");
-                    var detail = XmlViewWidths.IsField(entry.reference) && controller.Length > 0 ? detailFor?.Invoke(controller) : null;
+                    var detail = part.Length == 0 && items is not null ? detailFor?.Invoke(controller) : null;
                     var category = categoryTracks[Attribute(field, "categoryIndex")].FirstOrDefault();
                     var categoryWidthCount = category is null ? 0 : ReadWidths(Attribute(category, "columns")).Length;
                     var span = detail is not null && items is not null && int.TryParse(Attribute(items, "row"), out var row) && row > 0
                         ? Math.Min(row, Math.Max(1, Math.Max(categoryWidthCount, slots.Length) - entry.span.Start)) : entry.span.Length;
-                    return new DirPreviewCell(name, First(Caption(Child(field, "label")), FieldCaption(field, name)),
-                        entry.reference.Groups["label"].Success, entry.span.Start + 1, span,
-                        entry.reference.Groups["description"].Success ? Caption(Child(field, "footer")) : null, detail);
+                    var label = DirLabel(field, name);
+                    return new DirPreviewCell(name, label, isLabel, entry.span.Start + 1, span,
+                        part.Length > 0 && !isLabel ? First(Caption(Child(field, "footer")), label) : null,
+                        detail, part.Length == 0 && detail is null ? Control(field) : null,
+                        FullWidth: detail is not null && references.Length == 1);
                 }).OfType<DirPreviewCell>().ToArray();
-            var category = cells.Select(cell => fields[cell.Name].FirstOrDefault())
-                .OfType<XElement>().Select(field => Attribute(field, "categoryIndex")).FirstOrDefault(categoryTracks.Contains) ?? "";
-            if (!rows.TryGetValue(category, out var group)) rows[category] = group = [];
+            if (!rows.TryGetValue(category, out var group))
+            {
+                rows[category] = group = [];
+                tracks[category] = [];
+            }
             group.Add(cells);
-            maskLengths[category] = Math.Max(maskLengths.GetValueOrDefault(category), slots.Length);
+            var categoryNode = categoryTracks[category].FirstOrDefault();
+            var configured = categoryNode is null ? currentWidths : ReadWidths(Attribute(categoryNode, "columns"));
+            tracks[category].Add(Tracks(configured, slots.Length, cells, categoryNode ?? view));
         }
-        int[] Tracks(int[] configured, string group) => Enumerable.Range(0, Math.Max(maskLengths.GetValueOrDefault(group),
-            Math.Max(configured.Length, rows[group].SelectMany(row => row).Select(cell => cell.Column + cell.Span - 1).DefaultIfEmpty().Max())))
-            .Select(column => column < configured.Length ? configured[column] : 120).ToArray();
-        return new(Tracks(widths, ""), rows[""], categories.Select(category =>
+        return new(tracks[""].FirstOrDefault()?.Widths ?? currentWidths, rows[""], categories.Select(category =>
         {
             var index = Attribute(category, "index");
-            if (!rows.TryGetValue(index, out var group)) return null;
-            var categoryWidths = ReadWidths(Attribute(category, "columns"));
-            return new DirPreviewCategory(First(Caption(Child(category, "header")), index),
-                Tracks(categoryWidths.Length > 0 ? categoryWidths : widths, index), group);
-        }).OfType<DirPreviewCategory>().ToArray());
+            var configured = ReadWidths(Attribute(category, "columns"));
+            var label = First(Caption(Child(category, "header")), index);
+            if (rows.TryGetValue(index, out var group))
+                return new DirPreviewCategory(label, tracks[index][0].Widths, group, tracks[index]);
+            var fallback = fields.SelectMany(field => field).Where(field => !Hidden(field) &&
+                !Flag(field, "external") && Names.Equals(Attribute(field, "categoryIndex"), index))
+                .Select(field =>
+                {
+                    var name = XmlViewWidths.FieldName(Attribute(field, "name"));
+                    var caption = DirLabel(field, name);
+                    return new[] { new DirPreviewCell(name, caption, true, 1, 1),
+                        new DirPreviewCell(name, caption, false, 2, 1, Control: Control(field)) };
+                }).ToArray();
+            int[] fallbackWidths = configured.Length >= 2 ? configured : [120, 160];
+            var fallbackTracks = fallback.Select(row => Tracks(fallbackWidths, 2, row, category)).ToArray();
+            return new DirPreviewCategory(label, fallbackWidths, fallback, fallbackTracks);
+        }).ToArray(), tracks[""]);
     }
+
+    private static DirPreviewTracks Tracks(int[] configured, int slots, DirPreviewCell[] cells, XElement source)
+    {
+        var count = Math.Max(slots, Math.Max(configured.Length,
+            cells.Select(cell => cell.Column + cell.Span - 1).DefaultIfEmpty().Max()));
+        var widths = Enumerable.Range(0, count).Select(index => index < configured.Length ? configured[index] : 80).ToArray();
+        var anchor = int.TryParse(Attribute(source, "anchor"), out var value) && value >= 0 && value < count ? value : -1;
+        if (anchor >= 0)
+        {
+            var next = Array.FindIndex(widths, anchor, width => width > 0);
+            if (next >= 0) anchor = next;
+        }
+        return new(widths, anchor);
+    }
+
+    private static DirPreviewControl? Control(XElement field)
+    {
+        var items = Child(field, "items");
+        var style = items is null ? "" : Attribute(items, "style");
+        var type = Attribute(field, "type");
+        var rows = int.TryParse(Attribute(field, "rows"), out var height) ? Math.Clamp(height, 1, 30) : 1;
+        var kind = Names.Equals(type, "Boolean") ? "boolean" : rows > 1 ? "multiline" :
+            Names.Equals(style, "DropDownList") ? "select" : Names.Equals(type, "DateTime") ? "date" :
+            Names.Equals(style, "AutoComplete") ? "lookup" : Numeric(field) ? "number" : "text";
+        var required = Names.Equals(Attribute(field, "allowNulls"), "false");
+        var readOnly = Flag(field, "readOnly") || Flag(field, "inactivate") || Flag(field, "external");
+        var option = kind == "select" && items is not null ? Children(items, "item").Select(item =>
+            First(Attribute(item, "value"), Caption(item), item.Value.Trim())).FirstOrDefault() : null;
+        return kind != "text" || required || readOnly ? new(kind, required, readOnly, rows, option) : null;
+    }
+
+    private static bool Numeric(XElement field)
+        => Names.Equals(Attribute(field, "type"), "Decimal") || Child(field, "items") is { } items &&
+            Names.Equals(Attribute(items, "style"), "Numeric");
+    private static int GridWidth(XElement field)
+        => int.TryParse(Attribute(field, "width"), out var value) && value >= 0
+            ? (value == 0 ? 0 : Math.Max(30, value)) : 80;
 
     private static IEnumerable<string> ColumnNames(XElement view)
     {
@@ -185,7 +255,9 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
     private static XElement? Child(XElement node, string name) => Children(node, name).FirstOrDefault();
     private static string Attribute(XElement node, string name) =>
         node.Attributes().FirstOrDefault(attribute => Names.Equals(attribute.Name.LocalName, name))?.Value.Trim() ?? "";
-    private static bool Hidden(XElement node) => Names.Equals(Attribute(node, "hidden"), "true");
+    private static bool Flag(XElement node, string name) => Names.Equals(Attribute(node, name), "true");
+    private static bool Hidden(XElement node) => Flag(node, "hidden");
+    private static string DirLabel(XElement field, string name) => First(Caption(Child(field, "label")), FieldCaption(field, name));
     private static string FieldCaption(XElement field, string name) =>
         First(Caption(Child(field, "header")), Caption(Child(field, "label")), Caption(Child(field, "title")),
             Attribute(field, "label"), Caption(field), name);

@@ -1,12 +1,17 @@
 import { useEffect, useId, useState } from "react";
+import { Search } from "lucide-react";
 import { request } from "../bridge";
 import { Modal, Select } from "../ui";
 import { xmlIncludeBuffers } from "../editor";
 
-type Column = { name: string; label: string; width: number };
+type Column = { name: string; label: string; width: number; numeric?: boolean };
+type DirControl = { kind: "text" | "boolean" | "date" | "number" | "multiline" | "select" | "lookup";
+  required: boolean; readOnly: boolean; rows: number; option?: string | null };
 type DirCell = { name: string; label: string; isLabel: boolean; column: number; span: number;
-  description?: string | null; detail?: { controller: string; columns: Column[]; error?: string | null } | null };
-type DirRows = { widths: number[]; rows: DirCell[][] };
+  description?: string | null; detail?: { controller: string; columns: Column[]; error?: string | null } | null;
+  control?: DirControl | null; fullWidth?: boolean };
+type DirTracks = { widths: number[]; anchor: number };
+type DirRows = { widths: number[]; rows: DirCell[][]; rowTracks?: DirTracks[] };
 type DirLayout = DirRows & { categories?: (DirRows & { label: string })[] };
 type Preview = {
   kind: "grid" | "dir";
@@ -17,33 +22,56 @@ type Preview = {
 };
 
 function PreviewTable({ columns, label }: { columns: Column[]; label: string }) {
-  return <table aria-label={label} style={{ width: columns.reduce((sum, column) => sum + column.width, 0) }}>
-    <colgroup>{columns.map((column) => <col key={column.name} style={{ width: column.width }} />)}</colgroup>
-    <thead><tr>{columns.map((column) => <th key={column.name} scope="col"
+  return <table aria-label={label} style={{ width: columns.reduce((sum, column) => sum + column.width, 30) }}>
+    <colgroup><col style={{ width: 30 }} />{columns.map((column) => <col key={column.name} style={{ width: column.width }} />)}</colgroup>
+    <thead><tr><th aria-label="Số thứ tự" scope="col" />{columns.map((column) => <th key={column.name} scope="col"
       title={column.label + " · " + column.width + " px"}>{column.label}</th>)}</tr></thead>
     <tbody>
-      <tr><td colSpan={columns.length}>Bản xem trước bố cục</td></tr>
-      {[0, 1, 2].map((row) => <tr key={row} aria-hidden="true">
-        {columns.map((column) => <td key={column.name} />)}
+      {[1, 2, 3, 4].map((row) => <tr key={row} aria-hidden="true">
+        <td className="grid-preview-number">{row}</td>
+        {columns.map((column) => <td key={column.name} className={column.numeric ? "grid-preview-number" : undefined} />)}
       </tr>)}
     </tbody>
   </table>;
 }
 
-function PreviewDirRows({ widths, rows }: DirRows) {
-  const tracks = widths.map((width) => width + "px").join(" ");
-  return rows.map((row, index) => <div key={index} className="dir-preview-row" style={{ gridTemplateColumns: tracks }}>
-    {row.map((cell) => <div key={cell.column} className={cell.isLabel ? "dir-preview-label" : "dir-preview-field"}
-      style={{ gridColumn: cell.column + " / span " + cell.span }} title={cell.description ?? cell.label}>
-      {cell.description != null ? <span className="dir-preview-description">{cell.description}</span> :
-        cell.isLabel ? cell.label : cell.detail ? <div className="dir-preview-detail">
-          <strong>{cell.label}</strong>
-          {cell.detail.columns.length ? <div className="grid-preview-scroll" tabIndex={0}
-            role="region" aria-label={cell.label}><PreviewTable columns={cell.detail.columns} label={cell.label} /></div> :
-            <p className="grid-preview-empty">{cell.detail.error || "Grid chưa có cột hiển thị."}</p>}
-        </div> : <input type="text" aria-label={cell.label} readOnly />}
-    </div>)}
-  </div>);
+function PreviewDirControl({ cell }: { cell: DirCell }) {
+  const control = cell.control;
+  const kind = control?.kind ?? "text";
+  const input = { "aria-label": cell.label, "aria-required": control?.required };
+  return <div className={"dir-preview-control" + (control?.readOnly ? " dir-preview-control-muted" : "")}
+    data-kind={kind} title={cell.name}>
+    {kind === "boolean" ? <input type="checkbox" disabled {...input} /> :
+      kind === "multiline" ? <textarea rows={control?.rows} readOnly {...input} /> :
+      kind === "select" ? <select disabled {...input}><option>{control?.option}</option></select> :
+      <input type={kind === "number" || kind === "date" ? kind : "text"} readOnly
+        value={kind === "number" ? "0" : ""} {...input} />}
+    {kind === "lookup" && <Search size={12} className="dir-preview-control-icon" aria-hidden="true" />}
+    {control?.required && <span className="dir-preview-required" aria-hidden="true">*</span>}
+  </div>;
+}
+
+function PreviewDirRows({ widths, rows, rowTracks }: DirRows) {
+  return rows.map((row, index) => {
+    const geometry = rowTracks?.[index] ?? { widths, anchor: -1 };
+    const full = row.length === 1 && row[0].fullWidth;
+    const gridTemplateColumns = full ? "minmax(0, 1fr)" : geometry.widths
+      .map((width, column) => column === geometry.anchor ? "minmax(40px, 1fr)" : width + "px").join(" ");
+    const minWidth = full ? 0 : geometry.widths.reduce((sum, width, column) => sum + (column === geometry.anchor ? 40 : width), 0);
+    return <div key={index} className={"dir-preview-row" + (full ? " dir-preview-row-full" : "")}
+      style={{ gridTemplateColumns, minWidth }}>
+      {row.map((cell) => <div key={cell.column} className={cell.isLabel ? "dir-preview-label" : "dir-preview-field"}
+        style={{ gridColumn: full ? "1" : cell.column + " / span " + cell.span }} title={cell.description ?? cell.label}>
+        {cell.description != null ? <span className="dir-preview-description">{cell.description}</span> :
+          cell.isLabel ? cell.label : cell.detail ? <div className="dir-preview-detail">
+            <strong>{cell.label}</strong>
+            {cell.detail.columns.length ? <div className="grid-preview-scroll" tabIndex={0}
+              role="region" aria-label={cell.label}><PreviewTable columns={cell.detail.columns} label={cell.label} /></div> :
+              <p className="grid-preview-empty">{cell.detail.error || "Grid chưa có cột hiển thị."}</p>}
+          </div> : <PreviewDirControl cell={cell} />}
+      </div>)}
+    </div>;
+  });
 }
 
 function PreviewDirLayout({ layout }: { layout: DirLayout }) {
@@ -54,7 +82,7 @@ function PreviewDirLayout({ layout }: { layout: DirLayout }) {
   return <>
     {layout.rows.length > 0 && <div className="grid-preview-scroll" tabIndex={0} role="region" aria-label="Bố cục ô Dir">
       <div className="dir-preview-layout">
-        <PreviewDirRows widths={layout.widths} rows={layout.rows} />
+        <PreviewDirRows widths={layout.widths} rows={layout.rows} rowTracks={layout.rowTracks} />
       </div>
     </div>}
     {categories.length > 0 && <div className="dir-preview-tabs" role="tablist" aria-label="Nhóm Dir">
@@ -73,7 +101,8 @@ function PreviewDirLayout({ layout }: { layout: DirLayout }) {
     {active && <div className="grid-preview-scroll" tabIndex={0} id={id + "-panel"}
       role="tabpanel" aria-labelledby={id + "-tab-" + selected}>
       <div className="dir-preview-layout" key={selected}>
-        <PreviewDirRows widths={active.widths} rows={active.rows} />
+        {active.rows.length > 0 ? <PreviewDirRows widths={active.widths} rows={active.rows} rowTracks={active.rowTracks} /> :
+          <p className="grid-preview-empty">Nhóm này chưa khai báo dòng hoặc trường để xem trước.</p>}
       </div>
     </div>}
   </>;

@@ -20,6 +20,7 @@ internal sealed class TemplateStudioTool
         => issues.Select(entry => (object)new
         {
             templateCode = project.Templates[entry.TemplateIndex].TemplateCode,
+            templateKind = project.Templates[entry.TemplateIndex].Kind,
             entry.Issue.Table,
             entry.Issue.Field,
             entry.Issue.TableIndex,
@@ -41,8 +42,11 @@ internal sealed class TemplateStudioTool
                 if (!Path.IsPathFullyQualified(path))
                     throw new ArgumentException("Chọn thư mục project Studio.");
                 var selected = new DirectoryInfo(path);
+                if (selected.Name.Equals("get", StringComparison.OrdinalIgnoreCase) &&
+                    selected.Parent is { } templates && templates.Name.Equals("templates", StringComparison.OrdinalIgnoreCase))
+                    selected = templates;
                 if (method != "templateStudio.create" && selected.Name.Equals("templates", StringComparison.OrdinalIgnoreCase)
-                    && !File.Exists(Path.Combine(path, "project.json")) && selected.Parent is { } parent
+                    && !File.Exists(Path.Combine(selected.FullName, "project.json")) && selected.Parent is { } parent
                     && File.Exists(Path.Combine(parent.FullName, "project.json")))
                     path = parent.FullName;
                 var next = new ProjectRepository(serializer);
@@ -60,11 +64,13 @@ internal sealed class TemplateStudioTool
                     ? DocumentState.Restore(await File.ReadAllTextAsync(draftPath, token)) : null;
                 if (draft is not null)
                 {
-                    var draftCodes = draft.Templates.Select(item => item.TemplateCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    var draftIds = draft.Templates.Select(item => item.Id).ToHashSet();
-                    foreach (var item in project.Templates.Where(item => next.DiscoveredTemplateCodes.Contains(item.TemplateCode)
-                        && !draftCodes.Contains(item.TemplateCode) && !draftIds.Contains(item.Id)))
-                        draft.Templates.Add(item);
+                    foreach (var item in project.Templates)
+                    {
+                        var draftItem = draft.Templates.FirstOrDefault(candidate => candidate.Kind == item.Kind &&
+                            (candidate.Id == item.Id || SameTemplate(candidate, item)));
+                        if (draftItem is null && next.IsDiscovered(item)) draft.Templates.Add(item);
+                        else if (draftItem is not null && draftItem.SampleJson == "{}") draftItem.SampleJson = item.SampleJson;
+                    }
                 }
                 repository = next;
                 folder = path;
@@ -89,14 +95,21 @@ internal sealed class TemplateStudioTool
                 var current = payload.GetProperty("project").Deserialize<ProjectDefinition>(Json)
                     ?? throw new ArgumentException("Thiếu project Studio.");
                 var selected = current.Templates[payload.GetProperty("template").GetInt32()];
-                var persisted = await repository.OpenAsync(folder, token);
+                var persisted = await repository.OpenForTemplateSaveAsync(folder, selected, token);
                 persisted.ProjectName = current.ProjectName;
                 persisted.Description = current.Description;
-                var existing = persisted.Templates.FirstOrDefault(item => item.Id == selected.Id)
-                    ?? persisted.Templates.FirstOrDefault(item => item.TemplateCode.Equals(selected.TemplateCode, StringComparison.OrdinalIgnoreCase));
+                var existing = persisted.Templates.FirstOrDefault(item => item.Kind == selected.Kind && item.Id == selected.Id)
+                    ?? persisted.Templates.FirstOrDefault(item => SameTemplate(item, selected));
+                var index = existing is null ? persisted.Templates.Count : persisted.Templates.IndexOf(existing);
                 if (existing is null) persisted.Templates.Add(selected);
-                else persisted.Templates[persisted.Templates.IndexOf(existing)] = selected;
-                var issues = await repository.SaveWithDiagnosticsAsync(persisted, folder, token);
+                else persisted.Templates[index] = selected;
+                var issues = await repository.SaveTemplateWithDiagnosticsAsync(persisted, folder, index, token);
+                foreach (var item in persisted.Templates)
+                {
+                    var session = current.Templates.FirstOrDefault(candidate => candidate.Kind == item.Kind &&
+                        (candidate.Id == item.Id || SameTemplate(candidate, item)));
+                    if (session is not null) item.SampleJson = session.SampleJson;
+                }
                 return new { valid = issues.Count == 0, project = persisted, issues = SaveIssues(persisted, issues) };
             }
 
@@ -165,4 +178,7 @@ internal sealed class TemplateStudioTool
         }
         finally { if (usesRepository) gate.Release(); }
     }
+
+    private static bool SameTemplate(TemplateDefinition a, TemplateDefinition b)
+        => a.Kind == b.Kind && a.TemplateCode.Equals(b.TemplateCode, StringComparison.OrdinalIgnoreCase);
 }

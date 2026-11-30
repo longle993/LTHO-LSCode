@@ -109,7 +109,18 @@ await page.addInitScript(()=>{
         files:[{path:'App_Data\\Controllers\\Dir\\'+request.payload.design.source.controller+'.xml',text:'<controller />'}]};break;
       case 'catalogDescription.apply':result=['C:\\Fixture\\App_Data\\Controllers\\Dir\\zdm_diem_danh_gia_theo_he_so.xml'];break;
       case 'workspace.folder':result='C:\\Fixture\\Output';break;
-      case 'templateStudio.open':result={project:{projectName:'Studio mẫu',templates:[
+      case 'templateStudio.open':
+        if (location.search.includes('studioKindsFixture')) {
+          const tables = () => [{name:'#Demo',from:'$',mode:'object',columns:[
+            {name:'Code',path:'$.code',type:'varchar(16)',key:false,required:false},
+          ]}];
+          result={project:{projectName:'Studio GET/SET mẫu',templates:[
+            {id:'kind-set',kind:'set',templateCode:'shared',execute:'dbo.usp_SetDemo',sampleJson:'{"code":"mẫu"}',tables:tables()},
+            {id:'kind-get',kind:'get',templateCode:'shared',execute:'dbo.usp_GetDemo',sampleJson:'',tables:tables()},
+          ]},skippedTemplates:[]};
+          break;
+        }
+        result={project:{projectName:'Studio mẫu',templates:[
         {templateCode:'registered',execute:'dbo.usp_Registered',sampleJson:'{}',tables:[]},
         {templateCode:'existing',execute:'dbo.usp_Existing',sampleJson:'{}',tables:[
           {name:'#Master',from:'$',mode:'object',columns:[{name:'Code',path:'$.code',type:'varchar(16)',key:false,required:false}]},
@@ -267,7 +278,22 @@ await page.addInitScript(()=>{
             [{line:2,column:2,message:"Field 'missing' đã khai báo nhưng chưa có trong <views>."}]:[]};
         break;
       }
-      case 'xml.controllerPreview':result=window.__previewDir ? {
+      case 'xml.controllerPreview':
+        if (window.__typedPreview) {
+          result={kind:'dir',title:'Bố cục Dir mẫu',toolbar:[],views:[{name:'Dir',columns:[],layout:{
+            widths:[130,200],rows:[
+              [{name:'active',label:'Đang dùng',isLabel:true,column:1,span:1},
+                {name:'active',label:'Đang dùng',column:2,span:1,control:{kind:'boolean'}}],
+              [{name:'start',label:'Ngày hiệu lực',isLabel:true,column:1,span:1},
+                {name:'start',label:'Ngày hiệu lực',column:2,span:1,control:{kind:'date',required:true}}],
+              [{name:'note',label:'Ghi chú',isLabel:true,column:1,span:1},
+                {name:'note',label:'Ghi chú',column:2,span:1,control:{kind:'multiline',rows:3}}],
+            ],rowTracks:[{widths:[130,200],anchor:-1},{widths:[110,240],anchor:-1},{widths:[110,240],anchor:-1}],
+            categories:[],
+          }}]};
+          break;
+        }
+        result=window.__previewDir ? {
         kind:'dir', title:'Khai báo nhân viên', subtitle:'Thông tin nhân viên', toolbar:['Lưu'],
         views:[{name:'Dir', columns:[], layout:{widths:[120,40,60,320],rows:[
           [{name:'nam',label:'Năm',isLabel:true,column:1,span:1},{name:'nam',label:'Năm',isLabel:false,column:2,span:2}],
@@ -841,6 +867,7 @@ try{
   if(process.argv.includes('--entity-peek-regression'))testUrl.searchParams.set('entityFixture','1');
   if(process.argv.includes('--request-tracking-regression'))testUrl.searchParams.set('requestFixture','1');
   if(process.argv.includes('--ghost-text-regression'))testUrl.searchParams.set('ghostFixture','1');
+  if(process.argv.includes('--studio-kinds-regression'))testUrl.searchParams.set('studioKindsFixture','1');
   await page.goto(testUrl.toString());await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
   if(process.argv.includes('--ghost-text-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
@@ -1381,6 +1408,87 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
       'Context refresh reloads newly added menus without resetting expansion or selection');
     await testMenuEditor(page.getByRole('button',{name:'Nhân viên',exact:true}));
     check(errors.length===0,'No uncaught browser errors');
+  } else if(process.argv.includes('--dir-preview-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Mở file',exact:true}).first().click();
+    await page.getByRole('tab',{name:'fixture.xml',exact:true}).waitFor();
+    const openPreview=page.getByRole('button',{name:'Xem trước Grid / Dir',exact:true});
+    await openPreview.click();
+    const grid=page.getByRole('dialog',{name:'Xem trước Grid',exact:true});
+    const columns=grid.getByRole('columnheader');
+    await columns.first().waitFor();
+    check((await columns.allTextContents()).filter(Boolean).join('|')==='Mã nhân viên|Họ và tên|Bộ phận'&&
+      await columns.first().evaluate(cell=>cell.getAttribute('aria-label')==='Số thứ tự'),
+      'Grid preview keeps the declared column order after the row number');
+    check(await grid.locator('tbody tr').count()===4&&
+      await columns.nth(1).evaluate(cell=>Math.abs(cell.getBoundingClientRect().width-110)<2),
+      'Grid preview renders the configured column width and four layout rows');
+    await grid.screenshot({path:out+'/grid-preview-columns.png',animations:'disabled'});
+    await grid.getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.evaluate(()=>window.__typedPreview=true);
+    await openPreview.click();
+    const dir=page.getByRole('dialog',{name:'Xem trước Dir',exact:true});
+    await dir.getByRole('heading',{name:'Bố cục Dir mẫu'}).waitFor();
+    check(await dir.getByRole('checkbox',{name:'Đang dùng',exact:true}).isVisible(),
+      'Dir preview shows the Boolean control');
+    check(await dir.locator('input[type=date]').isVisible()&&await dir.locator('textarea[rows="3"]').isVisible(),
+      'Dir preview uses date and multiline controls');
+    check(await dir.locator('.dir-preview-row').nth(1).evaluate(row=>row.style.gridTemplateColumns.includes('240px')),
+      'Dir preview applies widths from the active width declaration');
+    await dir.screenshot({path:out+'/dir-preview-controls.png',animations:'disabled'});
+    await page.setViewportSize({width:375,height:800});
+    await dir.screenshot({path:out+'/dir-preview-controls-narrow.png',animations:'disabled'});
+    check(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),
+      'Narrow Dir preview keeps horizontal scrolling inside the dialog');
+    check(errors.length===0,'No uncaught browser errors');
+  } else if(process.argv.includes('--studio-kinds-regression')){
+    await page.getByRole('dialog',{name:'Dự án của bạn'}).getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.locator('.command-search').click();
+    await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill('Thiết kế template API');
+    await page.getByRole('dialog').getByRole('button',{name:'Thiết kế template API',exact:true}).click();
+    await page.getByRole('button',{name:'Mở project Studio',exact:true}).click();
+    await page.getByRole('checkbox',{name:'Tự lưu',exact:true}).uncheck();
+    const selectKind = async (kind) => {
+      await page.getByRole('button',{name:'Loại template',exact:true}).click();
+      await page.getByRole('option',{name:kind,exact:true}).click();
+    };
+    const templatePicker=page.getByRole('button',{name:'Template',exact:true});
+    await templatePicker.click();
+    check(await page.getByRole('option',{name:'GET · shared',exact:true}).isVisible()&&
+      await page.getByRole('option',{name:'SET · shared',exact:true}).isVisible(),
+      'All templates distinguishes GET and SET with the same code');
+    await page.keyboard.press('Escape');
+    const from = page.getByRole('textbox',{name:'From',exact:true});
+    await selectKind('GET');
+    await templatePicker.click();
+    check(await page.getByRole('option',{name:'shared',exact:true}).count()===1,
+      'GET filter keeps only templates from the GET group');
+    await page.keyboard.press('Escape');
+    const mapping=page.getByRole('tab',{name:'Test Mapping',exact:true});
+    const sample=page.getByRole('textbox',{name:'Dữ liệu mẫu',exact:true});
+    await mapping.click();
+    check(await sample.inputValue()==='','GET template without a sample opens with an empty input');
+    await sample.fill('{"code":"session-only"}');
+    await page.getByRole('tab',{name:'Thiết kế',exact:true}).click();
+    await from.fill('$.getFixture');
+    await page.screenshot({path:out+'/studio-kind-get.png',animations:'disabled'});
+    await selectKind('SET');
+    check(await from.inputValue()==='$','Switching to SET selects the other template with the same code');
+    await mapping.click();
+    check(await sample.inputValue()==='{"code":"mẫu"}','SET shows its existing sample');
+    await page.getByRole('tab',{name:'Thiết kế',exact:true}).click();
+    await from.fill('$.setFixture');
+    await page.getByRole('button',{name:'Lưu project',exact:true}).click();
+    await page.waitForFunction(()=>window.__studioSaves?.length===1);
+    check(await page.evaluate(()=>window.__studioSaves[0].templates.every(template=>
+      template.tables[0].from===(template.kind==='get'?'$.getFixture':'$.setFixture'))),
+      'GET and SET edits remain distinct and are both sent when saving');
+    await selectKind('GET');
+    check(await from.inputValue()==='$.getFixture','GET edits remain visible after changing the filter');
+    await mapping.click();
+    check(await sample.inputValue()==='{"code":"session-only"}','GET sample remains available in the active session after saving');
+    check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--studio-discovery-regression')){
     await page.getByRole('dialog',{name:'Dự án của bạn'}).getByRole('button',{name:'Đóng',exact:true}).click();
     await page.locator('.command-search').click();
@@ -1388,12 +1496,12 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.getByRole('dialog').getByRole('button',{name:'Thiết kế template API',exact:true}).click();
     await page.getByRole('button',{name:'Mở project Studio',exact:true}).click();
     await page.getByRole('button',{name:'Template',exact:true}).click();
-    await page.getByRole('option',{name:'existing',exact:true}).waitFor();
-    check(await page.getByRole('option',{name:'registered',exact:true}).isVisible(),
+    await page.getByRole('option',{name:/^(SET · )?existing$/}).waitFor();
+    check(await page.getByRole('option',{name:/^(SET · )?registered$/}).isVisible(),
       'Studio shows registered and discovered templates together');
     await page.screenshot({path:out+'/studio-discovered-templates.png',animations:'disabled'});
     await page.getByRole('searchbox',{name:'Tìm template',exact:true}).fill('existing');
-    await page.getByRole('option',{name:'existing',exact:true}).click();
+    await page.getByRole('option',{name:/^(SET · )?existing$/}).click();
     check((await page.getByRole('button',{name:'Template',exact:true}).textContent()).includes('existing'),
       'Studio finds and opens a template discovered on disk');
     const notice=page.locator('.table-notice').filter({hasText:'invalid.json'});
@@ -1433,9 +1541,9 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     check(await page.locator('.studio-design-sidebar .studio-settings').isVisible(),
       'Template properties appear beneath the table list in the left pane');
     await page.getByRole('button',{name:'Template',exact:true}).click();
-    await page.getByRole('option',{name:'registered',exact:true}).click();
+    await page.getByRole('option',{name:/^(SET · )?registered$/}).click();
     await page.getByRole('button',{name:'Template',exact:true}).click();
-    await page.getByRole('option',{name:'existing',exact:true}).click();
+    await page.getByRole('option',{name:/^(SET · )?existing$/}).click();
     await page.locator('.studio-inspector').waitFor({state:'detached'});
     await page.locator('#studio-field-0 td:nth-child(5)').click();
     const inspector=page.locator('.studio-inspector');
@@ -1449,7 +1557,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     const issues=page.getByRole('region',{name:'Lỗi khi lưu',exact:true});
     await issues.waitFor();
     await page.getByRole('button',{name:'Template',exact:true}).click();
-    await page.getByRole('option',{name:'registered',exact:true}).click();
+    await page.getByRole('option',{name:/^(SET · )?registered$/}).click();
     await issues.getByRole('button',{name:/existing › #Edited › ItemCode › Default \(JSON\)/}).click();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('data-studio-location')==='Default (JSON)');
     check(await defaultJson.getAttribute('aria-invalid')==='true','Clicking a save issue focuses and marks the affected input');
@@ -1769,7 +1877,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   const previewDialog=page.getByRole('dialog',{name:'Xem trước Grid'});
   await previewDialog.getByRole('heading',{name:'Cập nhật thông tin lương nhân viên'}).waitFor();
   check(await page.locator('dialog[open]').count()===1, 'Grid preview opens one dialog');
-  check(await previewDialog.getByRole('columnheader').allTextContents().then(headers=>headers.join('|')==='Mã nhân viên|Họ và tên|Bộ phận') &&
+  check(await previewDialog.getByRole('columnheader').allTextContents().then(headers=>headers.filter(Boolean).join('|')==='Mã nhân viên|Họ và tên|Bộ phận') &&
     await previewDialog.getByRole('columnheader',{name:'Mã nhân viên'}).evaluate(cell=>Math.abs(cell.getBoundingClientRect().width-110)<2),
     'Grid preview renders ordered XML columns at their configured widths');
   await page.screenshot({path:out+'/grid-preview.png'});
@@ -1779,8 +1887,8 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   const dirDialog=page.getByRole('dialog',{name:'Xem trước Dir',exact:true});
   await dirDialog.getByRole('heading',{name:'Khai báo nhân viên'}).waitFor();
   check(await dirDialog.getByText('Năm',{exact:true}).isVisible() &&
-    await dirDialog.getByRole('textbox',{name:'Năm',exact:true}).evaluate(input=>input.parentElement.style.gridColumn==='2 / span 2') &&
-    await dirDialog.getByRole('textbox',{name:'Mã nhân viên',exact:true}).evaluate(input=>input.parentElement.style.gridColumn==='4 / span 1'),
+    await dirDialog.getByRole('textbox',{name:'Năm',exact:true}).evaluate(input=>input.closest('.dir-preview-field').style.gridColumn==='2 / span 2') &&
+    await dirDialog.getByRole('textbox',{name:'Mã nhân viên',exact:true}).evaluate(input=>input.closest('.dir-preview-field').style.gridColumn==='4 / span 1'),
     'Dir preview shows labels and keeps field spans and positions');
   const dirTabs=dirDialog.getByRole('tablist',{name:'Nhóm Dir'});
   check((await dirTabs.getByRole('tab').allTextContents()).join('|')==='Chi tiết|Phụ cấp',

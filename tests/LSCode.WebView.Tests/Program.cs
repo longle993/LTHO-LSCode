@@ -298,15 +298,18 @@ var gridPreview = XmlControllerPreview.Read("""
         <field name="ma_nv" width="110"><header v="Mã nhân viên"/></field>
         <field name="ten" width="160"><header e="Name"/></field>
         <field name="stt_rec" width="99" hidden="true"/>
+        <field name="hidden_width" width="00"/>
+        <field name="rate" width="20" type="Decimal"/>
       </fields>
-      <views><view id="Grid"><item value="ten, [stt_rec], [ma_nv], [ma_nv].Label"/></view></views>
+      <views><view id="Grid"><item value="ten, [stt_rec], [hidden_width], [rate], [ma_nv], [ma_nv].Label, unresolved"/></view></views>
     </grid>
     """);
 Check(gridPreview.Title == "Cập nhật thông tin lương nhân viên" &&
     gridPreview.Subtitle == "Cập nhật thông tin lương, tài khoản ngân hàng..." &&
     gridPreview.Toolbar.SequenceEqual(new string?[] { "Sửa", null, "Tìm" }) &&
     gridPreview.Views.Single().Columns.SequenceEqual([
-        new GridPreviewColumn("ten", "Name", 160), new GridPreviewColumn("ma_nv", "Mã nhân viên", 110)
+        new GridPreviewColumn("ten", "Name", 160), new GridPreviewColumn("rate", "rate", 30, true),
+        new GridPreviewColumn("ma_nv", "Mã nhân viên", 110), new GridPreviewColumn("unresolved", "unresolved", 80)
     ]), "Grid preview reads localized captions, toolbar order, view column widths and hidden fields");
 var dirPreview = XmlControllerPreview.Read("""
     <dir xmlns="urn:erp">
@@ -359,8 +362,47 @@ Check(XmlTools.InspectEditor(dirWithDetail).Warnings.Count == 0 &&
     detailCategories.Select(category => category.Label).SequenceEqual(["Thông tin", "Chi tiết"]) &&
     detailCategories[0].Rows[0][1].Description == "1 - Theo thời gian" &&
     detailCategories[1].Widths.SequenceEqual([300, 400]) &&
-    detailCategories[1].Rows[0][0] is { Span: 2, Detail.Columns: [{ Label: "Mức lương", Width: 90 }] },
+    detailCategories[1].Rows[0][0] is { Span: 2, FullWidth: true, Detail.Columns: [{ Label: "Mức lương", Width: 90 }] },
     "Dir preview excludes descriptions from field counts, uses footers, and renders Grid detail in view category order");
+var typedLayout = XmlControllerPreview.Read("""
+    <dir>
+      <fields>
+        <field name="state" inactivate="true"><items style="DropDownList"><item value="Chờ xử lý"/></items></field>
+        <field name="company" allowNulls="false"><items style="AutoComplete"/></field>
+        <field name="memo" rows="4"><label v="Ghi chú"/></field>
+        <field name="hidden_tab" hidden="true" categoryIndex="notes"/>
+        <field name="amount"><items style="Numeric"/></field>
+        <field name="date" type="DateTime" categoryIndex="fallback"/>
+        <field name="valid" type="Boolean" categoryIndex="fallback"/>
+        <field name="external" external="true" categoryIndex="fallback"/>
+      </fields>
+      <views>
+        <view id="Dir" anchor="1">
+          <item value="90,0,140"/>
+          <item value="101: [state], [company]"/>
+          <item value="140,200"/>
+          <item value="11: [memo], [memo].Footer"/>
+          <item value="11: [hidden_tab], [amount]"/>
+          <categories>
+            <category index="notes" columns="70,160" anchor="0"><header v="Ghi chú"/></category>
+            <category index="fallback"/><category index="empty"/>
+          </categories>
+        </view>
+      </views>
+    </dir>
+    """).Views.Single().Layout!;
+Check(typedLayout.RowTracks[0].Widths.SequenceEqual([90, 0, 140]) && typedLayout.RowTracks[0].Anchor == 2 &&
+    typedLayout.RowTracks[1].Widths.SequenceEqual([140, 200]) && typedLayout.RowTracks[1].Anchor == 1 &&
+    typedLayout.Rows[0][0].Control is { Kind: "select", ReadOnly: true, Option: "Chờ xử lý" } &&
+    typedLayout.Rows[0][1].Control is { Kind: "lookup", Required: true } &&
+    typedLayout.Rows[1][0].Control is { Kind: "multiline", Rows: 4 } && typedLayout.Rows[1][1].Description == "Ghi chú",
+    "Dir preview uses each row width declaration, resolves an anchor after a zero track and decorates typed controls");
+Check(typedLayout.Categories.Count == 3 &&
+    typedLayout.Categories[0].Rows[0].Single() is { Name: "amount", Column: 2, Control.Kind: "number" } &&
+    typedLayout.Categories[0].RowTracks[0].Widths.SequenceEqual([70, 160]) &&
+    typedLayout.Categories[1].Rows.Select(row => row[1].Control?.Kind).SequenceEqual(["date", "boolean"]) &&
+    typedLayout.Categories[2].Rows.Count == 0,
+    "Dir preview retains declared tabs, groups rows by category and fills unlaid-out category fields");
 var xmlDiagnostics = XmlTools.InspectEditor("\uFEFF" + """
     <?xml version="1.0" encoding="utf-8"?>
     <!DOCTYPE dir [<!ENTITY example "ERP">]>
@@ -1444,6 +1486,100 @@ if (args.Contains("--sql"))
         .Select(item => item.GetProperty("templateCode").GetString()).SequenceEqual(new[] { "registered", "renamed" }) &&
         !File.Exists(importedPath) && File.Exists(invalidPath),
         "Renamed discovered template is not rediscovered and invalid JSON is preserved");
+}
+{
+    var folder = Path.Combine(root, "StudioKinds");
+    var templates = Directory.CreateDirectory(Path.Combine(folder, "templates")).FullName;
+    var getDirectory = Directory.CreateDirectory(Path.Combine(templates, "get")).FullName;
+    var samples = Directory.CreateDirectory(Path.Combine(folder, "samples")).FullName;
+    var getSamples = Directory.CreateDirectory(Path.Combine(samples, "get")).FullName;
+    var manifestPath = Path.Combine(folder, "project.json");
+    var setPath = Path.Combine(templates, "shared.json");
+    var getPath = Path.Combine(getDirectory, "shared.json");
+    var setSamplePath = Path.Combine(samples, "shared.sample.json");
+    var getSamplePath = Path.Combine(getSamples, "shared.sample.json");
+    const string manifest = """{"projectName":"Kinds","schemaVersion":1,"templates":["shared"],"extraManifest":{"preserve":17}}""";
+    const string setJson = """{"template":"shared","version":1,"execute":"dbo.usp_Set","tables":[{"name":"#Rows","from":"$.data","mode":"array","rowKey":false,"columns":{"id":{"path":"$.id","type":"int"}}}]}""";
+    var getJson = setJson.Replace("usp_Set", "usp_Get", StringComparison.Ordinal)
+        .Replace("\"version\":1", "\"version\":1,\"customRoot\":{\"enabled\":true}", StringComparison.Ordinal)
+        .Replace("\"type\":\"int\"", "\"type\":\"int\",\"customColumn\":\"retain\"", StringComparison.Ordinal);
+    const string setSample = """{"data":[{"id":1}]}""";
+    const string getSample = """{"data":[{"id":2}]}""";
+    await File.WriteAllTextAsync(manifestPath, manifest);
+    await File.WriteAllTextAsync(setPath, setJson);
+    await File.WriteAllTextAsync(getPath, getJson);
+    await File.WriteAllTextAsync(setSamplePath, setSample);
+    await File.WriteAllTextAsync(getSamplePath, getSample);
+    await using var studio = new DeveloperTools();
+    async Task<JsonElement> CallStudio(string method, object payload) =>
+        JsonSerializer.SerializeToElement(await studio.ExecuteAsync("templateStudio." + method,
+            JsonSerializer.SerializeToElement(payload, Protocol.Json), default), Protocol.Json);
+    var opened = await CallStudio("open", new { folder = getDirectory });
+    var templatesJson = opened.GetProperty("project").GetProperty("templates");
+    Check(templatesJson.EnumerateArray().Select(template => (template.GetProperty("kind").GetString()!,
+        template.GetProperty("templateCode").GetString()!, template.GetProperty("sampleJson").GetString()!))
+        .SequenceEqual(new[] { ("set", "shared", setSample), ("get", "shared", getSample) }) &&
+        await File.ReadAllTextAsync(manifestPath) == manifest,
+        "Studio opens a v1 manifest from the GET folder and discovers same-code GET plus SET with legacy samples");
+
+    var project = System.Text.Json.Nodes.JsonNode.Parse(opened.GetProperty("project").GetRawText())!;
+    var get = project["templates"]![1]!;
+    get["execute"] = "dbo.usp_GetEdited";
+    const string sessionSample = """{"data":[{"id":123456}]}""";
+    const string sessionSetSample = """{"data":[{"id":123457}]}""";
+    project["templates"]![0]!["sampleJson"] = sessionSetSample;
+    get["sampleJson"] = sessionSample;
+    var mapped = await CallStudio("mapping", new { template = get });
+    var inferred = await CallStudio("infer", new { sample = sessionSample });
+    var savedSelected = await CallStudio("saveTemplate", new { project, template = 1 });
+    var metadataPath = Path.Combine(folder, ".studio", "metadata.json");
+    Check(savedSelected.GetProperty("valid").GetBoolean() &&
+        savedSelected.GetProperty("project").GetProperty("templates")[1].GetProperty("sampleJson").GetString() == sessionSample &&
+        savedSelected.GetProperty("project").GetProperty("templates")[0].GetProperty("sampleJson").GetString() == sessionSetSample &&
+        mapped.GetProperty("tables").GetProperty("Rows")[0].GetProperty("id").GetInt32() == 123456 &&
+        inferred.GetProperty("tables").GetArrayLength() > 0 &&
+        await File.ReadAllTextAsync(setPath) == setJson &&
+        (await File.ReadAllTextAsync(getPath)).Contains("usp_GetEdited", StringComparison.Ordinal),
+        "Studio keeps session sample available to infer and mapping, and Save Template writes only the selected GET file");
+    Check(await File.ReadAllTextAsync(getSamplePath) == getSample && await File.ReadAllTextAsync(setSamplePath) == setSample &&
+        !(await File.ReadAllTextAsync(metadataPath)).Contains("SampleJson", StringComparison.Ordinal) &&
+        (await File.ReadAllTextAsync(getPath)).Contains("customRoot", StringComparison.Ordinal) &&
+        (await File.ReadAllTextAsync(getPath)).Contains("customColumn", StringComparison.Ordinal),
+        "Studio preserves unknown runtime JSON and legacy sample files while omitting samples from metadata");
+
+    get["execute"] = "invalid";
+    var invalidSave = await CallStudio("save", new { project });
+    var draftPath = Path.Combine(folder, ".studio", "draft.json");
+    Check(!invalidSave.GetProperty("valid").GetBoolean() && invalidSave.GetProperty("issues")[0].GetProperty("templateKind").GetString() == "get" &&
+        !(await File.ReadAllTextAsync(draftPath)).Contains("SampleJson", StringComparison.Ordinal),
+        "Studio draft omits sample data and disambiguates issues by template kind");
+    var reopened = await CallStudio("open", new { folder });
+    Check(reopened.GetProperty("draft").GetProperty("templates")[1].GetProperty("sampleJson").GetString() == getSample,
+        "Restoring a sanitized draft still loads the legacy GET sample");
+    get["execute"] = "dbo.usp_GetEdited";
+    var exported = Path.Combine(root, "StudioKindsExport");
+    await CallStudio("export", new { project, folder = exported });
+    var exportedManifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "project.json"))).RootElement;
+    Check(File.Exists(Path.Combine(exported, "templates", "shared.json")) &&
+        File.Exists(Path.Combine(exported, "templates", "get", "shared.json")) &&
+        !Directory.Exists(Path.Combine(exported, "samples")) &&
+        exportedManifest.GetProperty("templates")[0].GetString() == "shared" &&
+        exportedManifest.GetProperty("getTemplates")[0].GetString() == "shared" &&
+        exportedManifest.GetProperty("extraManifest").GetProperty("preserve").GetInt32() == 17,
+        "Studio export routes both template kinds and keeps v1 manifest extensions without writing samples");
+    var setChangedOutside = setJson.Replace("usp_Set", "usp_ExternalSet", StringComparison.Ordinal);
+    await File.WriteAllTextAsync(setPath, setChangedOutside);
+    Check((await CallStudio("saveTemplate", new { project, template = 1 })).GetProperty("valid").GetBoolean() &&
+        await File.ReadAllTextAsync(setPath) == setChangedOutside,
+        "Saving GET alone preserves an externally edited SET with the same code");
+    await Reject<IOException>(() => CallStudio("save", new { project }),
+        "Saving selected GET does not clear the external SET conflict for a later full save");
+    var changedOutside = getJson.Replace("usp_Get", "usp_External", StringComparison.Ordinal);
+    await File.WriteAllTextAsync(getPath, changedOutside);
+    await Reject<IOException>(() => CallStudio("saveTemplate", new { project, template = 1 }),
+        "Saving GET template detects external runtime file edits since open");
+    Check(await File.ReadAllTextAsync(getPath) == changedOutside,
+        "GET conflict keeps the externally edited file unchanged");
 }
 if (Environment.GetEnvironmentVariable("LSCODE_STUDIO_SAMPLE") is { } studioSample)
 {

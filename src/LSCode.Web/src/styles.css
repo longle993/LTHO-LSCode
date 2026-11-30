@@ -1960,8 +1960,11 @@ body.entity-peek-scroll-locked {
 .grid-preview tbody tr:nth-child(even) {
   background: var(--background);
 }
+.grid-preview-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .dir-preview-layout {
-  width: max-content;
   padding: 10px;
 }
 .dir-preview-row {
@@ -1979,13 +1982,43 @@ body.entity-peek-scroll-locked {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dir-preview-field input {
+.dir-preview-control {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 3px;
+}
+.dir-preview-control :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%;
   min-width: 0;
   min-height: 25px;
   padding: 2px 4px;
   border: 1px solid var(--border-strong);
   border-radius: 3px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+.dir-preview-control-muted :is(input:not([type="checkbox"]), select, textarea) {
+  background: var(--background);
+}
+.dir-preview-control textarea {
+  resize: none;
+}
+.dir-preview-control input[type="number"] {
+  text-align: right;
+}
+.dir-preview-control[data-kind="lookup"] input {
+  padding-inline-end: 20px;
+}
+.dir-preview-control-icon {
+  flex: none;
+  margin-inline-start: -20px;
+  margin-inline-end: 5px;
+  pointer-events: none;
+}
+.dir-preview-required {
+  color: var(--error-text);
+  font-weight: 700;
 }
 .dir-preview-description {
   color: var(--muted);

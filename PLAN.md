@@ -1,5 +1,13 @@
 # Kế hoạch và nghiệm thu
 
+## Xem trước Grid/Dir và chỉnh template GET/SET — 30/11/2026
+
+- [x] Đối chiếu `dirpreview.js`, `dirview.js`, cấu trúc thư mục GET/SET và manifest hiện có. Chốt cả GET và SET đều được chỉnh sửa. Xem [tiêu chí nghiệm thu](SPEC.md#xem-trước-griddir-và-chỉnh-template-getset).
+- [x] Cập nhật parser `XmlControllerPreview.cs`, giao diện `ControllerPreview.tsx` và fixture để phản ánh hình học, loại trường và khả năng hiển thị cột.
+- [x] Cập nhật `ProjectRepository.cs`, bridge `TemplateStudioTool.cs` và giao diện Studio. Đã kiểm tra lưu, mở, xuất theo nhóm, dữ liệu mẫu trong phiên và xung đột khi tệp bị sửa từ bên ngoài.
+- [x] Agent review đã đối chiếu đặc tả và rà mã sau các bản sửa. Đạt 147 kiểm tra WebView .NET, 30 kiểm tra Chromium bằng bridge mẫu. Đã xem ảnh preview Dir ở chiều rộng 375 px và cửa sổ rộng.
+- [x] Frontend build đạt. Bản Windows publish vào `artifacts/publish-webview/grid-dir-studio` vì có DLL đang được sử dụng ở thư mục cha. Đã kiểm tra `LSCode.WebView.exe`, đối chiếu bundle và chạy 12 kiểm tra smoke thành công trên bản publish.
+
 ## Ghost text trong editor XML và SQL — 28/11/2026
 
 - [x] Kiểm tra nguồn gợi ý XML và SQL cùng theme Monaco. Chốt tiêu chí trong [SPEC.md](SPEC.md#ghost-text-trong-editor-xml-và-sql).

@@ -58,6 +58,13 @@ Trong **Cấu trúc và dữ liệu** của WebView, truy vấn có thể duyệ
 
 Khi lưu **Dynamic Template Studio**, lỗi kiểm tra dữ liệu chỉ rõ template, bảng, field và ô nhập nếu xác định được. Chọn lỗi sẽ mở đúng vị trí sửa. Thuộc tính template nằm dưới danh sách bảng ở cột trái. Chọn một dòng field sẽ mở thuộc tính field phía trên lưới.
 
+## Xem trước Grid/Dir và chỉnh template GET/SET
+
+- Preview Grid giữ thứ tự cột trong view, áp dụng độ rộng đã khai báo và ẩn cột `hidden="true"` hoặc `width="0"`. Preview Dir phản ánh loại ô, nhóm category, các khai báo độ rộng liên tiếp và vùng Grid chi tiết theo hai script tham chiếu. Dùng nội dung editor hiện thời, gồm sửa đổi chưa lưu.
+- Studio cho lọc **Tất cả / GET / SET**. Cả hai loại đều chỉnh sửa, lưu và mở lại được. SET nằm ngay dưới `templates`, GET nằm dưới `templates/get`. Hai loại có thể dùng cùng mã. Dự án v1 hiện có vẫn mở được.
+- Hiện mẫu có sẵn và giữ mẫu nhập trong phiên để suy luận hoặc thử mapping. Lưu, tự lưu, bản nháp và xuất project không ghi dữ liệu mẫu mới. Giữ nguyên tệp mẫu cũ.
+- Kiểm tra bằng cấu hình giả lập, gồm Grid có cột ẩn, Dir nhiều nhóm độ rộng, hai template cùng mã khác loại và lưu lại khi có mẫu nhập trong phiên.
+
 ## Ghost text trong editor XML và SQL
 
 Khi đang gõ một tiền tố có gợi ý phù hợp, Monaco hiển thị phần còn thiếu ngay sau con trỏ bằng màu gợi ý của theme hiện hành. Ghost text dùng nguồn IntelliSense sẵn có trong LSCode. Nội dung chỉ được chèn khi nhấn Tab để nhận. Esc ẩn gợi ý.
