@@ -1,5 +1,18 @@
 # Kế hoạch và nghiệm thu
 
+## Cải thiện ghost text SQL và XML — 01/12/2026
+
+- [x] Tái hiện `selECT` bằng fixture cũ. Xác định mã ghép đuôi từ khóa, việc chỉ trả ứng viên đầu tiên và lượt đọc snippet thừa.
+- [x] Sửa kiểu chữ và độ đậm, dùng nhánh gợi ý SQL inline cục bộ, trả nhiều ứng viên và giữ thao tác Tab/Esc, snippet, Ctrl+Space.
+- [x] Review độc lập, 18 kiểm tra ghost text và 9 kiểm tra IntelliSense XML trên Chrome, 228 kiểm tra WebView có LocalDB, build và 12 kiểm tra khởi động WebView2. Bản Windows x64 ở `artifacts/publish-webview/ghost-text`.
+
+## Tải cây chức năng và mở bảng SQL — 01/12/2026
+
+- [x] Xác định luồng Mobile khởi động trước Web, tab bảng mở sớm giữ target trống, lượt dò tên không lọc trùng với catalog và cache IntelliSense còn schema cũ sau khi chạy SQL.
+- [x] Ưu tiên Web, tra cứu theo chỉ mục trong bộ nhớ, chuyển yêu cầu đọc bảng ngay khi App sẵn sàng và dùng chung một kết nối để tra khóa và đọc trang. Làm mất hiệu lực cache gợi ý theo kết nối.
+- [x] Review độc lập, 226 kiểm tra WebView có SQL Server LocalDB, 6 nhóm kiểm tra Chrome có fixture, build TypeScript/Vite và 12 kiểm tra khởi động WebView2. Publish Windows x64 trong `artifacts/publish-webview/fast-table-menu` vì phiên LSCode đang chạy giữ khóa tệp ở thư mục gốc.
+- [ ] Đo thời gian trên LAN với dự án ERP thật. Fixture xác nhận thứ tự request và số lần đọc bảng.
+
 ## Xem trước Grid/Dir và chỉnh template GET/SET — 30/11/2026
 
 - [x] Đối chiếu `dirpreview.js`, `dirview.js`, cấu trúc thư mục GET/SET và manifest hiện có. Chốt cả GET và SET đều được chỉnh sửa. Xem [tiêu chí nghiệm thu](SPEC.md#xem-trước-griddir-và-chỉnh-template-getset).
@@ -84,6 +97,11 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026
 - [x] Khi F5 chạy thành công `CREATE/ALTER PROCEDURE` hoặc lệnh SQL khác không trả bảng, tự chuyển sang tab **Thông báo**.
 - [x] Giữ thông báo thật từ SQL Server; nếu server không trả nội dung, hiện **Các lệnh đã được thực hiện thành công.**
 - [x] TypeScript/Vite production build đạt; Chrome fixture riêng đạt 5 kiểm tra, gồm F5 store, câu tiếng Việt và SELECT vẫn ở tab Kết quả.
+
+### Màu thông báo SQL — 01/12/2026
+
+- [x] Gắn trạng thái lỗi vào kết quả từng tab và dùng màu theo chủ đề cho xác nhận hoàn tất, nội dung thông tin và lỗi.
+- [x] Build TypeScript/Vite và chạy 15 kiểm tra Chrome với dữ liệu mẫu, gồm ba màu chữ. Publish Windows x64 trong `artifacts/publish-webview/sql-message-colors` vì phiên LSCode đang chạy giữ khóa tệp ở thư mục gốc.
 
 - [x] Khi lưu hoặc lưu thành tệp XML, dùng UTF-8 có BOM. Cập nhật khai báo encoding nếu có.
 

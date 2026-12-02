@@ -25,13 +25,15 @@ internal static class TableInspection
         if (query.OffsetClause != null || query is QuerySpecification { TopRowFilter: not null })
             throw new ArgumentException("Cửa sổ xem bảng tự phân trang. Bỏ TOP, OFFSET và FETCH khỏi truy vấn.");
 
+        await using var connection = new SqlConnection(target.ConnectionString);
+        await connection.OpenAsync(ct).ConfigureAwait(false);
         if (query.OrderByClause == null)
         {
-            string[] key = [];
+            var key = new List<string>();
             if (query is QuerySpecification { UniqueRowFilter: UniqueRowFilter.NotSpecified, GroupByClause: null } simple &&
                 simple.SelectElements.All(column => column is SelectStarExpression or SelectScalarExpression { Expression: ColumnReferenceExpression }))
             {
-                var keys = await ProjectDatabase.ReadAsync(target, """
+                using var keyCommand = new SqlCommand("""
                     SELECT c.name FROM sys.index_columns ic
                     JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
                     WHERE ic.object_id=OBJECT_ID(@object) AND ic.key_ordinal>0 AND ic.index_id=(
@@ -40,16 +42,17 @@ internal static class TableInspection
                             AND is_disabled=0 AND is_hypothetical=0
                         ORDER BY is_primary_key DESC, index_id)
                     ORDER BY ic.key_ordinal
-                    """, ct, new SqlParameter("@object", qualified)).ConfigureAwait(false);
-                key = keys.Rows.Cast<DataRow>().Select(row => qualified + "." + ProjectDatabase.Quote((string)row[0])).ToArray();
+                    """, connection) { CommandTimeout = 0 };
+                keyCommand.Parameters.AddWithValue("@object", qualified);
+                await using var keyReader = await keyCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await keyReader.ReadAsync(ct).ConfigureAwait(false))
+                    key.Add(qualified + "." + ProjectDatabase.Quote(keyReader.GetString(0)));
             }
-            var order = key.Length > 0 ? string.Join(", ", key)
+            var order = key.Count > 0 ? string.Join(", ", key)
                 : query is BinaryQueryExpression or QuerySpecification { UniqueRowFilter: UniqueRowFilter.Distinct } ? "1"
                 : "(SELECT NULL)";
             query.OrderByClause = ReadOnlyQuery.Parse("SELECT 1 ORDER BY " + order).QueryExpression.OrderByClause;
         }
-        await using var connection = new SqlConnection(target.ConnectionString);
-        await connection.OpenAsync(ct).ConfigureAwait(false);
         // SQL Server 2008 lacks OFFSET/FETCH. Its reader skips rows without buffering them.
         var supportsOffset = !Version.TryParse(connection.ServerVersion, out var version) || version.Major >= 11;
         if (supportsOffset)

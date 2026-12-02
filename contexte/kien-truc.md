@@ -31,6 +31,10 @@ Generate Update (tên cũ: Advance Note) được mô tả trong [đặc tả v�
 
 Từ 19/11/2026, tab Bảng làm mới cache danh mục theo target sau khi tab SQL chạy xong hoặc Thiết kế danh mục lưu thành công. Việc cập nhật tên bảng trên tab giữ nguyên phiên đọc theo `scope`. Chỉ lệnh `table.insertScript` trong màn Cấu trúc và dữ liệu dùng định dạng ngày rút gọn theo kiểu cột. Generate Update dùng giá trị ISO đầy đủ để giữ độ chính xác khi triển khai.
 
+Từ 01/12/2026, tab **Cấu trúc và dữ liệu** mở trong lúc tìm kết nối dự án có thể giữ một yêu cầu đọc. Khi App sẵn sàng, tên bảng đã xác định đi thẳng vào `table.view`. Danh mục đầy đủ vẫn tải để gợi ý, còn dữ liệu và metadata không cần đợi danh mục. Tên trần mặc định thuộc `dbo`. `TableInspection.ReadPageAsync` dùng cùng một kết nối để tìm khóa sắp xếp mặc định và đọc trang. Luồng phân trang vẫn chọn cú pháp theo phiên bản SQL Server.
+
+`sql.execute` làm mất hiệu lực catalog IntelliSense của kết nối vừa chạy sau khi batch kết thúc. Lượt gợi ý kế tiếp tải schema lại khi cần. Việc kết thúc do lỗi hoặc hủy cũng làm mất hiệu lực vì batch trước có thể đã ghi thành công. Thao tác xóa cột qua Table Tool làm mất hiệu lực cùng catalog. Đổi schema từ công cụ ngoài vẫn dùng lệnh làm mới để nạp lại.
+
 React nhận thao tác drop và gửi các `File` qua `postMessageWithAdditionalObjects`; host đọc đường dẫn tuyệt đối từ `CoreWebView2File.Path`, chỉ nhận file đang tồn tại, giới hạn 100 file mỗi lượt rồi phát sự kiện `files.dropped`. React dùng lại `document.open`, vì vậy kiểm tra tab trùng, encoding và lịch sử mở file không có luồng thứ hai.
 
 Toolbar editor chỉ dành chỗ cho thao tác theo tài liệu đang mở. Advance Note và SQL Watch vẫn được mở từ thanh lối tắt hoặc bảng lệnh, sau đó xuất hiện dưới dạng tab công cụ; không lặp lại thành nút chữ trên toolbar. Khi cửa sổ hẹp, ô tìm trong file và ô chọn database được phép co theo chiều ngang, còn nút Chạy và các nút icon giữ kích thước để nhãn không bị bẻ thành từng ký tự.
@@ -61,7 +65,7 @@ Nút mã Web trong cây và kết quả tìm kiếm gọi `openMenuEditor` như 
 
 Khi mở dự án có kết nối theo web.config, ProjectDatabase đọc file từ SourcePath hiện tại của profile. WebConfigPath cũ chỉ dùng với profile chưa có SourcePath. Nút tải lại web.config cũng thao tác trong thư mục source.
 
-Hiện tại LSCode kiểm tra cây Mobile ở nền khi mở dự án. Thanh chuyển Web / Mobile xuất hiện khi cây Mobile có mục. Nút tải lại ở Web kiểm tra lại Mobile song song.
+Từ 01/12/2026, lần mở dự án gửi yêu cầu cây Web trước. Khi lượt Web kết thúc, LSCode kiểm tra Mobile ở nền. Thanh chuyển Web / Mobile xuất hiện khi cây Mobile có mục. Nút tải lại ở Web kiểm tra lại Mobile song song. Ô tìm chức năng chuẩn hóa giá trị tìm kiếm của từng nút một lần theo cây đang hiển thị.
 
 Triển khai ngày 17/11/2026: [tối ưu và tích hợp Mobile](../docs/specifications/ERP-MENU-PERFORMANCE-MOBILE.vi.md). WebView gọi `project.commands` với `kind/refresh/context` tới `ProjectDatabase.CommandsAsync` (source Shell được Compile Link vào Infrastructure). Web dùng một connection, đọc schema rồi chạy batch có Startup; `command_id/sysid` nằm trong result cuối. Cache tối đa 8 ngữ cảnh, TTL 5 phút, gộp request đồng thời và invalidate sau khi lưu menu. Cây Web vẫn ba cấp. Mobile đọc `dbo.dvcommand`, dựng không giới hạn độ sâu theo `wmenu_id0`, dùng `bar/bar2` và `sysid`; tab Mobile lazy-load và không bật F3/F12. Source Mobile đi qua fallback `sysid` của `project.controller`, kể cả dự án còn thư mục Main. Chưa có benchmark LAN hoặc smoke database ERP thật.
 
@@ -118,6 +122,8 @@ Kiểm chứng ngày 28/11/2026 gồm 166 kiểm tra Core, 209 kiểm tra WebVie
 ### Ghost text trong editor
 
 Monaco nhận gợi ý inline từ `xml.complete` hoặc `sql.complete` mà không gửi ID kết nối. Provider dùng vùng chèn do bộ phân tích XML trả về hoặc tiền tố SQL cục bộ. Phần hiển thị chỉ nối tiếp tiền tố đang gõ. Khi danh sách IntelliSense hoặc ghost text đang hiện, Monaco xử lý Tab trước luồng nhảy giữa placeholder của LSCode.
+
+Từ 01/12/2026, bridge xử lý riêng yêu cầu inline SQL để bỏ lượt đọc và phân tích tệp snippet. Với SQL nhúng, mục snippet trùng tên không lấn át từ khóa trong gợi ý inline. Monaco nhận nhiều ứng viên theo thứ tự nguồn, đổi lựa chọn bằng Alt+] hoặc Alt+[. Đuôi từ khóa theo kiểu chữ của ký tự cuối tiền tố, còn tên XML và định danh dùng đúng cách viết của nguồn. Phần gợi ý hiển thị chữ đứng với độ đậm kế thừa từ editor.
 
 ## Xem trước Grid/Dir và phân loại template Studio
 

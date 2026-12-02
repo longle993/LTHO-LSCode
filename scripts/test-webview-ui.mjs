@@ -52,7 +52,7 @@ await page.addInitScript(()=>{
         ? {project:fixtureProject,targets:[],targetsDeferred:true}
         : request.payload.id==='other'?{project:otherProject,targets:[]}:
         {project:fixtureProject,targets:[{id:'project-app',server:'.',database:'Fixture_App'},{id:'project-sys',server:'.',database:'Fixture_Sys'}]};break;
-      case 'project.targets':result=[{id:'project-app',server:'.',database:'Fixture_App'}];break;
+      case 'project.targets':result=[{id:'project-app',server:'.',database:'Fixture_App'},{id:'project-sys',server:'.',database:'Fixture_Sys'}];break;
       case 'project.history.clear':
         if(request.payload.id)history.delete(request.payload.id);else history.clear();
         result=true;break;
@@ -231,8 +231,9 @@ await page.addInitScript(()=>{
         }
         result={tables:[{columns:['Mã','Tên','Giá trị'],rows:Array.from({length:5000},(_,i)=>[String(i),'Tiếng Việt '+i,i===0?null:'1000000000.123456789'])},{columns:['Bảng phụ'],rows:[['Dòng bảng hai']]}],messages:['Query fixture'],durationMs:12,truncated:true};break;
       case 'sql.complete':
-        result=request.payload.beforeCaret?.endsWith('sel')&&location.search.includes('ghostFixture')
-          ?[{text:'SELECT',insertText:'SELECT',description:'Fixture SQL',isSnippet:false}]
+        result=request.payload.inline&&location.search.includes('ghostFixture')
+          ?['SELECT','SET'].filter(text=>text.startsWith(request.payload.prefix.toUpperCase()))
+            .map(text=>({text,insertText:text,description:'Fixture SQL',isSnippet:false,isKeyword:true}))
           :request.payload.text===''?['COUNT','AS','IS NOT NULL','AND','BETWEEN','DESC','ASC'].map(text=>({text,isSnippet:false})):[];
         break;
       case 'javascript.complete':result=[];break;
@@ -244,6 +245,8 @@ await page.addInitScript(()=>{
             ?'<items style="AutoComplete" controller="{{0-controller}}" />'
             :'<lookup field="{{0-ma_demo}}"/>','xml',true],
           ['Dec','Decimal','Decimal','xml',false],
+          ['<fie','<field','<field name="{{0-field}}" />','xml',true],
+          ['<query>se','SELECT','SELECT','sql',false],
           ['getI','getItem',"getItem('{{0-ma_demo}}')",'javascript',true],
           ['@@us','@@userID','@@userID','sql',false],
           ['backg','background-color','background-color','css',false],
@@ -254,9 +257,10 @@ await page.addInitScript(()=>{
           (partitionPrefix&&partition.startsWith(partitionPrefix)?[partitionPrefix,partition,partition,'sql',false]:null);
         if(!fixture){result=null;break;}
         const [suffix,label,insertText,language,isSnippet]=fixture;
-        const tail=text.slice(offset).match(/^[\w$-]*/)?.[0]??'';
-        result={start:offset-suffix.length,end:offset+tail.length,language,
-          suggestions:[{text:label,insertText,description:'Fixture IntelliSense',isSnippet}]};
+        const tail=text.slice(offset).match(label.startsWith('<')?/^[\w$-]*>?/:/^[\w$-]*/)?.[0]??'';
+        const start=offset-(suffix.startsWith('<query>')?'se'.length:suffix.length);
+        result={start,end:offset+tail.length,language,
+          suggestions:[{text:label,insertText,description:'Fixture IntelliSense',isSnippet,isKeyword:label==='SELECT'}]};
         break;
       }
       case 'xml.validate':case 'xml.viewWidth':result=null;break;
@@ -384,6 +388,7 @@ await page.addInitScript(()=>{
       window.__releaseSearchResults=reply;
       setTimeout(()=>listeners.forEach(fn=>fn({data:{type:'workspace.search.progress',requestId:request.requestId,hits:result}})),10);
     } else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
+    else if (request.method==='project.commands'&&request.payload.kind==='web'&&window.__holdWebMenu) window.__releaseWebMenu=reply;
     else if (request.method==='project.menu.resources'&&window.__holdMenuResources) window.__releaseMenuResources=reply;
     else if (request.method==='table.catalog'&&window.__holdTableCatalog) window.__releaseTableCatalog=reply;
     else if (request.method==='templateStudio.save'&&window.__holdStudioSave) window.__releaseStudioSave=reply;
@@ -814,18 +819,16 @@ async function testTableRefreshAndNotice(){
   const workbenchTop=await page.locator('.workbench').evaluate(el=>el.getBoundingClientRect().top);
   await page.evaluate(()=>{window.__failSql=true;});
   await page.getByRole('button',{name:'Chạy SQL',exact:true}).click();
-  await page.locator('.table-notice[role="alert"]').getByText('Lỗi SQL fixture').waitFor();
+  const sqlError=page.locator('#results-panel .messages-error').getByText('Lỗi SQL fixture',{exact:true});
+  await sqlError.waitFor();
   check(await page.locator('.workbench').evaluate(el=>el.getBoundingClientRect().top)===workbenchTop,
-    'SQL errors use a floating notice without moving the workbench');
-  await page.screenshot({path:out+'/sql-error-toast.png',animations:'disabled'});
+    'SQL errors open Messages without moving the workbench');
+  await page.screenshot({path:out+'/sql-error-messages.png',animations:'disabled'});
   await page.setViewportSize({width:375,height:600});
-  const notice=page.locator('.table-notice[role="alert"]');
-  check(await notice.evaluate(el=>{
+  check(await sqlError.evaluate(el=>{
     const {left,right}=el.getBoundingClientRect();
     return left>=0 && right<=innerWidth;
-  }),'The error notice fits within a 375px workbench');
-  await notice.getByRole('button',{name:'Đóng thông báo'}).click();
-  await notice.waitFor({state:'detached'});
+  }),'SQL Messages fit within a 375px workbench');
   await page.setViewportSize({width:1440,height:1000});
   await page.keyboard.press('Control+Shift+f');
   const search=page.getByRole('searchbox',{name:'Nội dung tìm'});
@@ -923,6 +926,31 @@ try{
     check((await view.textContent()).replace(/\u00a0/g,' ').includes('SELECT @@userID</query>'),'Embedded SQL accepts a FAST session-variable ghost suggestion');
 
     await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('<query>s</query>');
+    await page.keyboard.press('Control+Home');
+    for(let index=0;index<'<query>s'.length;index++)await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('e');
+    await ghost.filter({hasText:'lect'}).first().waitFor();
+    await page.keyboard.press('Tab');
+    await ghost.waitFor({state:'detached'});
+    check((await view.textContent()).includes('<query>select</query>'),'Embedded SQL accepts a keyword in the typed case');
+
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('<');
+    await page.keyboard.type('fi');
+    await page.keyboard.type('e');
+    await ghost.filter({hasText:'ld'}).first().waitFor();
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='xml.complete' &&
+      call.payload.inline && call.payload.text==='<fie>' && call.payload.offset===4)),
+      'XML inline completion sees the automatically paired > after the caret');
+    await page.keyboard.press('Tab');
+    await ghost.waitFor({state:'detached'});
+    await page.waitForFunction(()=>document.querySelector('.editor-group.focused .view-lines')?.textContent.includes('<field>'));
+    const completedTag=await view.textContent();
+    check(!completedTag.includes('<field>>'),
+      'XML ghost text completes the tag name before the existing >');
+
+    await page.keyboard.press('Control+a');
     await page.keyboard.insertText('<lo');
     await page.keyboard.type('o');
     await editor.locator('.suggest-widget .monaco-list-row').filter({hasText:'<lookup'}).first().waitFor();
@@ -930,18 +958,32 @@ try{
     await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'File mới',exact:true}).click();
     await editor.click({position:{x:110,y:24}});
-    await page.keyboard.type('sel');
-    await ghost.filter({hasText:'ECT'}).first().waitFor();
+    await page.keyboard.type('se');
+    await ghost.filter({hasText:'lect'}).first().waitFor();
+    check(await ghost.first().evaluate(element=>{
+      const style=getComputedStyle(element),prefix=element.previousElementSibling;
+      return style.fontStyle==='normal'&&prefix&&style.fontWeight===getComputedStyle(prefix).fontWeight;
+    }),'Ghost text matches the weight and upright style of the typed SQL prefix');
     await editor.screenshot({path:out+'/sql-ghost-text.png',animations:'disabled'});
     await page.keyboard.press('Tab');
     await ghost.waitFor({state:'detached'});
-    check((await view.textContent()).includes('selECT'),'SQL ghost text preserves typed case when accepted');
-    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='sql.complete'&&call.payload.beforeCaret==='sel'&&!call.payload.targetId)),
-      'Automatic SQL ghost text uses local completion without a database target');
+    check((await view.textContent()).includes('select'),'SQL ghost text completes a lowercase keyword consistently');
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='sql.complete'&&call.payload.beforeCaret==='se'&&call.payload.inline&&!call.payload.targetId)),
+      'Automatic SQL ghost text uses the dedicated local completion path without a database target');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('SE');
+    await ghost.filter({hasText:'LECT'}).first().waitFor();
+    await page.keyboard.press('Alt+]');
+    await ghost.filter({hasText:/^T$/}).first().waitFor();
+    await page.keyboard.press('Alt+[');
+    await ghost.filter({hasText:'LECT'}).first().waitFor();
+    await page.keyboard.press('Tab');
+    await ghost.waitFor({state:'detached'});
+    check((await view.textContent()).includes('SELECT'),'SQL cycles matching keywords and accepts an uppercase keyword consistently');
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText('se');
     await page.keyboard.type('l');
-    await ghost.filter({hasText:'ECT'}).first().waitFor();
+    await ghost.filter({hasText:'ect'}).first().waitFor();
     await page.keyboard.press('Home');
     await ghost.waitFor({state:'detached'});
     check((await view.textContent()).includes('sel'),'Moving the caret dismisses visible SQL ghost text');
@@ -958,7 +1000,7 @@ try{
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText('se');
     await page.keyboard.type('l');
-    await ghost.filter({hasText:'ECT'}).first().waitFor();
+    await ghost.filter({hasText:'ect'}).first().waitFor();
     await xmlTab.click();
     await page.waitForFunction(()=>document.querySelector('.editor-group.focused .view-lines')?.textContent.includes('<loo'));
     await ghost.waitFor({state:'detached'});
@@ -1289,6 +1331,8 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
       'F5 switches to Messages when a stored procedure script finishes without a result set');
     check((await messagePanel.textContent()).trim()==='Các lệnh đã được thực hiện thành công.',
       'Successful stored procedure execution shows the Vietnamese completion message');
+    check(await messagePanel.locator('.messages-success').evaluate(el=>getComputedStyle(el).color)==='rgb(0, 122, 85)',
+      'SQL completion uses the green success color');
     await page.locator('.monaco-editor').first().click({position:{x:160,y:35}});
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText('SELECT 1 AS value;');
@@ -1301,6 +1345,9 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
       call.payload.name==='results.csv' && call.payload.text.charCodeAt(0)===0xfeff &&
       call.payload.text.includes('Tiếng Việt')));
     check(true,'CSV export sends a UTF-8 BOM and preserves Vietnamese text');
+    await page.locator('#results-panel').getByRole('button',{name:'Thông báo',exact:true}).click();
+    check(await messagePanel.evaluate(el=>el.firstChild.textContent==='Query fixture' && getComputedStyle(el).color==='rgb(0, 0, 0)'),
+      'SQL Server informational text stays black alongside the completion message');
     check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--sql-error-routing-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
@@ -1312,6 +1359,8 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     const sqlError="Unknown object type 'SEQUENCE' used in a CREATE, DROP, or ALTER statement.";
     const resultsPanel=page.locator('#results-panel');
     await resultsPanel.locator('.messages').getByText(sqlError,{exact:true}).waitFor();
+    check(await resultsPanel.locator('.messages').evaluate(el=>getComputedStyle(el).color)==='rgb(193, 0, 7)',
+      'SQL error text uses the red error color');
     check(await resultsPanel.getByRole('button',{name:'Thông báo',exact:true}).getAttribute('aria-selected')==='true' &&
       await page.locator('.editor-diagnostic-banner').count()===0 &&
       await page.locator('.table-notice[role="alert"]').count()===0,
@@ -1584,6 +1633,40 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await confirmation.getByRole('button',{name:'Tiếp tục',exact:true}).click();
     await page.getByRole('tab',{name:'Dynamic Template Studio',exact:true}).waitFor({state:'detached'});
     check(true,'Confirming discards the pending Studio edit and closes the tab');
+  } else if(process.argv.includes('--cold-table-menu-regression')){
+    await page.evaluate(()=>{window.__holdProjectTargets=true;window.__holdWebMenu=true;window.__holdTableCatalog=true;});
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor({state:'detached'});
+    await page.waitForFunction(()=>window.__releaseProjectTargets);
+    await page.keyboard.press('Control+Shift+t');
+    const tablePanel=page.locator('.table-inspection:visible');
+    await tablePanel.getByRole('combobox',{name:'FROM',exact:true}).fill('[hr].[NhanVien]');
+    await tablePanel.getByRole('combobox',{name:'FROM',exact:true}).press('Enter');
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='table.view'||call.method==='schema.objects')),
+      'Table request waits for the App target without opening the database sidebar');
+    await page.evaluate(()=>window.__releaseProjectTargets());
+    await page.waitForFunction(()=>window.__releaseWebMenu&&window.__releaseTableCatalog);
+    await tablePanel.locator('.data-grid td').first().waitFor();
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='table.view').map(call=>call.payload)
+      .some(payload=>payload.targetId==='project-app'&&payload.schema==='hr'&&payload.table==='NhanVien')),
+      'Typed qualified table runs on App before the full table catalog responds');
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.commands'&&call.payload.kind==='mobile')),
+      'Web menu has priority over the optional Mobile probe');
+    await page.evaluate(()=>{window.__releaseWebMenu();window.__releaseTableCatalog();});
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='project.commands'&&call.payload.kind==='mobile'));
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.getByRole('button',{name:'Nhân viên',exact:true}).waitFor();
+    await page.locator('.menu-kind-tabs').getByRole('tab',{name:'Mobile',exact:true}).click();
+    await page.getByRole('button',{name:'Mobile bán hàng',exact:true}).waitFor();
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='project.commands').length===2),
+      'Web and Mobile are each loaded once and remain available');
+    check(await page.evaluate(()=>{
+      const [read,...duplicate]=window.__nativeCalls.filter(call=>call.method==='table.view');
+      return read?.payload.targetId==='project-app'&&read.payload.schema==='hr'&&read.payload.table==='NhanVien'&&
+        duplicate.length===0&&!window.__nativeCalls.some(call=>call.method==='table.names'&&!call.payload.query);
+    }), 'Full catalog completion does not repeat the qualified read or request unfiltered quick names');
+    await tablePanel.screenshot({path:out+'/cold-table-loaded.png',animations:'disabled'});
+    check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--project-target-regression')){
     await page.evaluate(()=>window.__holdProjectTargets=true);
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
@@ -1753,12 +1836,12 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   check(await page.evaluate(()=>!window.__nativeCalls.some(c=>c.method==='schema.objects'&&['D','Da'].includes(c.payload.query))),'Live DB search debounces intermediate text');
   const openedBefore=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='document.open').length);
   await page.getByRole('button',{name:'Chức năng',exact:true}).click();
-  check(await page.evaluate(()=>!window.__nativeCalls.some(c=>c.method==='project.commands'&&c.payload.kind==='mobile')),
-    'Mobile menu stays lazy until its tab is selected');
+  const menuOrder=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='project.commands').map(c=>c.payload.kind));
+  check(menuOrder[0]==='web','Web menu takes priority over optional Mobile discovery');
   await page.locator('.menu-kind-tabs').getByRole('tab',{name:'Mobile',exact:true}).click();
   await page.getByRole('button',{name:'Mobile bán hàng',exact:true}).waitFor();
   check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='project.commands'&&c.payload.kind==='mobile')),
-    'Mobile tab requests the SYS dvcommand tree on demand');
+    'Mobile tab uses the available SYS dvcommand tree');
   await page.locator('.menu-kind-tabs').getByRole('tab',{name:'Web',exact:true}).click();
   check(await page.locator('.function-separator').count()===1,'Dash function renders as horizontal separator');
   const functionRow=page.getByRole('button',{name:'Nhân viên',exact:true});

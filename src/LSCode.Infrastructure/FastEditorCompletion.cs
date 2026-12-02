@@ -18,9 +18,10 @@ internal static class FastEditorCompletion
         pair => pair.Key, pair => new Lazy<IReadOnlyList<FastCompletionEntry>>(() => ReadCatalog(pair.Value)));
 
     public static async Task<object?> CompleteAsync(string text, int caret, string path, IReadOnlyDictionary<string, string> buffers,
-        Func<SqlTarget>? target, CancellationToken token)
+        Func<SqlTarget>? target, CancellationToken token, bool inline = false)
     {
         if (FastXmlCompletion.Context(text, caret) is not { } context) return null;
+        if (inline && context.Language is not ("xml" or "sql")) return null;
         var hints = FastXmlCompletion.Suggest(context, Catalogs[context.Language].Value);
         token.ThrowIfCancellationRequested();
         IEnumerable<SqlSuggestion> suggestions = hints;
@@ -28,19 +29,31 @@ internal static class FastEditorCompletion
         {
             var sql = context.Code;
             IReadOnlyList<SqlSymbol> symbols = [];
-            if (target is not null && !context.Prefix.StartsWith('@') && !context.Prefix.StartsWith('#'))
+            if (!inline && target is not null && !context.Prefix.StartsWith('@') && !context.Prefix.StartsWith('#'))
             {
                 try { symbols = await SqlSchemaCompletion.LoadAsync(target(), sql).WaitAsync(token).ConfigureAwait(false); }
                 catch (Exception ex) when (ex is SqlException or InvalidOperationException) { }
             }
-            suggestions = hints.Concat(SqlSuggestions.Get(sql[..context.CodeOffset], symbols, sql)
-                .Where(hint => hint.Text.StartsWith(context.Prefix, StringComparison.OrdinalIgnoreCase)));
+            var sqlHints = SqlSuggestions.Get(sql[..context.CodeOffset], symbols, sql)
+                .Where(hint => hint.Text.StartsWith(context.Prefix, StringComparison.OrdinalIgnoreCase));
+            if (inline)
+                return new { context.Start, context.End, context.Language, suggestions = sqlHints
+                    .Concat(hints.Where(hint => !hint.IsSnippet))
+                    .DistinctBy(hint => hint.Text, StringComparer.OrdinalIgnoreCase).Take(150).Select(InlineSqlHint).ToArray() };
+            suggestions = hints.Concat(sqlHints);
         }
         else if (hints.Count == 0)
             suggestions = FastXmlCompletion.Fields(context, text, path, buffers);
         return new { context.Start, context.End, context.Language,
             suggestions = suggestions.DistinctBy(hint => hint.Text, StringComparer.OrdinalIgnoreCase).Take(150).ToArray() };
     }
+
+    internal static object InlineSqlHint(SqlSuggestion hint) => new
+    {
+        hint.Text, hint.InsertText, hint.Description, hint.IsSnippet,
+        IsKeyword = !hint.IsSnippet && hint.Text == hint.InsertText &&
+            SqlSuggestions.Keywords.Contains(hint.Text, StringComparer.Ordinal),
+    };
 
     private static IReadOnlyList<FastCompletionEntry> ReadCatalog((string Legacy, string Portable) files)
     {

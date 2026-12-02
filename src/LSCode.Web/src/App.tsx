@@ -90,7 +90,8 @@ import {
 } from "./tools";
 
 type Tab = DocumentInfo & { saved: string; target?: Target; project?: string };
-type TableTab = { id: string; number: number; target?: Target; table?: string };
+type SqlRunResult = QueryResult & { failed?: true };
+type TableTab = { id: string; number: number; target?: Target; table?: string; projectConnection?: "pending" | "ready" };
 type ControllerProblem = EditorDiagnostic & { path: string };
 type ControllerGroup = {
   id: string;
@@ -380,7 +381,7 @@ export default function App({
     [status, setStatus] = useState("Sẵn sàng"),
     [error, setError] = useState(""),
     [cursor, setCursor] = useState("Dòng 1, cột 1");
-  const [result, setResult] = useState<QueryResult>(),
+  const [result, setResult] = useState<SqlRunResult>(),
     [resultIndex, setResultIndex] = useState(0),
     [bottom, setBottom] = useState("results"),
     [running, setRunning] = useState(false),
@@ -475,7 +476,7 @@ export default function App({
   const [peeks, setPeeks] = useState<EntityPeek[]>([]);
   const peeksRef = useRef<EntityPeek[]>([]);
   peeksRef.current = peeks;
-  const resultsByTab = useRef(new Map<string, QueryResult>());
+  const resultsByTab = useRef(new Map<string, SqlRunResult>());
   const queryDurationByTab = useRef(new Map<string, number>());
   const [external, setExternal] = useState<Tab>();
   const primaryEditor = useRef<EditorHandle>();
@@ -1343,13 +1344,10 @@ export default function App({
     runRef.current = op;
     try {
       const r = await op.promise;
-      const displayed = r.tables.length === 0 && r.messages.length === 0
-        ? { ...r, messages: ["Các lệnh đã được thực hiện thành công."] }
-        : r;
-      resultsByTab.current.set(queryDocument.id, displayed);
+      resultsByTab.current.set(queryDocument.id, r);
       queryDurationByTab.current.set(queryDocument.id, r.durationMs);
       if (latest.current.activeId === queryDocument.id) {
-        setResult(displayed);
+        setResult(r);
         setResultIndex(0);
         setBottom(r.tables.length === 0 ? "messages" : "results");
         setQueryElapsedMs(r.durationMs);
@@ -1366,7 +1364,8 @@ export default function App({
       queryDurationByTab.current.set(queryDocument.id, elapsed);
       if (failure.code === "cancelled") setStatus("Đã dừng query");
       else {
-        const failedResult: QueryResult = {
+        const failedResult: SqlRunResult = {
+          failed: true,
           tables: [],
           messages: failure.details?.length
             ? failure.details.map((detail) => detail.message)
@@ -1620,8 +1619,19 @@ export default function App({
       case "table": {
         const id = "table-" + crypto.randomUUID();
         const number = ++tableNumber.current;
-        setTableTabs((tabs) => [...tabs, { id, number, target }]);
+        const version = projectOpeningVersion.current;
+        const connection = !target && project ? projectConnectionLoad.current : undefined;
+        setTableTabs((tabs) => [...tabs, { id, number, target, projectConnection: connection ? "pending" : undefined }]);
         setSelectedTool(id);
+        if (connection) {
+          const loaded = await connection;
+          const appTarget = version === projectOpeningVersion.current ? loaded : undefined;
+          setTableTabs((tabs) => tabs.map((tab) => tab.id !== id || tab.projectConnection !== "pending" ? tab : {
+            ...tab,
+            projectConnection: appTarget ? "ready" : undefined,
+            target: appTarget,
+          }));
+        }
         break;
       }
       case "window.new":
@@ -1680,7 +1690,7 @@ export default function App({
           }
           const currentId = tableTab.target?.id;
           const next = scoped[(scoped.findIndex((entry) => entry.id === currentId) + 1) % scoped.length];
-          setTableTabs((current) => current.map((entry) => entry.id === tableTab.id ? { ...entry, target: next } : entry));
+          setTableTabs((current) => current.map((entry) => entry.id === tableTab.id ? { ...entry, target: next, projectConnection: undefined } : entry));
           setStatus(`Đã chuyển Cấu trúc và dữ liệu sang ${/_S(?:ys)?$/i.test(next.database) ? "Sys" : "App"}.`);
           return;
         }
@@ -1963,13 +1973,22 @@ export default function App({
     setMenuContext(undefined);
     if (!menuLoaded[kind]) void guard(() => loadCommands(kind));
   }
-  const flatCommands = (nodes: CommandNode[]): CommandNode[] =>
-    nodes.flatMap((n) => [n, ...flatCommands(n.children)]);
-  const matches = useMemo(() => flatCommands(commands).filter((n) =>
-    [n.entry.caption, n.entry.sysId, n.entry.commandId, n.entry.id, n.entry.link].some((v) =>
-      v.toLowerCase().includes(menuQuery.toLowerCase()),
-    ),
-  ), [commands, menuQuery]);
+  const commandSearch = useMemo(() => {
+    const index: { node: CommandNode; fields: string[] }[] = [];
+    function visit(nodes: CommandNode[]) {
+      for (const node of nodes) {
+        const { caption, sysId, commandId, id, link } = node.entry;
+        index.push({ node, fields: [caption, sysId, commandId, id, link].map(value => value.toLowerCase()) });
+        visit(node.children);
+      }
+    }
+    visit(commands);
+    return index;
+  }, [commands]);
+  const matches = useMemo(() => {
+    const query = menuQuery.toLowerCase();
+    return commandSearch.filter(({ fields }) => fields.some(value => value.includes(query))).map(({ node }) => node);
+  }, [commandSearch, menuQuery]);
   function nextMenu() {
     const index =
       menuLast.current === menuQuery
@@ -2212,19 +2231,6 @@ export default function App({
       if (app) setSettings(old => ({ ...old, database: app.database }));
       projectSysTarget.current = sys;
       if (sys) {
-        void request<CommandNode[]>("project.commands", {
-          targetId: sys.id,
-          appDatabase: app?.database ?? "",
-          kind: "mobile",
-          context: p.id,
-        }).then((loaded) => {
-          if (version === projectOpeningVersion.current) {
-            setCommandsByKind((current) => ({ ...current, mobile: loaded }));
-            setMenuLoaded((current) => ({ ...current, mobile: true }));
-          }
-        }).catch(() => {
-          // Mobile is optional. Web loading reports its own connection errors.
-        });
         setMenuLoadingByKind((current) => ({ ...current, web: true }));
         void request<CommandNode[]>("project.commands", {
           targetId: sys.id,
@@ -2244,8 +2250,22 @@ export default function App({
             setError(e.message);
           })
           .finally(() => {
-            if (version === projectOpeningVersion.current)
-              setMenuLoadingByKind((current) => ({ ...current, web: false }));
+            if (version !== projectOpeningVersion.current) return;
+            setMenuLoadingByKind((current) => ({ ...current, web: false }));
+            // Probe optional Mobile support after publishing the Web tree.
+            void request<CommandNode[]>("project.commands", {
+              targetId: sys.id,
+              appDatabase: app?.database ?? "",
+              kind: "mobile",
+              context: p.id,
+            }).then((loaded) => {
+              if (version === projectOpeningVersion.current) {
+                setCommandsByKind((current) => ({ ...current, mobile: loaded }));
+                setMenuLoaded((current) => ({ ...current, mobile: true }));
+              }
+            }).catch(() => {
+              // Mobile support is optional.
+            });
           });
       }
       return app;
@@ -2773,13 +2793,14 @@ export default function App({
                         className="db-row"
                         key={i}
                         onClick={() => {
-                          if (!tableTab || String(r[2] ?? "").toUpperCase().replaceAll("_", " ") !== "USER TABLE") return;
+                          if (!tableTab || !target || dbLoadedQuery.current !== dbQueryKey() ||
+                            String(r[2] ?? "").toUpperCase().replaceAll("_", " ") !== "USER TABLE") return;
                           const schema = typeof r[0] === "string" && r[0].trim() ? r[0].trim() : "dbo";
                           const table = typeof r[1] === "string" ? r[1].trim() : "";
                           if (!table) return;
                           const selected = quoteSqlName(schema, table);
                           setTableTabs((current) => current.map((entry) =>
-                            entry.id === tableTab.id ? { ...entry, table: selected } : entry));
+                            entry.id === tableTab.id ? { ...entry, target, table: selected, projectConnection: undefined } : entry));
                           setSelectedTool(tableTab.id);
                         }}
                         onDoubleClick={() =>
@@ -3249,13 +3270,15 @@ export default function App({
           {tableTabs.map((tab) => (
             <section key={tab.id} id={tab.id + "-panel"} className="profiler-panel" role="tabpanel" aria-labelledby={tab.id + "-tab"} hidden={tab.id !== selectedTool}>
               <TableToolErrorBoundary resetKey={tab.target?.id + ":" + (tab.table ?? "")}>
-                <TableTool scope={tab.id} target={tab.target} initialTable={tab.table} toolbarSlotId={tab.id === selectedTool ? "table-toolbar-slot" : undefined} visible={tab.id === selectedTool}
+                <TableTool scope={tab.id} target={tab.target} projectConnection={tab.projectConnection} initialTable={tab.table} toolbarSlotId={tab.id === selectedTool ? "table-toolbar-slot" : undefined} visible={tab.id === selectedTool}
                   targets={project ? targets.filter((entry) => projectTargetIds.current.includes(entry.id) || entry.id === tab.target?.id) : targets}
                   onTargetChange={(target) => setTableTabs((current) => current.map((entry) =>
-                    entry.id === tab.id ? { ...entry, target, table: undefined } : entry))}
+                    entry.id === tab.id ? { ...entry, target, table: undefined, projectConnection: undefined } : entry))}
                   onTableChange={(table) => {
                     if (tab.table !== table)
-                      setTableTabs((current) => current.map((entry) => entry.id === tab.id ? { ...entry, table } : entry));
+                      setTableTabs((current) => current.map((entry) =>
+                        entry.id === tab.id && entry.target?.id === tab.target?.id && entry.table === tab.table
+                          ? { ...entry, table } : entry));
                   }}
                   onText={(text, name) => newDocument(text, name, tab.target)}
                   onCaptureData={(capturedTarget, table, condition) => {
@@ -3319,7 +3342,7 @@ export default function App({
                         document={doc}
                         theme={settings.theme}
                         fontSize={settings.editorFontSize}
-                        target={doc.target ?? (language(doc.name) === "xml" && project &&
+                        target={doc.target ?? (project && ["xml", "sql"].includes(language(doc.name)) &&
                           (doc.project === project.id || !doc.project && doc.path && pathIsWithin(doc.path, workspace))
                           ? defaultTarget.current : undefined)}
                         onMount={(e) => {
@@ -3615,8 +3638,11 @@ export default function App({
                   )}
                 </div>
               ) : (
-                <pre className="messages">
-                  {error || result?.messages.join("\n") || "Chưa có thông báo."}
+                <pre className={result?.failed ? "messages messages-error" : "messages"}>
+                  {result ? result.messages.join("\n") : "Chưa có thông báo."}
+                  {result && !result.failed && (
+                    <span className="messages-success">{result.messages.length > 0 ? "\n" : ""}Các lệnh đã được thực hiện thành công.</span>
+                  )}
                 </pre>
               ))}
           </section>
@@ -3658,7 +3684,7 @@ export default function App({
             setSettings(preferences);
             if (!project && !tableSelected) defaultTarget.current = t;
             setTargets((old) => [...old, t]);
-            if (tableTab) setTableTabs((current) => current.map((entry) => entry.id === tableTab.id ? { ...entry, target: t, table: undefined } : entry));
+            if (tableTab) setTableTabs((current) => current.map((entry) => entry.id === tableTab.id ? { ...entry, target: t, table: undefined, projectConnection: undefined } : entry));
             else setTabs((old) =>
               old.map((d) => (d.id === activeId ? { ...d, target: t } : d)),
             );

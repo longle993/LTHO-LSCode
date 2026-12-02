@@ -1,5 +1,14 @@
 # Mục tiêu LSCode
 
+## Tải cây chức năng và mở bảng SQL
+
+- Cây Chức năng Web hiển thị ngay khi dữ liệu Web sẵn sàng. Giữ phân quyền, Startup và cách chọn nguồn của menu Web/Mobile.
+- Sau khi LSCode thay đổi cấu trúc database thành công, lần gọi IntelliSense tiếp theo thấy schema mới trên đúng kết nối.
+- Khi mở **Cấu trúc và dữ liệu** với tên bảng xác định, giữ yêu cầu trong lúc kết nối. Tự đọc bảng khi kết nối sẵn sàng, kể cả khi danh mục bảng chưa tải xong. Hiển thị lỗi đọc thật và không áp kết quả cũ lên tab đã đóng hoặc đổi kết nối.
+- Xác định các lượt chờ trong mã và kiểm chứng trên fixture. Ghi riêng thời gian đo được và phạm vi cần đo trên LAN.
+
+**Thông báo thực thi SQL.** Tab **Thông báo** hiển thị xác nhận hoàn tất màu xanh lá, nội dung SQL Server trả về màu đen ở giao diện sáng và lỗi thực thi màu đỏ. Giao diện tối và tương phản cao dùng màu chữ theo chủ đề để dễ đọc. Khi chuyển tab SQL, thông báo và màu đi theo kết quả của tab đó.
+
 Menu chuột phải trong cây nguồn ERP có mục **Xóa file**. Hộp xác nhận hiện đường dẫn và cảnh báo xóa vĩnh viễn. File đang mở cần được đóng trước khi xóa. Cây nguồn bỏ file sau khi thao tác thành công.
 
 Khi mở source của một menu ERP, cây File và danh sách tài nguyên F3 lần theo Grid con và các lời gọi form có tên cố định trong Main hoặc controller. Mỗi form liên quan hiện các file .f/.xml tìm được, kể cả form gọi tiếp form khác.
@@ -37,7 +46,7 @@ Cung cấp một IDE Windows cho người phát triển và bảo trì FAST ERP.
 | Phạm vi | Tiêu chí nghiệm thu |
 | --- | --- |
 | Editor và workspace | Mở, tìm kiếm, định dạng, chia pane và lưu file. Kiểm tra thay đổi ngoài ứng dụng. Tệp XML luôn được lưu bằng UTF-8 có BOM. Khai báo encoding, nếu có, khớp với định dạng khi lưu. Các định dạng khác giữ encoding khi lưu. Kéo file từ Explorer vào cửa sổ sẽ mở file; Ctrl+Shift+P mở bảng lệnh và focus ô tìm. Snippet người dùng có khóa bắt đầu bằng `/` xuất hiện ngay trong gợi ý SQL; Enter/Tab thay khóa bằng nội dung và đặt caret theo vị trí đã lưu. Cửa sổ không chrome có viền bao theo theme để phân biệt khi chồng nhiều cửa sổ. Toolbar editor không hiện lối tắt Generate Update/SQL Watch; ô tìm và target được co giãn nhưng nút Chạy luôn đọc trên một dòng khi đổi kích thước cửa sổ. |
-| Dự án, menu và source ERP | Chọn hoặc đồng bộ profile, import/export qua tệp, giữ đúng ngữ cảnh dự án khi mở menu, controller và Source Collection. Panel Chức năng có Web/Mobile; Web giữ `wcommand`, Mobile lazy-load `dvcommand`, cache theo project/SYS/App/identity/loại menu và refresh chủ động. Nhấp đúp tên menu tải cây controller theo link hoặc `sysid` rồi chuyển sang tab File nhưng không mở hoặc trỏ vào file nào; bấm mã menu Web mở form sửa như F3. Khi quay lại tab Chức năng, trạng thái mở của cây và toàn dòng menu vừa chọn vẫn được giữ và tô đậm. Menu chuột phải có **Làm mới menu** để bỏ qua cache và tải các mục vừa thêm mà không mất nhánh đang mở hoặc lựa chọn còn hợp lệ. F12 và các thao tác sửa/sinh script trong menu chuột phải chỉ áp dụng Web để sinh script INSERT `wcommand` và `command`. |
+| Dự án, menu và source ERP | Chọn hoặc đồng bộ profile, import/export qua tệp, giữ đúng ngữ cảnh dự án khi mở menu, controller và Source Collection. Panel Chức năng tải Web từ `wcommand` trước, sau đó kiểm tra Mobile từ `dvcommand` ở nền. Cache theo project/SYS/App/identity/loại menu và refresh chủ động. Nhấp đúp tên menu tải cây controller theo link hoặc `sysid` rồi chuyển sang tab File nhưng không mở hoặc trỏ vào file nào; bấm mã menu Web mở form sửa như F3. Khi quay lại tab Chức năng, trạng thái mở của cây và toàn dòng menu vừa chọn vẫn được giữ và tô đậm. Menu chuột phải có **Làm mới menu** để bỏ qua cache và tải các mục vừa thêm mà không mất nhánh đang mở hoặc lựa chọn còn hợp lệ. F12 và các thao tác sửa/sinh script trong menu chuột phải chỉ áp dụng Web để sinh script INSERT `wcommand` và `command`. |
 | SQL và danh mục | Target App/SYS gắn với từng tab. Truy vấn có thể hủy. Cấu trúc và dữ liệu có SELECT, WHERE chiếm 70% và ORDER BY chiếm 30% trên cùng hàng; màn hẹp tự xếp dọc. Trạng thái/lỗi dùng toast nội bộ và xác nhận xóa dùng modal LSCode, không gọi hộp thoại hệ thống. Lưới dùng cùng ngôn ngữ với kết quả SQL: kéo chọn vùng, chọn dòng/cột/toàn bảng, Ctrl+C, sửa trực tiếp ô và F8 xóa các dòng được chọn theo khóa chính sau bước xác nhận; dropdown hiển thị App/Sys, Ctrl+Alt+D đổi target của tab bảng. Ctrl+D tại bảng lưu khóa dữ liệu vào Generate Update; menu Tập lệnh mở trên top-layer để không bị toolbar cắt. Nhấp chuột phải trên bề mặt dữ liệu mở cùng menu với nút Tập lệnh, gồm đóng băng đến cột đang trỏ, thêm key vào SQL Data, tạo bảng, INSERT kết quả hiện tại và xóa bảng; chuột phải trong ô đang nhập vẫn giữ menu soạn thảo của hệ thống. Đóng băng giữ cột số dòng và tất cả cột từ đầu đến cột đích khi cuộn ngang; chọn lại chức năng từ toolbar hoặc menu chuột phải sẽ bỏ đóng băng. Gợi ý SQL gồm schema, cột, biến, bảng tạm và snippet nhanh khai báo trong ứng dụng. Thanh Kết quả đếm thời gian mỗi 100 ms khi đang chạy và giữ tổng thời gian sau khi hoàn tất, lỗi hoặc dừng. |
 | Công cụ tích hợp | Dùng Generate Update, Template Studio, Profiler và SQL Watch trên WebView. Ctrl+Shift+4 mở Generate Update. Cài đặt phím tắt là một tab riêng, có tìm kiếm và nhóm theo chức năng. Thao tác breakpoint/step được chuyển sang SSDT. |
 | Phân phối | Build WebView và các project Template Studio từ checkout LSCode. Xác minh gói cài và smoke trên Windows x64. |
@@ -71,6 +80,8 @@ Khi đang gõ một tiền tố có gợi ý phù hợp, Monaco hiển thị ph�
 
 Gợi ý tự động dùng dữ liệu cục bộ cho markup XML và cho SQL trong tab truy vấn, file SQL hoặc vùng SQL nhúng trong XML. Dùng Ctrl+Space để mở danh sách IntelliSense với snippet và metadata kết nối theo ngữ cảnh.
 
+Từ khóa SQL theo kiểu chữ của tiền tố đang gõ. Ví dụ, `se` hoàn tất thành `select` và `SE` thành `SELECT`. Gợi ý inline dùng độ đậm chữ đồng nhất. Mở rộng lựa chọn theo ngữ cảnh, giữ cách viết của tên XML và định danh, đồng thời ưu tiên xử lý từ khóa SQL cục bộ để phản hồi nhanh.
+
 Nghiệm thu trên XML và SQL bằng dữ liệu mẫu. Kiểm tra Tab, Esc, đổi vị trí con trỏ hoặc tài liệu, văn bản có sẵn phía sau con trỏ, cùng khả năng tiếp tục dùng danh sách IntelliSense và snippet.
 
 ## Tải menu nhanh và menu Mobile
@@ -90,7 +101,7 @@ Khi profile có đường dẫn source, mở dự án và tải lại web.config
 
 Chỉ hiện thanh Web / Mobile khi tải được cây menu Mobile có mục. Dự án chỉ có Web mở thẳng danh sách Web.
 
-Đặc tả: [tối ưu tải menu và tích hợp Mobile](docs/specifications/ERP-MENU-PERFORMANCE-MOBILE.vi.md). Đã triển khai cache/gộp request, giảm lượt SQL Web, tab Web/Mobile lazy-load, adapter `dbo.dvcommand`, tìm trong bộ nhớ và tra source Mobile bằng `sysid`. F3/F12 vẫn chỉ dành cho Web. Còn nghiệm thu baseline LAN, SQL Server ERP thật và Customize Mobile.
+Đặc tả: [tối ưu tải menu và tích hợp Mobile](docs/specifications/ERP-MENU-PERFORMANCE-MOBILE.vi.md). Đã triển khai cache/gộp request, giảm lượt SQL Web, ưu tiên Web trước khi kiểm tra Mobile ở nền, adapter `dbo.dvcommand`, tìm trong bộ nhớ và tra source Mobile bằng `sysid`. F3/F12 vẫn chỉ dành cho Web. Còn nghiệm thu baseline LAN, SQL Server ERP thật và Customize Mobile.
 
 ## Tạo danh mục ERP
 

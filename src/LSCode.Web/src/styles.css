@@ -1260,6 +1260,10 @@ body.entity-peek-scroll-locked {
   @apply min-w-0;
   @apply min-h-0;
 }
+.code-editor .monaco-editor .ghost-text-decoration {
+  font-style: normal;
+  font-weight: inherit;
+}
 .editors.split > .code-editor {
   @apply [width:50%];
 }
@@ -1417,6 +1421,16 @@ body.entity-peek-scroll-locked {
   @apply [font:12px/1.7_Consolas,_monospace];
   @apply whitespace-pre-wrap;
   @apply [overflow-wrap:anywhere];
+  color: #000;
+}
+:where(:root:is([data-theme="Dark"], [data-theme="High Contrast"])) .messages {
+  color: var(--foreground);
+}
+.messages.messages-error {
+  color: var(--error-text);
+}
+.messages-success {
+  color: var(--success);
 }
 .statusbar {
   @apply flex;

@@ -81,7 +81,13 @@ const parseTable = (input: string): TableName | undefined => {
   if (!first || (second !== undefined && !second)) return;
   return second ? { schema: first, table: second } : { schema: "dbo", table: first };
 };
-const tableIdentity = (value?: TableName) => value ? value.schema === "dbo" ? value.table : value.schema + "." + value.table : "";
+const tableIdentity = (value?: TableName) => {
+  if (!value) return "";
+  const { schema, table } = value;
+  const plain = /^[\p{L}\p{N}_$#@]+$/u;
+  if (schema === "dbo" && plain.test(table)) return table;
+  return plain.test(schema) && plain.test(table) ? schema + "." + table : quoteSqlName(schema, table);
+};
 const quote = (name: string) => "[" + name.replaceAll("]", "]]") + "]";
 const functions = new Set(["ISNULL", "COALESCE", "COUNT", "SUM", "AVG", "MIN", "MAX", "GETDATE", "DATEADD", "DATEDIFF", "CAST", "CONVERT", "ROW_NUMBER"]);
 const clauseKeywords: Record<Clause, string[]> = {
@@ -216,10 +222,11 @@ function TableToolbarPortal({ slotId, children }: { slotId?: string; children: R
   return host ? createPortal(children, host) : null;
 }
 
-export function TableTool({ scope, target, targets, initialTable, toolbarSlotId, visible, onTargetChange, onText, onConnect, onTableChange, onCaptureData }: {
+export function TableTool({ scope, target, targets, projectConnection, initialTable, toolbarSlotId, visible, onTargetChange, onText, onConnect, onTableChange, onCaptureData }: {
   scope: string;
   target?: Target;
   targets: Target[];
+  projectConnection?: "pending" | "ready";
   initialTable?: string;
   toolbarSlotId?: string;
   visible: boolean;
@@ -263,11 +270,16 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
   const reading = useRef<ReturnType<typeof operation<Preview>>>();
   const [showQueryCancel, setShowQueryCancel] = useState(false);
   const autoReadKey = useRef("");
+  const queuedRead = useRef<{ table: TableName; filters: TableFilters }>();
+  const previousTarget = useRef(target?.id);
   const columnContextMenu = useRef<HTMLDivElement>(null);
   const scriptControls = useRef<HTMLDivElement>(null);
   const scriptPopup = useRef<HTMLDivElement>(null);
   const name = parseTable(input);
   const targetId = target?.id;
+  const currentTargetId = useRef(targetId);
+  currentTargetId.current = targetId;
+  const connecting = projectConnection === "pending";
   const reportedTable = useRef(initialTable ?? "");
   const schema = name?.schema, table = name?.table;
   const key = JSON.stringify([targetId, schema, table]);
@@ -360,7 +372,7 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
     };
   }, [targetId, catalogRevision, visible]);
   useEffect(() => {
-    if (!visible || !targetId || (tables && (!query || listedTable))) return;
+    if (!visible || !targetId || !query || listedTable) return;
     const cached = tableCatalogCache.get(targetId);
     if (!tables && cached && cached.expires > Date.now()) return;
     let current = true;
@@ -370,7 +382,7 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
       void pending.promise.then((result) => {
         if (current) setQuickCatalog({ targetId, query, tables: tableNames(result) });
       }).catch(() => {});
-    }, query ? 90 : 0);
+    }, 90);
     return () => {
       current = false;
       window.clearTimeout(timer);
@@ -378,6 +390,12 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
     };
   }, [targetId, tables, query, listedTable, catalogRevision, visible]);
   useEffect(() => {
+    const switched = previousTarget.current !== undefined;
+    previousTarget.current = targetId;
+    if (!switched) return;
+    const pending = reading.current;
+    reading.current = undefined;
+    void pending?.cancel().catch(() => {});
     setMetadata(undefined);
     setPreview(undefined);
     setDataError("");
@@ -513,10 +531,12 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
   });
   const readDataRequest = async (chosen = name, filters = inputFilters(), offsets = [0], returnFromEmptyPage = false): Promise<void> => {
     if (!chosen || !targetId) return;
+    void reading.current?.cancel().catch(() => {});
     const op = operation<Preview>("table.view", { scope, targetId, ...chosen, ...filters, offset: offsets.at(-1) });
     reading.current = op;
     try {
       const result = normalizePreview(await op.promise);
+      if (reading.current !== op || currentTargetId.current !== targetId) return;
       if (returnFromEmptyPage && !result.data.rows.length && offsets.length > 1) {
         await readDataRequest(chosen, filters, offsets.slice(0, -1), true);
         return;
@@ -530,6 +550,11 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
     finally { if (reading.current === op) reading.current = undefined; }
   };
   const readData = (chosen = name, filters = inputFilters()) => task.run(() => readDataRequest(chosen, filters));
+  const runRead = () => {
+    if (!name || task.busy) return;
+    if (connecting) queuedRead.current = { table: name, filters: inputFilters() };
+    else if (targetId) void readData();
+  };
   const readCurrentPage = () => readDataRequest(name, currentPage?.filters, currentPage?.offsets, true);
   function movePage(next: boolean) {
     if (!currentPage || !canRead || previewPending || pageDirty) return;
@@ -538,13 +563,23 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
     void task.run(() => readDataRequest(name, filters, nextOffsets));
   }
   useEffect(() => {
-    const chosen = initialTable ? parseTable(initialTable) : undefined;
-    if (!visible || !chosen || !knownTable || !targetId || input !== initialTable || preview?.key === key || autoReadKey.current === key) return;
+    if (!projectConnection) queuedRead.current = undefined;
+    if (connecting || !visible) return;
+    const queued = queuedRead.current;
+    queuedRead.current = undefined;
+    if (!targetId || preview?.key === key || autoReadKey.current === key) return;
+    if (queued && queued.table.schema === schema && queued.table.table === table) {
+      autoReadKey.current = key;
+      void readData(queued.table, queued.filters);
+      return;
+    }
+    const chosen = initialTable && input === initialTable ? parseTable(initialTable) : undefined;
+    if (!chosen) return;
     autoReadKey.current = key;
     void readData(chosen, { where: "", select: "*", orderBy: "" });
     // Parent stores the qualified name after the first read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialTable, input, visible, knownTable, targetId, key]);
+  }, [initialTable, input, visible, projectConnection, targetId, key]);
   function chooseTable(value: string) {
     const chosen = parseTable(value);
     if (!chosen) return;
@@ -794,6 +829,7 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
       </div>}
     </div>
     {target ? <span className="table-toolbar-row-count muted" title={target.server + " / " + target.database}>{view?.rows.length ?? 0} dòng</span>
+      : connecting ? <span className="muted" role="status">Đang chờ kết nối SQL App…</span>
       : <Button onClick={onConnect}>Kết nối SQL</Button>}
   </div>;
   return (
@@ -825,13 +861,13 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
             options={clauseSuggestions(columns, Math.min(carets.select, columns.length), fieldNames, "select")}
             onCaret={(position) => setCarets((old) => old.select === position ? old : { ...old, select: position })}
             onChange={(value) => { setColumns(value); setSelectedColumns([]); }} disabled={false} className="table-query-select"
-            onSubmit={() => { if (canRead) void readData(); }} />
+            onSubmit={runRead} />
           <SuggestedInput label="FROM" placeholder="Tên bảng hoặc schema.bảng" options={names} value={input}
             onChange={setInput} onChoose={chooseTable} disabled={task.busy} focus={visible} className="table-query-from"
-            onSubmit={() => { if (canRead) void readData(); }} />
+            onSubmit={runRead} />
           <label className="table-readonly"><input type="checkbox" checked={readonly} onChange={(event) => setReadonly(event.target.checked)} /> Readonly</label>
           <div className="table-query-actions">
-            <Button variant="primary" className="table-run-button" disabled={!canRead} onClick={() => void readData()} title="F5">
+            <Button variant="primary" className="table-run-button" disabled={!canRead && !(connecting && name)} onClick={runRead} title="F5">
               <Play size={14} />Chạy
             </Button>
             <span ref={setSaveSlot}>{(!currentPreview?.data || !currentMetadata) && <Button disabled>Lưu</Button>}</span>
@@ -849,7 +885,7 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
             options={clauseSuggestions(orderBy, Math.min(carets.orderBy, orderBy.length), fieldNames, "orderBy")}
             onCaret={(position) => setCarets((old) => old.orderBy === position ? old : { ...old, orderBy: position })}
             onChange={setOrderBy} disabled={false} className="table-query-order"
-            onSubmit={() => { if (canRead) void readData(); }} />
+            onSubmit={runRead} />
         </div>
       </div>
       <TableToolbarPortal slotId={toolbarSlotId}>{toolbarControls}</TableToolbarPortal>

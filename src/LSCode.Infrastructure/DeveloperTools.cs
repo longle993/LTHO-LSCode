@@ -458,11 +458,21 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
             case "sql.debug.open":
                 return await SqlDebugLauncher.OpenAsync(Target(p), S("sql"), ct);
             case "sql.execute":
+                var executionTarget = Target(p);
                 QueryResult result;
-                try { result = await SqlRunner.ExecuteAsync(Target(p).ConnectionString, S("sql"), ct); }
+                try { result = await SqlRunner.ExecuteAsync(executionTarget.ConnectionString, S("sql"), ct); }
                 catch (SqlExecutionException ex) when (ct.IsCancellationRequested) { throw new OperationCanceledException("Đã dừng query.", ex, ct); }
+                // An earlier batch can commit a schema change before a later batch fails or is cancelled.
+                finally { SqlSchemaCompletion.Invalidate(executionTarget); }
                 return new ExecutionResult(result.Tables.Select(Table).ToArray(), result.Messages.ToArray(), result.Duration.TotalMilliseconds, result.Truncated);
             case "sql.complete":
+                if (B("inline"))
+                {
+                    var prefix = S("prefix");
+                    return await Task.Run(() => SqlSuggestions.Get(S("beforeCaret"), [], S("text"))
+                        .Where(hint => hint.InsertText.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        .Select(FastEditorCompletion.InlineSqlHint).ToArray(), ct);
+                }
                 IReadOnlyList<SqlSymbol> symbols = S("targetId").Length > 0 ? await SqlSchemaCompletion.LoadAsync(Target(p), S("text")).WaitAsync(ct) : [];
                 var sqlSnippets = CompletionSnippets.Read(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "sqlsnippet.xml"), ct));
                 return SqlSuggestions.Get(S("beforeCaret"), symbols, S("text")).Concat(CompletionSnippets.Get(sqlSnippets, S("beforeCaret"))).ToArray();
@@ -555,6 +565,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 var dropTarget = Target(p);
                 var dropTable = QualifiedTable();
                 await TableInspection.DropColumnsAsync(dropTarget, dropTable, RequiredColumns(ColumnNames()), ct);
+                SqlSchemaCompletion.Invalidate(dropTarget);
                 foreach (var entry in tableSnapshots)
                 {
                     var saved = entry.Value;
@@ -749,7 +760,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
             case "xml.validate": return S("text").Length > 1000000 ? null : XmlTools.Validate(S("text"));
             case "xml.complete":
                 return await Task.Run(() => FastEditorCompletion.CompleteAsync(S("text"), I("offset", -1), S("path"), OpenBuffers(),
-                    S("targetId").Length == 0 ? null : () => Target(p), ct), ct);
+                    S("targetId").Length == 0 ? null : () => Target(p), ct, B("inline")), ct);
             case "xml.diagnostics": return await Task.Run(() => XmlTools.InspectEditor(S("text"), S("path"), OpenBuffers()), ct);
             case "xml.controllerPreview": return await Task.Run(() => XmlControllerPreview.Read(S("text"), S("path"), OpenBuffers()), ct);
             case "xml.xpath":

@@ -16,13 +16,14 @@ public static class SqlSchemaCompletion
     }
     private static readonly ConcurrentDictionary<string, Catalog> cache = new();
     public static void Clear() => cache.Clear();
+    public static void Invalidate(SqlTarget target) => cache.TryRemove(target.ConnectionString, out _);
     public static async Task<IReadOnlyList<SqlSymbol>> LoadAsync(SqlTarget target, string sql = "")
     {
         if (cache.Count >= 16 && !cache.ContainsKey(target.ConnectionString)) cache.Clear();
         var catalog = cache.GetOrAdd(target.ConnectionString, _ => new Catalog(target));
         IReadOnlyList<ObjectInfo> objects;
         try { objects = await catalog.Objects.Value; }
-        catch { if (cache.TryGetValue(target.ConnectionString, out var failed) && failed == catalog) cache.TryRemove(target.ConnectionString, out _); throw; }
+        catch { cache.TryRemove(new KeyValuePair<string, Catalog>(target.ConnectionString, catalog)); throw; }
         var result = objects.Select(o => o.Symbol).ToList();
         var references = ReferencedNames(sql);
         foreach (var obj in objects.Where(o => references.Any(r => r.Name.Equals(o.Symbol.Table, StringComparison.OrdinalIgnoreCase) && (r.Schema.Length == 0 || r.Schema.Equals(o.Symbol.Schema, StringComparison.OrdinalIgnoreCase)))))

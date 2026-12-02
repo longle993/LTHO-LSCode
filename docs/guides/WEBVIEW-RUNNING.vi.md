@@ -271,6 +271,7 @@ LSCode dùng cửa sổ không có chrome mặc định của Windows, vì vậy
 ### Bảng mới, định dạng INSERT và thông báo lỗi (19/11/2026)
 
 - Sau khi tạo bảng bằng tab SQL hoặc lưu từ **Tạo danh mục → Thiết kế bảng SQL**, quay lại **Cấu trúc và dữ liệu** trên đúng kết nối App/Sys. Ô **FROM** làm mới danh sách. Chọn bảng mới để tải cột và dữ liệu trong lần mở đầu tiên. Nếu tạo bảng ở công cụ khác, gõ tên vào **FROM** để LSCode tra thêm trên SQL Server, hoặc nhấn **Tải lại danh sách bảng** để lấy lại cả danh sách.
+- Khi vừa mở dự án, có thể nhập tên bảng rồi nhấn **Enter** hoặc **Chạy** ngay trong lúc hiện **Đang chờ kết nối SQL App…**. LSCode đọc bảng khi App sẵn sàng. Dùng `schema.bảng` cho bảng ngoài `dbo`. IntelliSense trong tab SQL nạp lại schema ở lần gợi ý kế tiếp sau khi chạy script đổi cấu trúc trên kết nối đang dùng.
 - Chế độ **Tạo danh mục → Sinh source ERP** đọc controller mẫu từ workspace, xem trước và xuất gói file. Xem [quy trình Tạo danh mục](../specifications/CATALOG-TABLE-DESIGNER.vi.md).
 - **Tập lệnh → Tạo lệnh INSERT cho kết quả hiện tại** dùng kiểu cột trong SQL Server. Ví dụ `smalldatetime` sinh `CONVERT(smalldatetime, '19/11/2026', 103)` và `datetime` sinh `CONVERT(datetime, '19/11/2026 13:07', 103)`. Kiểu 103 đọc ngày theo thứ tự ngày/tháng/năm kể cả khi phiên SQL dùng `mdy`. Khi chạy lại script, `smalldatetime` nhận giờ `00:00` và `datetime` nhận giây, phần lẻ bằng 0. `datetime2` vẫn xuất theo định dạng ISO đầy đủ.
 - Lỗi thực thi SQL và lỗi tra cứu bảng xuất hiện trong thẻ thông báo nổi, có nút **Đóng thông báo**. Vị trí lưới và thanh công cụ được giữ khi thông báo xuất hiện.
@@ -294,14 +295,14 @@ Khi chức năng ERP dùng link có thêm thư mục ảo nhưng ASPX thật n�
 
 Chọn menu trong **Chức năng ERP** chỉ tải cây controller vào File. Ứng dụng không tự mở file Main. Khi focus ở menu, nhấn **F12** để mở tab SQL chứa INSERT của bản ghi `dbo.wcommand` và bản ghi `dbo.command` theo `menu_id`. Có thể dùng chuột phải rồi chọn **Tạo script INSERT menu**. Nếu menu không có `menu_id` hoặc không tìm thấy dòng `command`, tab SQL ghi chú rõ trường hợp đó.
 
-## Menu Web và Mobile (17/11/2026)
+## Menu Web và Mobile (cập nhật 01/12/2026)
 
-- Mở **Chức năng ERP**, chọn **Web** hoặc **Mobile** phía trên ô tìm. Web được tải nền khi mở dự án; Mobile chỉ tải lần đầu khi chọn tab.
+- Khi mở dự án, LSCode tải cây Web trước rồi kiểm tra Mobile ở nền. Khi có chức năng Mobile, chọn **Web** hoặc **Mobile** phía trên ô tìm.
 - Web lấy `wcommand` theo quy tắc quyền/Startup hiện hữu. Mobile lấy `dbo.dvcommand`, hiển thị cây theo `wmenu_id0`, nhãn `bar` (fallback `bar2`) và dùng `sysid` để tìm controller.
 - Ô tìm lọc tên, sysid và mã trên dữ liệu đã tải. Chuyển Web/Mobile giữ từ khóa và cây riêng, không truy vấn SQL theo từng ký tự.
 - Nút **Tải lại** bỏ qua cache của tab đang chọn. Cache tối đa 8 ngữ cảnh và hết hạn sau 5 phút; lưu menu Web cũng xóa cache liên quan.
 - Nhấp đúp tên node để dựng cây source và chuyển sang File. Bấm mã menu Web để sửa menu như F3. Khi quay lại Chức năng, nhánh đang mở và dòng vừa chọn được giữ nguyên. Khi Generate Update đang chọn yêu cầu, thao tác menu tiếp tục đưa cây source vào luồng chọn file.
-- F3, F12 và menu chuột phải sửa/xuất INSERT chỉ dành cho Web. Mobile chưa có trình sửa `dvcommand`; nếu dự án không có bảng này, lỗi chỉ hiện trong vùng Mobile và không ảnh hưởng cây Web.
+- F3, F12 và menu chuột phải sửa/xuất INSERT chỉ dành cho Web. Mobile chưa có trình sửa `dvcommand`. Dự án thiếu bảng này chỉ hiện cây Web.
 
 ### Check Mail
 

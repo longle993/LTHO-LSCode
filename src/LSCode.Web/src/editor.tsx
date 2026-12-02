@@ -169,7 +169,7 @@ export function markSqlErrors(
   );
 }
 const targetByModel = new Map<string, Target | undefined>();
-type EditorCompletion = { text: string; insertText: string; description: string; isSnippet: boolean };
+type EditorCompletion = { text: string; insertText: string; description: string; isSnippet: boolean; isKeyword?: boolean };
 type XmlCompletion = {
   start: number;
   end: number;
@@ -184,7 +184,7 @@ async function cancellableCompletion<T>(method: string, payload: unknown, token:
   return await pending.promise.catch(() => null).finally(() => cancellation.dispose());
 }
 
-async function xmlCompletion(model: monaco.editor.ITextModel, position: monaco.Position, token: monaco.CancellationToken, localOnly = false) {
+async function xmlCompletion(model: monaco.editor.ITextModel, position: monaco.Position, token: monaco.CancellationToken, inline = false) {
   if (model.getValueLength() > 1_000_000) return;
   const key = model.uri.toString();
   const target = targetByModel.get(key)?.id;
@@ -192,7 +192,7 @@ async function xmlCompletion(model: monaco.editor.ITextModel, position: monaco.P
   const version = model.getVersionId();
   const offset = model.getOffsetAt(position);
   const result = await cancellableCompletion<XmlCompletion | null>("xml.complete", {
-    text: model.getValue(), offset, path, buffers: xmlIncludeBuffers(), targetId: localOnly ? undefined : target,
+    text: model.getValue(), offset, path, buffers: xmlIncludeBuffers(), inline, targetId: inline ? undefined : target,
   }, token);
   if (!result || token.isCancellationRequested || model.isDisposed() || version !== model.getVersionId() ||
     target !== targetByModel.get(key)?.id || path !== modelSources.get(key)?.path) return;
@@ -259,6 +259,7 @@ monaco.languages.registerCompletionItemProvider("sql", {
       };
     }
     const target = targetByModel.get(model.uri.toString());
+    const version = model.getVersionId();
     const word = model.getWordUntilPosition(position);
     const localPrefix = beforeLine.match(/(?<![\p{L}\p{N}_@$#])(?:@{1,2}|#{1,2})[\p{L}\p{N}_$]*$/u)?.[0];
     const localSuffix = localPrefix
@@ -284,6 +285,7 @@ monaco.languages.registerCompletionItemProvider("sql", {
       if (
         token.isCancellationRequested ||
         model.isDisposed() ||
+        version !== model.getVersionId() ||
         targetByModel.get(model.uri.toString())?.id !== target?.id
       )
         return { suggestions: [] };
@@ -339,9 +341,12 @@ for (const id of [xmlLanguage, "sql"]) {
       let start: number;
       let suggestions: EditorCompletion[];
       let sql = id === "sql";
+      let existingTagEnd = false;
       if (id === xmlLanguage) {
         const result = await xmlCompletion(model, position, token, true);
-        if (!result || result.end !== offset || (result.language !== "xml" && result.language !== "sql")) return none;
+        if (!result || (result.language !== "xml" && result.language !== "sql")) return none;
+        existingTagEnd = result.language === "xml" && result.end === offset + 1 && after.startsWith(">");
+        if (result.end !== offset && !existingTagEnd) return none;
         ({ start, suggestions } = result);
         sql = result.language === "sql";
       } else {
@@ -351,7 +356,7 @@ for (const id of [xmlLanguage, "sql"]) {
         if (!prefix || !sqlCodeAtCaret(beforeCaret)) return none;
         start = offset - prefix.length;
         const version = model.getVersionId();
-        const values = await cancellableCompletion<EditorCompletion[]>("sql.complete", { text, beforeCaret }, token);
+        const values = await cancellableCompletion<EditorCompletion[]>("sql.complete", { text, beforeCaret, prefix, inline: true }, token);
         if (!values || token.isCancellationRequested || model.isDisposed() || version !== model.getVersionId()) return none;
         suggestions = values;
       }
@@ -359,18 +364,27 @@ for (const id of [xmlLanguage, "sql"]) {
       const first = model.getPositionAt(start);
       if (first.lineNumber !== position.lineNumber || first.column === position.column) return none;
       const prefix = before.slice(first.column - 1);
+      if (existingTagEnd && !prefix.startsWith("<")) return none;
+      const range = monaco.Range.fromPositions(first, position);
+      const completions = new Set<string>();
       for (const suggestion of suggestions) {
-        const completion = suggestion.isSnippet
+        let completion = suggestion.isSnippet
           ? (!sql && prefix.startsWith("<") ? suggestion.insertText.match(/^<[\p{L}_][\p{L}\p{N}_.:-]*(?=[\s/>])/u)?.[0] : undefined)
           : suggestion.insertText;
+        if (existingTagEnd && completion?.includes(">")) {
+          if (!/^<\/?[\p{L}_][\p{L}\p{N}_.:-]*>$/u.test(completion)) continue;
+          completion = completion.slice(0, -1);
+        }
         if (!completion || completion.length <= prefix.length || /[\r\n]/.test(completion)) continue;
-        if (!(sql ? completion.toLowerCase().startsWith(prefix.toLowerCase()) : completion.startsWith(prefix))) continue;
-        return { items: [{
-          range: monaco.Range.fromPositions(first, position),
-          insertText: prefix + completion.slice(prefix.length),
-        }] };
+        if (sql && suggestion.isKeyword && completion.toLowerCase().startsWith(prefix.toLowerCase())) {
+          const suffix = completion.slice(prefix.length);
+          const lowerCase = /[a-z]$/.test(prefix);
+          completions.add(prefix + (lowerCase ? suffix.toLowerCase() : suffix.toUpperCase()));
+        } else if (completion.startsWith(prefix)) {
+          completions.add(completion);
+        }
       }
-      return none;
+      return { items: [...completions].map((insertText) => ({ range, insertText })) };
     },
     freeInlineCompletions() {},
   });

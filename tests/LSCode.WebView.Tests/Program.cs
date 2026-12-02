@@ -459,6 +459,22 @@ await using (var projectTools = new DeveloperTools())
 {
     Task<object?> CallProject(string method, object payload) =>
         projectTools.ExecuteAsync(method, JsonSerializer.SerializeToElement(payload, Protocol.Json), default);
+    var inlineSql = JsonSerializer.SerializeToElement(await CallProject("sql.complete", new
+    {
+        inline = true, targetId = "unavailable-target", prefix = "se", beforeCaret = "se", text = "se",
+    }), Protocol.Json).EnumerateArray().ToArray();
+    Check(inlineSql.Select(item => item.GetProperty("insertText").GetString()).SequenceEqual(new[] { "SELECT", "SET" }) &&
+        inlineSql.All(item => item.GetProperty("isKeyword").GetBoolean() && !item.GetProperty("isSnippet").GetBoolean()),
+        "Inline SQL bridge returns matching keywords without resolving the target or adding snippets");
+    const string inlineSqlXml = "<query>se</query>";
+    var inlineXml = JsonSerializer.SerializeToElement(await CallProject("xml.complete", new
+    {
+        inline = true, targetId = "unavailable-target", text = inlineSqlXml, offset = inlineSqlXml.IndexOf("</", StringComparison.Ordinal),
+    }), Protocol.Json);
+    Check(inlineXml.GetProperty("language").GetString() == "sql" &&
+        inlineXml.GetProperty("suggestions").EnumerateArray().Any(item => item.GetProperty("insertText").GetString() == "SELECT" &&
+            item.GetProperty("isKeyword").GetBoolean() && !item.GetProperty("isSnippet").GetBoolean()),
+        "Embedded XML inline completion exposes SELECT even if a catalog snippet uses the same label");
     foreach (var (markup, language, hint) in new[]
     {
         ("<dir><field type='Dec¦oy' /></dir>", "xml", "Decimal"),
@@ -1138,7 +1154,20 @@ if (args.Contains("--sql"))
             "Grid F8 delete removes rows transactionally by primary key");
         var afterDelete = (ResultSet)(await Call("table.read", new { targetId = target.Id, schema = "dbo", table = "grid_save_fixture" }))!;
         Check(afterDelete.Rows.Length == 1 && afterDelete.Rows[0][0] == "3", "Grid delete refresh source contains only the retained row");
+        async Task<SqlSuggestion[]> CompleteAsync(string beforeCaret, string? text = null) =>
+            (SqlSuggestion[])(await Call("sql.complete", new { targetId = target.Id, beforeCaret, text = text ?? beforeCaret }))!;
+        Check(!(await CompleteAsync("SELECT * FROM viewer_fixt")).Any(item => item.Text.Contains("viewer_fixture")),
+            "SQL completion warms its catalog before the table is created");
         await Call("sql.execute", new { targetId = target.Id, sql = "CREATE TABLE dbo.viewer_fixture (value int); INSERT dbo.viewer_fixture VALUES (1),(2),(3);" });
+        Check((await CompleteAsync("SELECT * FROM viewer_fixt")).Any(item => item.Text.Contains("viewer_fixture")),
+            "Successful SQL execution refreshes the autocomplete table catalog");
+        Check(!(await CompleteAsync("SELECT added_fixt", "SELECT added_fixt FROM dbo.viewer_fixture")).Any(item => item.Text == "added_fixture"),
+            "SQL completion warms its catalog before the column is added");
+        await Reject<SqlExecutionException>(() => Call("sql.execute", new { targetId = target.Id,
+            sql = "ALTER TABLE dbo.viewer_fixture ADD added_fixture int NULL;\nGO\nSELECT * FROM dbo.nonexistent_fixture;" }),
+            "A later failed batch does not roll back the earlier table change");
+        Check((await CompleteAsync("SELECT added_fixt", "SELECT added_fixt FROM dbo.viewer_fixture")).Any(item => item.Text == "added_fixture"),
+            "SQL completion refreshes cached columns after the partially applied script");
         var tableCatalog = (ResultSet)(await Call("table.catalog", new { targetId = target.Id }))!;
         Check(tableCatalog.Rows.Any(row => row.SequenceEqual(new[] { "dbo", "viewer_fixture" })), "Table catalog returns the new table and its schema");
         var expressionPreview = JsonSerializer.SerializeToElement(await Call("table.view", new

@@ -1,5 +1,7 @@
 # Tối ưu tải menu và tích hợp menu Mobile từ Fcode
 
+Cập nhật ngày 01/12/2026: khi mở dự án, cây Web được ưu tiên. Sau khi lượt Web kết thúc, LSCode kiểm tra Mobile ở nền và hiện thanh Web / Mobile nếu tìm thấy chức năng Mobile. Mô tả lazy-load bên dưới ghi lại thiết kế ngày 17/11/2026.
+
 Trạng thái: đã triển khai trên working tree ngày 17/11/2026. Đã đối chiếu tĩnh LSCode và `D:\FAST\Code\LTHO\Fcode`, giải các chuỗi cần thiết của `urMainDvCommand`, thêm fixture sạch và build/test cục bộ. Chưa đo cold/warm trên LAN hoặc database ERP thật; các chỉ tiêu tốc độ ở cuối vẫn là mục tiêu nghiệm thu, không phải kết quả đo thực tế.
 
 ## 1. Kết quả khảo sát LSCode
