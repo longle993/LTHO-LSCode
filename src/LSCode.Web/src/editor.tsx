@@ -11,6 +11,27 @@ import { xmlLanguage } from "./xmlLanguage";
 
 type XmlProblem = { line: number; column: number; message: string };
 export type EditorDiagnostic = XmlProblem & { severity: "error" | "warning"; owner?: string };
+type ViewWidthHint = {
+  field: string;
+  width: number;
+  columns: number[];
+  layoutColumns: number[];
+  columnStart: number;
+  columnLength: number;
+  maskStart: number;
+  maskLength: number;
+  fieldStart: number;
+  fieldLength: number;
+};
+const formatViewWidths = (hint: ViewWidthHint) => {
+  const parts: string[] = [],
+    selected = hint.layoutColumns.slice(hint.columnStart, hint.columnStart + hint.columnLength);
+  if (hint.columnStart) parts.push(hint.layoutColumns.slice(0, hint.columnStart).join(", "));
+  parts.push(`[${selected.join(", ")}]`);
+  if (hint.columnStart + hint.columnLength < hint.layoutColumns.length)
+    parts.push(hint.layoutColumns.slice(hint.columnStart + hint.columnLength).join(", "));
+  return parts.join(", ");
+};
 const toDiagnostic = (marker: monaco.editor.IMarker): EditorDiagnostic => ({
   line: marker.startLineNumber,
   column: marker.startColumn,
@@ -441,17 +462,37 @@ for (const lang of ["javascript", "html"])
       }
     },
   });
+type ActiveViewWidthField = { start: number; length: number };
+const activeViewWidthPopups = new Map<string, Map<number, ActiveViewWidthField>>();
+let viewWidthPopupOwner = 0;
+const setViewWidthPopup = (uri: string, owner: number, field: ActiveViewWidthField) => {
+  const fields = activeViewWidthPopups.get(uri) ?? new Map<number, ActiveViewWidthField>();
+  fields.set(owner, field);
+  activeViewWidthPopups.set(uri, fields);
+};
+const releaseViewWidthPopup = (uri: string, owner: number) => {
+  const fields = activeViewWidthPopups.get(uri);
+  if (!fields) return;
+  fields.delete(owner);
+  if (!fields.size) activeViewWidthPopups.delete(uri);
+};
+const hasViewWidthPopupAt = (uri: string, offset: number) => {
+  const fields = activeViewWidthPopups.get(uri);
+  if (!fields) return false;
+  for (const field of fields.values())
+    if (offset >= field.start && offset <= field.start + field.length) return true;
+  return false;
+};
 monaco.languages.registerHoverProvider(xmlLanguage, {
   async provideHover(model, position, token) {
-    const hint = await request<{
-      field: string;
-      width: number;
-      columns: number[];
-    } | null>("xml.viewWidth", {
+    const uri = model.uri.toString(),
+      offset = model.getOffsetAt(position);
+    if (hasViewWidthPopupAt(uri, offset)) return null;
+    const hint = await request<ViewWidthHint | null>("xml.viewWidth", {
       text: model.getValue(),
-      offset: model.getOffsetAt(position),
+      offset,
     }).catch(() => null);
-    if (!hint || token.isCancellationRequested || model.isDisposed())
+    if (!hint || token.isCancellationRequested || model.isDisposed() || hasViewWidthPopupAt(uri, offset))
       return null;
     return {
       contents: [
@@ -460,9 +501,9 @@ monaco.languages.registerHoverProvider(xmlLanguage, {
             hint.field +
             " · **" +
             hint.width +
-            " px** (" +
-            hint.columns.join(" + ") +
-            ")",
+            " px** · `" +
+            formatViewWidths(hint) +
+            "`",
         },
       ],
     };
@@ -524,39 +565,77 @@ export function CodeEditor({
       accessibilitySupport: "auto",
     });
     instance.current = editor;
-    const change = editor.onDidChangeModelContent(() =>
-      callbacks.current.onChange(),
-    );
+    const widthHintNode = globalThis.document.createElement("div");
+    widthHintNode.className = "xml-view-width-popup";
+    widthHintNode.setAttribute("role", "status");
+    const widthHintOwner = ++viewWidthPopupOwner;
+    let widthHintPosition: monaco.Position | undefined;
+    let widthHintModelUri = "";
+    const widthHintWidget: monaco.editor.IContentWidget = {
+      getId: () => "lscode.xml.view-width",
+      getDomNode: () => widthHintNode,
+      getPosition: () => widthHintPosition ? {
+        position: widthHintPosition,
+        preference: [monaco.editor.ContentWidgetPositionPreference.ABOVE, monaco.editor.ContentWidgetPositionPreference.BELOW],
+      } : null,
+    };
+    const widthHintDecoration = editor.createDecorationsCollection();
+    editor.addContentWidget(widthHintWidget);
+    const clearWidthHint = () => {
+      if (widthHintModelUri) releaseViewWidthPopup(widthHintModelUri, widthHintOwner);
+      widthHintModelUri = "";
+      widthHintPosition = undefined;
+      widthHintDecoration.clear();
+      editor.layoutContentWidget(widthHintWidget);
+    };
+    const change = editor.onDidChangeModelContent(() => {
+      clearWidthHint();
+      callbacks.current.onChange();
+    });
     let hintGeneration = 0;
     const cursor = editor.onDidChangeCursorPosition(async (e) => {
       const generation = ++hintGeneration,
         model = editor.getModel(),
         basic = `Dòng ${e.position.lineNumber}, cột ${e.position.column}`;
       callbacks.current.onCursor(basic);
-      if (model?.getLanguageId() !== xmlLanguage) return;
-      const hint = await request<{
-        field: string;
-        width: number;
-        columns: number[];
-      } | null>("xml.viewWidth", {
+      if (model?.getLanguageId() !== xmlLanguage) { clearWidthHint(); return; }
+      const hint = await request<ViewWidthHint | null>("xml.viewWidth", {
         text: model.getValue(),
         offset: model.getOffsetAt(e.position),
       }).catch(() => null);
-      if (generation === hintGeneration && hint)
+      if (generation !== hintGeneration) return;
+      if (!hint) { clearWidthHint(); return; }
+      const maskStart = model.getPositionAt(hint.maskStart);
+      const maskEnd = model.getPositionAt(hint.maskStart + hint.maskLength);
+      widthHintDecoration.set([{
+        range: monaco.Range.fromPositions(maskStart, maskEnd),
+        options: { inlineClassName: "xml-view-width-mask" },
+      }]);
+      const modelUri = model.uri.toString();
+      if (widthHintModelUri && widthHintModelUri !== modelUri)
+        releaseViewWidthPopup(widthHintModelUri, widthHintOwner);
+      widthHintModelUri = modelUri;
+      setViewWidthPopup(modelUri, widthHintOwner, { start: hint.fieldStart, length: hint.fieldLength });
+      void editor.getAction("editor.action.hideHover")?.run();
+      const widthLayout = formatViewWidths(hint);
+      widthHintNode.textContent = `${hint.field} = ${hint.width} px · ${widthLayout}`;
+      widthHintPosition = e.position;
+      editor.layoutContentWidget(widthHintWidget);
+      if (generation === hintGeneration)
         callbacks.current.onCursor(
           basic +
             " · " +
             hint.field +
             " = " +
             hint.width +
-            " px (" +
-            hint.columns.join(" + ") +
-            ")",
+            " px · " +
+            widthLayout,
         );
     });
     const focus = editor.onDidFocusEditorText(() =>
       callbacks.current.onMount(editor),
     );
+    const modelChange = editor.onDidChangeModel(clearWidthHint);
     const markers = monaco.editor.onDidChangeMarkers((uris) => {
       const model = editor.getModel();
       if (model && uris.some((uri) => uri.toString() === model.uri.toString()))
@@ -598,8 +677,11 @@ export function CodeEditor({
       change.dispose();
       cursor.dispose();
       focus.dispose();
+      modelChange.dispose();
       markers.dispose();
       keys.dispose();
+      clearWidthHint();
+      editor.removeContentWidget(widthHintWidget);
       const model = editor.getModel(),
         state = editor.saveViewState();
       if (model && state)

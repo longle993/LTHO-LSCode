@@ -277,10 +277,16 @@ internal static class MenuEditor
                     var isDir = HasFolder(path, "Dir");
                     var inspectGrid = isDir || HasFolder(path, "Grid");
                     if (!includeFormReferences && !inspectGrid) continue;
-                    var content = await File.ReadAllTextAsync(Path.Combine(root, path), token).ConfigureAwait(false);
+                    var absolutePath = Path.Combine(root, path);
+                    var content = await File.ReadAllTextAsync(absolutePath, token).ConfigureAwait(false);
                     if (includeFormReferences)
-                        foreach (var child in ProjectConventions.FormControllers(content))
+                    {
+                        var formSources = new List<string> { content };
+                        foreach (var dependency in XmlIncludes.Dependencies(absolutePath, content, root))
+                            formSources.Add(await File.ReadAllTextAsync(dependency, token).ConfigureAwait(false));
+                        foreach (var child in formSources.SelectMany(ProjectConventions.FormControllers))
                             if (visited.Add(child)) pending.Enqueue(child);
+                    }
                     if (!inspectGrid) continue;
                     content = Regex.Replace(content, """<!--[\s\S]*?-->""", "", RegexOptions.None, timeout);
                     foreach (var child in ProjectConventions.GridControllers(content))

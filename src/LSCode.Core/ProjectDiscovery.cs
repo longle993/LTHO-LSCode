@@ -65,7 +65,8 @@ public static class ProjectDiscovery
     }
 }
 
-public sealed record CommandEntry(string Id, string ParentId, string Caption, string Link, string CommandId, string SysId = "");
+public sealed record CommandEntry(string Id, string ParentId, string Caption, string Link, string CommandId,
+    string SysId = "", string MenuType = "");
 public sealed class CommandNode(CommandEntry entry)
 {
     public CommandEntry Entry { get; } = entry;

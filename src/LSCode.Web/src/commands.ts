@@ -39,6 +39,7 @@ export const commands = [
   ["xml.include", "Xem nhanh entity", "F12"],
   ["xml.include.open", "Mở entity trong tab", "Ctrl+F12"],
   ["translation", "Dịch văn bản", ""],
+  ["codex", "Codex · Trợ lý AI", "Ctrl+Alt+I"],
   ["external.crystal", "Mở Crystal report", ""],
   ["theme.switch", "Đổi theme", ""],
   ["settings", "Cài đặt & phím tắt", ""],
@@ -49,7 +50,7 @@ export const shortcutGroups = [
   { id: "editor", label: "Editor & XML", prefixes: ["editor.", "xml"] },
   { id: "sql", label: "SQL & dữ liệu", prefixes: ["sql.", "db.", "table", "connection", "catalog", "profiler"] },
   { id: "workspace", label: "Dự án & không gian làm việc", prefixes: ["workspace.", "project."] },
-  { id: "tools", label: "Công cụ", prefixes: ["request.", "advance-note", "snippets", "compare", "beautify", "template-studio", "check-mail", "translation", "external."] },
+  { id: "tools", label: "Công cụ", prefixes: ["request.", "advance-note", "snippets", "compare", "beautify", "template-studio", "check-mail", "translation", "codex", "external."] },
   { id: "system", label: "Giao diện & hệ thống", prefixes: ["theme.", "settings"] },
 ] as const;
 

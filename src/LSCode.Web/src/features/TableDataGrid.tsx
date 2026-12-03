@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../ui";
-import { KeyRound } from "lucide-react";
+import { ArrowDown, ArrowUp, KeyRound } from "lucide-react";
 import { writeClipboard, type Table } from "../bridge";
 
 export type TableColumn = {
@@ -45,6 +45,9 @@ export function TableDataGrid({
   onPendingChange,
   frozenThrough,
   onActiveColumnChange,
+  sortColumn,
+  sortDirection,
+  onSort,
   emptyMessage = "Chưa có dữ liệu. Nhập ở dòng * rồi bấm Lưu để thêm.",
 }: {
   table: Table;
@@ -59,6 +62,9 @@ export function TableDataGrid({
   onPendingChange: (dirty: boolean) => void;
   frozenThrough?: string;
   onActiveColumnChange?: (name?: string) => void;
+  sortColumn?: string;
+  sortDirection?: "asc" | "desc";
+  onSort?: (name: string) => void;
   emptyMessage?: string;
 }) {
   const [drafts, setDrafts] = useState<Record<string, (string | null)[]>>({});
@@ -422,17 +428,21 @@ export function TableDataGrid({
               }}>#</th>
             {safeColumns.map((name, index) => {
               const column = columns[index];
-              return <th key={name + index} title={`${column?.sqlType ?? name} · Chọn cột, Ctrl+C sao chép`}
+              const sorted = sortColumn?.toLowerCase() === name.toLowerCase() ? sortDirection : undefined;
+              return <th key={name + index} title={`${column?.sqlType ?? name} · Bấm để sắp xếp, Ctrl+C sao chép cột`}
                 data-table-column={name}
+                aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"}
                 className={column?.key ? "table-key-column" : undefined}
                 onClick={(event) => {
                   grid.current?.focus({ preventScroll: true });
                   setSelection(old => event.shiftKey && old?.kind === "column"
                   ? { ...old, endColumn: index }
                   : { row: 0, column: index, endRow: Math.max(0, safeRows.length - 1), endColumn: index, kind: "column" });
+                  onSort?.(name);
                 }}>
                 {column?.key && <KeyRound size={13} aria-label={column.primaryKey ? "Khóa chính" : "Khóa"} />}
                 {name}
+                {sorted === "asc" ? <ArrowUp size={13} aria-hidden /> : sorted === "desc" ? <ArrowDown size={13} aria-hidden /> : null}
               </th>;
             })}
           </tr>

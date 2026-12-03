@@ -211,13 +211,12 @@ public static class ProjectDatabase
             if (!names.Contains(required)) throw new InvalidOperationException("wcommand missing required column: " + required);
         string Column(string name) => names.Contains(name) ? "a." + Quote(name) : "CAST('' AS nvarchar(4000))";
         var commandId = names.Contains("menu_id") ? Column("menu_id") : "a.wmenu_id";
-        var projection = "a.wmenu_id AS menu_id,a.wmenu_id0 AS menu_id0,RTRIM(a.bar) AS bar," + Column("link") + " AS link,CASE WHEN " + Column("icon") + "='' THEN " + Column("icon_url") + " ELSE '' END AS icon_url," + Column("icon") + " AS icon," + Column("status") + " AS status,RTRIM(" + Column("target") + ") AS target," + commandId + " AS command_id," + Column("sysid") + " AS sysid";
+        var projection = "a.wmenu_id AS menu_id,a.wmenu_id0 AS menu_id0,RTRIM(a.bar) AS bar," + Column("link") + " AS link,CASE WHEN " + Column("icon") + "='' THEN " + Column("icon_url") + " ELSE '' END AS icon_url," + Column("icon") + " AS icon," + Column("status") + " AS status,RTRIM(" + Column("target") + ") AS target," + commandId + " AS command_id," + Column("sysid") + " AS sysid,RTRIM(" + Column("type") + ") AS menu_type";
         var app = Quote(appDatabase);
         var sql = $"""
             SET NOCOUNT ON;
             SELECT {projection} INTO #t FROM dbo.wcommand a;
             DELETE #t WHERE status='9';
-            DELETE a FROM #t a WHERE menu_id0='' AND NOT EXISTS(SELECT 1 FROM #t WHERE menu_id0=a.menu_id AND bar<>'-');
             SELECT {projection} INTO #z FROM dbo.wcommand a JOIN {app}..denyunitright b ON PATINDEX('%'+RTRIM(a.wmenu_id)+'%',b.r_deny)>0;
             DELETE a FROM #t a JOIN #z b ON a.menu_id=b.menu_id;
             INSERT INTO #t SELECT DISTINCT b.* FROM #t a JOIN #z b ON a.menu_id0=b.menu_id WHERE a.bar<>'-' AND b.menu_id NOT IN(SELECT menu_id FROM #t);
@@ -241,7 +240,8 @@ public static class ProjectDatabase
             {
                 if (entries.Count >= 10000) throw new InvalidOperationException("Menu exceeds 10000 rows.");
                 var id = Value("menu_id");
-                entries.Add(new(id, Value("menu_id0"), Value("bar"), Value("link"), Value("command_id"), Value("sysid")));
+                entries.Add(new(id, Value("menu_id0"), Value("bar"), Value("link"), Value("command_id"),
+                    Value("sysid"), Value("menu_type")));
             }
         } while (await reader.NextResultAsync(token).ConfigureAwait(false));
         return CommandHierarchy.Build(entries);
