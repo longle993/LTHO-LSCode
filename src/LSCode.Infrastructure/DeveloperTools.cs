@@ -26,6 +26,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
     private readonly SemaphoreSlim traceGate = new(1);
     private static readonly SemaphoreSlim persistenceGate = new(1);
     private readonly CatalogWorkspace catalog = new();
+    private readonly CodexCliAgent codex = new();
     private sealed record TableSnapshot(string Id, SqlTarget Target, string Qualified, DataTable Data);
     private sealed record ControllerProblem(string Path, string Message, int Line, int Column, string Severity);
     private readonly ConcurrentDictionary<string, TableSnapshot> tableSnapshots = new();
@@ -141,6 +142,13 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
         }
         switch (method)
         {
+            case "codex.status":
+                return await codex.StatusAsync(ct);
+            case "codex.login":
+                return await codex.LoginAsync(ct);
+            case "codex.chat":
+                return await codex.ChatAsync(S("workspace"), S("prompt"), S("threadId"),
+                    S("activePath"), S("activeText"), ct);
             case "advanceNote.load":
                 return await AdvanceNoteStore.LoadAsync(S("projectId"), ct);
             case "advanceNote.save":
@@ -713,22 +721,41 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     var stem = Path.GetFileNameWithoutExtension(file ?? Uri.UnescapeDataString(link.Split('?', '#')[0]));
                     var related = new HashSet<string>(names.Count == 0 ? [stem] : names, StringComparer.OrdinalIgnoreCase);
                     related.UnionWith(ProjectConventions.FormControllers(mainSource));
+                    var procedures = new HashSet<string>(ControllerSourceInfo.Read(mainSource, file).Procedures,
+                        StringComparer.OrdinalIgnoreCase);
                     var byName = files.ToLookup(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase);
                     var pending = new Queue<string>(related);
+                    var entityFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     while (pending.TryDequeue(out var name))
                     {
                         ct.ThrowIfCancellationRequested();
                         foreach (var definition in byName[name].Where(f => Path.GetExtension(f).ToLowerInvariant() is ".xml" or ".f"))
                         {
                             var source = await File.ReadAllTextAsync(definition, ct);
-                            foreach (var child in ProjectConventions.GridControllers(source).Concat(ProjectConventions.FormControllers(source)))
-                                if (related.Add(child)) pending.Enqueue(child);
+                            var sources = new List<string> { source };
+                            foreach (var dependency in XmlIncludes.Dependencies(definition, source, root))
+                            {
+                                entityFiles.Add(dependency);
+                                sources.Add(await File.ReadAllTextAsync(dependency, ct));
+                            }
+                            foreach (var content in sources)
+                            {
+                                procedures.UnionWith(ControllerSourceInfo.Read(content, definition).Procedures);
+                                foreach (var child in ProjectConventions.GridControllers(content).Concat(ProjectConventions.FormControllers(content)))
+                                    if (related.Add(child)) pending.Enqueue(child);
+                            }
                         }
                     }
-                    var matches = files.Where(f => related.Contains(Path.GetFileNameWithoutExtension(f))).ToArray();
+                    var matches = files.Where(f => related.Contains(Path.GetFileNameWithoutExtension(f)))
+                        .Concat(entityFiles).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                     if (file == null && matches.Length == 0) throw new FileNotFoundException("Không tìm thấy file controller.");
                     var entry = file ?? matches[0];
-                    return new { file = entry, files = matches.Prepend(entry).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
+                    return new
+                    {
+                        file = entry,
+                        files = matches.Prepend(entry).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                        stores = procedures.Order(StringComparer.OrdinalIgnoreCase).ToArray()
+                    };
                 }, ct);
             case "project.controllerDiagnostics":
                 var controllerDiagnosticFiles = p.TryGetProperty("files", out var diagnosticFileValues) &&
@@ -746,6 +773,14 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 if (diagnostic != null) return new { diagnostic, outline = Array.Empty<object>() };
                 return new { diagnostic, outline = XmlTools.Parse(S("text")).Descendants().Take(3000).Select(e => new { name = e.Name.ToString(), line = ((IXmlLineInfo)e).LineNumber }).ToArray() };
             case "xml.viewWidth": return XmlViewWidths.Find(S("text"), I("offset"));
+            case "xml.controllerInfo":
+                var sourceInfo = ControllerSourceInfo.Read(S("text"), S("path"));
+                var infoProcedures = new HashSet<string>(sourceInfo.Procedures, StringComparer.OrdinalIgnoreCase);
+                if (Path.IsPathFullyQualified(S("path")) && Directory.Exists(S("root")))
+                    foreach (var dependency in XmlIncludes.Dependencies(S("path"), S("text"), S("root")))
+                        foreach (var procedure in ControllerSourceInfo.Read(await File.ReadAllTextAsync(dependency, ct), dependency).Procedures)
+                            infoProcedures.Add(procedure);
+                return sourceInfo with { Procedures = infoProcedures.Order(StringComparer.OrdinalIgnoreCase).ToArray() };
             case "xml.validate": return S("text").Length > 1000000 ? null : XmlTools.Validate(S("text"));
             case "xml.complete":
                 return await Task.Run(() => FastEditorCompletion.CompleteAsync(S("text"), I("offset", -1), S("path"), OpenBuffers(),
@@ -855,6 +890,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 }
                 return trace == null ? new ProfilerBatch([], false, 0) : await trace.ReadAsync(ct);
             case "profiler.stop": await StopTraceAsync(); return true;
+            case "profiler.reset": await StopTraceAsync(ignoreCleanupErrors: true); return true;
             case "external.crystal":
                 var exe = SettingsStore.Load().CrystalPath;
                 if (!File.Exists(exe)) throw new FileNotFoundException("Cấu hình đường dẫn Crystal trong Cài đặt.");
@@ -1038,14 +1074,19 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
             : throw new InvalidOperationException($"Không xác định được phiên bản SQL Server '{connection.ServerVersion}'.");
     }
 
-    public async Task StopTraceAsync()
+    public async Task StopTraceAsync(bool ignoreCleanupErrors = false)
     {
         await traceGate.WaitAsync();
         try
         {
-            if (trace != null) { await trace.DropAsync(); trace = null; }
-            if (traceStream != null) { await traceStream.DropAsync(); traceStream = null; }
-            if (extendedTrace != null) { await extendedTrace.DropAsync(); extendedTrace = null; }
+            var currentTrace = trace; trace = null;
+            var currentStream = traceStream; traceStream = null;
+            var currentExtended = extendedTrace; extendedTrace = null;
+            Exception? failure = null;
+            try { if (currentTrace != null) await currentTrace.DropAsync(); } catch (Exception ex) { failure = ex; }
+            try { if (currentStream != null) await currentStream.DropAsync(); } catch (Exception ex) { failure ??= ex; }
+            try { if (currentExtended != null) await currentExtended.DropAsync(); } catch (Exception ex) { failure ??= ex; }
+            if (failure != null && !ignoreCleanupErrors) throw failure;
         }
         finally { traceGate.Release(); }
     }

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 namespace LSCode.Core;
-public sealed record ViewWidth(string Field, int Width, int[] Columns);
+public sealed record ViewWidth(string Field, int Width, int[] Columns, int[] LayoutColumns,
+    int ColumnStart, int ColumnLength, int MaskStart, int MaskLength, int FieldStart, int FieldLength);
 public static class XmlViewWidths
 {
     internal static readonly Regex LayoutMask = new(@"^\s*(?<slots>[01-]+)\s*:");
@@ -44,7 +45,9 @@ public static class XmlViewWidths
                 var stop = span.Start + span.Length;
                 if (stop > widths.Length) return null;
                 var columns = widths[span.Start..stop];
-                try { return new(field.Value, columns.Sum(), columns); } catch (OverflowException) { return null; }
+                var maskStart = start + value.Index + mask.Groups["slots"].Index + span.Start;
+                try { return new(field.Value, columns.Sum(), columns, widths, span.Start, span.Length,
+                    maskStart, span.Length, absolute, field.Length); } catch (OverflowException) { return null; }
             }
         }
         return null;

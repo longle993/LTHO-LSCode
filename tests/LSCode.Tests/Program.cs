@@ -287,6 +287,8 @@ try
     var hierarchyRoot = hierarchy.Single();
     Assert(hierarchyRoot.Entry.Id == "01" && hierarchyRoot.Children.Single().Children.Single().Entry.Id == "01.01.01", "FSD menu tree maps root, child and grandchild");
     Assert(hierarchyRoot.Children.Single().Children.Single().Children.Count == 0, "FSD menu tree excludes fourth level, orphans and cycles");
+    Assert(CommandHierarchy.Build([new("26.00.00", "", "Đồng bộ dữ liệu", "", "AA.01.03")]).Single().Children.Count == 0,
+        "FSD menu tree keeps a standalone parent without children");
     var mobileHierarchy = CommandHierarchy.BuildAll([
         new("M", "", "Mobile", "", "M"),
         new("M.1", "M", "Level 2", "", "M.1"),
@@ -357,6 +359,22 @@ try
     Assert(ProjectConventions.ControllerFromPageMetadata(metadataRoot, "invt") == null,
         "Legacy Main layout keeps ASPX controller resolution");
     Assert(ProjectConventions.GridControllers("<items controller='GLDetail' style='Grid'/><items style='AutoComplete' controller='Currency'/>").SequenceEqual(["GLDetail"]), "Controller file tree includes child grids only");
+var voucherInfo = ControllerSourceInfo.Read("""
+    <!-- <dir table="m74$000000" code="stt_rec" order="ngay_ct, so_ct" type="Voucher"> -->
+    <dir table="m74$000000" code="stt_rec" order="ngay_ct, so_ct" type="Voucher" />
+    """, @"C:\Fixture\App_Data\Controllers\Dir\IRTran.f");
+Assert(voucherInfo is { Kind: "Dir", Type: "Voucher", Table: "m74$000000", Key: "stt_rec", Order: "ngay_ct, so_ct" },
+    "Controller source info reads table, key and order from Dir metadata");
+var reportInfo = ControllerSourceInfo.Read("""
+    /* event="Processing"><text><![CDATA[
+    exec rs_rptStockSummary @tu_ngay, @den_ngay
+    execute [dbo].[rs_ReportDetail] @ma_kho
+    ]]></text> */
+    <dir id="1" type="Report" />
+    """, @"C:\Fixture\App_Data\Controllers\Filter\rptStockSummary.f");
+Assert(reportInfo.Kind == "Filter" && reportInfo.Type == "Report" &&
+    reportInfo.Procedures.SequenceEqual(["dbo.rs_rptStockSummary", "[dbo].[rs_ReportDetail]"]),
+    "Controller source info reads report stores from the Filter comment block");
     Assert(TranslationText.ReadGoogle("""[[["Xin chào","Hello",null,null,1]],null,"en"]""") == "Xin chào", "Google translate payload keeps the full sentence");
     using var translateHandler = new TranslationHandler();
     using var translateHttp = new HttpClient(translateHandler);

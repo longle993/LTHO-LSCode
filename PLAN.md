@@ -1,5 +1,44 @@
 # Kế hoạch và nghiệm thu
 
+## Lưu menu, sắp xếp bảng, Generate Update và source entity — 03/12/2026
+
+- [x] Lưu menu mới ghi `dbo.wcommand` và `dbo.command` trong cùng transaction, theo schema thật và tôn trọng default/NULL.
+- [x] Nhấn tiêu đề cột ở Cấu trúc và dữ liệu để sắp xếp ASC/DESC và quay về trang đầu.
+- [x] Generate Update bỏ danh sách store chung theo target, đọc đúng các store mà source menu/báo cáo gọi qua `exec`/`execute` và hiện chúng trong cây Source ERP để thêm nhanh vào SQL Object.
+- [x] File Dir/Filter/Grid có bảng Thông tin source gồm loại lấy từ `wcommand.type` (`D` danh mục, `V` chứng từ, trống báo cáo), table, key và order; store chỉ hiện cho báo cáo. Bảng thu nhỏ thành icon trên toolbar và mở lại được.
+- [x] Cây source menu theo `showForm` qua entity nội tuyến, entity/DOCTYPE ngoài file và form lồng nhau.
+- [x] Core 169 kiểm tra, WebView 154 kiểm tra, kiểm tra Chrome chuyên biệt cho bảng thông tin source và frontend production build đạt. Fixture tích hợp ghi `dbo.command` đã được thêm; máy hiện tại không có SQL fixture ERP để chạy đối chiếu thực tế.
+- [x] Windows x64 self-contained đã publish đè vào `artifacts/publish-webview`; smoke trực tiếp trên bản publish đạt 13/13. Thư mục staging không còn được sử dụng.
+
+## Reset SQL Profiler sau lỗi kết nối — 02/12/2026
+
+- [x] Nút tải lại sidebar chuyển sang reset khi tab SQL Profiler đang được chọn.
+- [x] Backend giải phóng tham chiếu phiên cũ dù cleanup lỗi; reset bỏ qua lỗi cleanup và cho phép bắt lại bằng cấu hình hiện tại.
+- [x] Giao diện dừng polling cũ, xóa dữ liệu/lỗi, khởi động trace mới và thông báo kết quả.
+- [x] Frontend production build, 154 kiểm tra WebView và 13 smoke checks trên EXE đạt; đã publish đè Windows x64 self-contained vào `artifacts/publish-webview`.
+
+## Source DROP/CREATE cho object DB — 01/12/2026
+
+- [x] Dùng một luồng sinh script cho table, view, procedure và function từ `schema.script` và Generate Update.
+- [x] Thêm kiểm tra `sysobjects`/`IsEncrypted`, `DROP` đúng loại, `GO`, comment `QUOTED_IDENTIFIER` rồi chuẩn hóa source về `CREATE`.
+- [x] Bổ sung kiểm tra độc lập cho procedure, view và table; cập nhật fixture SQL hiện có từ stub/ALTER sang DROP/CREATE.
+- [x] Frontend production build, 153 kiểm tra WebView và 13 smoke checks trên EXE đạt; đã publish đè bản Windows x64 self-contained vào `artifacts/publish-webview`.
+
+## Nhóm tab theo controller — 01/12/2026
+
+- [x] Suy ra controller từ danh sách file đã tải của từng `ControllerGroup`; tab SQL và công cụ không tham gia nhóm.
+- [x] Tab nhóm có tên controller, số file và nền riêng; chỉ một nhóm mở ngang tại một thời điểm, bấm lại để thu.
+- [x] Mở file từ cây tự mở đúng nhóm và cuộn thanh tab tới file active; nút hoặc menu chuột phải cho phép bỏ nhóm và nhóm lại mà không đóng file.
+- [x] TypeScript/Vite production build, 151 kiểm tra WebView và 13 smoke checks đạt; đã publish đè bản Windows x64 self-contained vào `artifacts/publish-webview`.
+
+## Chiều rộng field XML và menu mẹ độc lập — 30/11–01/12/2026
+
+- [x] Mở rộng bộ phân tích độ rộng layout để trả đúng đoạn mask ứng với field đang chọn; editor hiển thị toàn dãy chiều rộng, đặt đoạn của field trong ngoặc vuông và tô đỏ mask đó.
+- [x] Chỉ loại trừ tooltip hover tại đúng field đang có popup click; field khác vẫn hover bình thường, kể cả khi cùng file hoặc split editor.
+- [x] Giữ các bản ghi `wcommand` cấp gốc dù chưa có menu con để menu mẹ mới tạo xuất hiện sau khi tải lại.
+- [x] Frontend production build và Desktop Release đạt; 151 kiểm tra WebView, 167 kiểm tra Core và 12 smoke trên bản publish đạt. Đã publish Windows x64 self-contained vào `artifacts/publish-webview`.
+- [ ] Kiểm tra fixture tích hợp SQL chưa chạy được trên máy hiện tại vì không có SQL Server/LocalDB khả dụng; phần kiểm tra cây menu không phụ thuộc SQL đã đạt.
+
 ## Xem trước Grid/Dir và chỉnh template GET/SET — 30/11/2026
 
 - [x] Đối chiếu `dirpreview.js`, `dirview.js`, cấu trúc thư mục GET/SET và manifest hiện có. Chốt cả GET và SET đều được chỉnh sửa. Xem [tiêu chí nghiệm thu](SPEC.md#xem-trước-griddir-và-chỉnh-template-getset).
@@ -27,7 +66,14 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#intellisense-trong-editor-
 - [x] Rà luồng chèn khi có sẵn dấu `>` hoặc dấu `:` của CSS, giữ dấu nháy quanh giá trị, chọn tên field trong layout và bỏ phản hồi đã hủy. Ghi phạm vi điều khiển ngôn ngữ thủ công, cửa sổ sửa snippet và bộ sinh cấu trúc đặc thù Fcode trong đặc tả.
 - [x] Build frontend đạt. Chromium đạt 9 kiểm tra IntelliSense. Kiểm tra hồi quy đạt 4 kiểm tra panel XML, 15 kiểm tra F12 entity và 19 kiểm tra QLYC. Runner .NET đạt 166 kiểm tra Core và 209 kiểm tra WebView, gồm bridge IntelliSense với danh mục Fcode cài cục bộ và metadata cột trên SQL Server fixture.
 - [x] Publish Windows vào `artifacts/publish-webview/xml-intellisense`. Đã kiểm tra `LSCode.WebView.exe`, tài nguyên dự phòng và 12 kiểm tra smoke trên bản publish. Thư mục con cho phép bàn giao khi phiên LSCode đang mở giữ file ở thư mục cha.
+## Tích hợp Codex bằng tài khoản ChatGPT — 28/11/2026
 
+- [x] Dò Codex CLI từ PATH, biến `LSCODE_CODEX_PATH` hoặc thư mục cài Codex Desktop; đọc trạng thái đăng nhập ChatGPT mà không truy cập token.
+- [x] Thêm lệnh `codex.status`, `codex.login`, `codex.chat`; chạy `codex exec` với sandbox chỉ đọc, hỗ trợ hủy tiến trình và tiếp tục thread.
+- [x] Thêm biểu tượng Codex vào thanh điều hướng, phím `Ctrl+Alt+I`, cửa sổ đăng nhập/chat, ngữ cảnh file hiện tại, sao chép phản hồi và cuộc trò chuyện mới.
+- [x] Production build React/Vite đạt; 133 WebView checks gồm hỏi mới/tiếp tục thread thật, 156 Core checks và 12 smoke WebView2 đạt; đã publish đè bản Windows x64 self-contained.
+- [ ] Nghiệm thu luồng đăng nhập trên một máy chưa từng đăng nhập Codex; máy phát triển hiện đã đăng nhập bằng ChatGPT.
+- [ ] Giai đoạn sau: hiển thị phản hồi theo luồng và cho người dùng duyệt diff trước khi áp dụng thay đổi source.
 - [x] Thêm Xóa file vào menu cây nguồn ERP, xác nhận đường dẫn và cập nhật cây sau khi xóa.
 
 - [x] Dynamic Template Studio tải các template trong manifest và tệp template hợp lệ chưa đăng ký trong thư mục `templates`. Kiểm tra mở, lưu và mở lại sau khi đổi mã template.

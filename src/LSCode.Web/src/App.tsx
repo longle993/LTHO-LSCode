@@ -9,6 +9,8 @@ import { RequestTracking } from "./features/RequestTracking";
 import { ControllerPreview } from "./features/ControllerPreview";
 import { ProjectHistory } from "./features/ProjectHistory";
 import { EmployeeFunctionTabs } from "./features/EmployeeFunctionTabs";
+import { CodexPanel } from "./features/CodexPanel";
+import { ControllerInfoPanel, type ControllerSourceInfo } from "./features/ControllerInfoPanel";
 import logo from "../../../assets/logo2.png";
 import { LoadingLine } from "./LoadingLine";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -48,6 +50,9 @@ import {
   NotebookPen,
   Copy,
   AlertTriangle,
+  Bot,
+  Ungroup,
+  BadgeInfo,
 } from "lucide-react";
 import { native, request, operation, subscribe, quoteSqlName, notifyWindowReady, writeClipboard } from "./bridge";
 import { PanelResizeHandle, WorkspaceResizeHandle } from "./PanelResizeHandle";
@@ -97,12 +102,28 @@ type ControllerGroup = {
   link: string;
   file: string;
   files: string[];
+  stores: string[];
+  menuType?: string;
   problems: ControllerProblem[];
   diagnosticsLoading?: boolean;
   employeeTab?: boolean;
   sysId?: string;
 };
 const diagnosticPathKey = (path: string) => path.replaceAll("\\", "/").toLowerCase();
+const controllerLabel = (group: ControllerGroup) =>
+  (group.file || group.link).split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "") ?? group.link;
+function controllerForPath(path: string | null, groups: ControllerGroup[], ungrouped: Set<string>) {
+  if (!path) return undefined;
+  const key = diagnosticPathKey(path);
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const group = groups[index];
+    if (!ungrouped.has(group.id) && group.files.some((file) => diagnosticPathKey(file) === key)) return group;
+  }
+  return undefined;
+}
+type DocumentTabItem =
+  | { kind: "file"; tab: Tab; controllerId?: string }
+  | { kind: "controller"; controller: ControllerGroup; tabs: Tab[] };
 function controllerProblemsByPath(problems: ControllerProblem[]) {
   const result = new Map<string, EditorDiagnostic[]>();
   for (const problem of problems) {
@@ -290,6 +311,7 @@ export default function App({
   const [profilerTab, setProfilerTab] = useState<{ target?: Target }>(),
     [tableTabs, setTableTabs] = useState<TableTab[]>([]),
     [selectedTool, setSelectedTool] = useState<string>(),
+    [profilerResetVersion, setProfilerResetVersion] = useState(0),
     [profilerBusy, setProfilerBusy] = useState(false),
     [closingProfiler, setClosingProfiler] = useState(false);
   const [watchTab, setWatchTab] = useState<{ target?: Target }>();
@@ -416,11 +438,37 @@ export default function App({
   const [menuIndex, setMenuIndex] = useState(-1),
     [controllerRequests, setControllerRequests] = useState(0),
     [controllers, setControllers] = useState<ControllerGroup[]>([]),
-    [expandedController, setExpandedController] = useState<string>();
+    [expandedController, setExpandedController] = useState<string>(),
+    [expandedTabController, setExpandedTabController] = useState<string>(),
+    [ungroupedTabControllers, setUngroupedTabControllers] = useState<Set<string>>(new Set());
+  const [documentTabContext, setDocumentTabContext] = useState<{ tabId: string; x: number; y: number }>();
+  const documentTabsRef = useRef<HTMLDivElement>(null);
+  const documentTabMenuRef = useRef<HTMLDivElement>(null);
   const [suppressControllerFileSelection, setSuppressControllerFileSelection] = useState(false);
   const controller = controllers.find((entry) => entry.id === expandedController);
   const controllerRequest = useRef(0);
   const controllerSelection = useRef(0);
+  useEffect(() => {
+    setExpandedTabController(undefined);
+    setUngroupedTabControllers(new Set());
+    setDocumentTabContext(undefined);
+  }, [workspace]);
+  useEffect(() => {
+    if (!documentTabContext) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!documentTabMenuRef.current?.contains(event.target as Node)) setDocumentTabContext(undefined);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDocumentTabContext(undefined);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    documentTabMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [documentTabContext]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [history, setHistory] = useState<{ projectId: string; files: string[] }[]>();
   const historyRemovalQueue = useRef(new Map<string, Set<string>>());
@@ -525,7 +573,7 @@ export default function App({
     dbRequest = useRef<ReturnType<typeof operation<Table>>>(),
     dbTimer = useRef<number>(),
     dbCache = useRef(new Map<string, { table: Table; expires: number }>()),
-    controllerCache = useRef(new Map<string, { file: string; files: string[] }>()),
+    controllerCache = useRef(new Map<string, { file: string; files: string[]; stores: string[] }>()),
     controllerDiagnosticsGeneration = useRef(new Map<string, number>()),
     controllerDiagnosticsTimers = useRef(new Map<string, number>()),
     defaultTarget = useRef<Target>(),
@@ -536,6 +584,22 @@ export default function App({
   const active = tabs.find((t) => t.id === activeId),
     target = active?.target ?? defaultTarget.current,
     diagnostics = active ? diagnosticsByDocument[active.id] ?? [] : [];
+  const activeController = controllerForPath(active?.path ?? null, controllers, new Set());
+  const [controllerSourceInfo, setControllerSourceInfo] = useState<ControllerSourceInfo>();
+  const [controllerInfoVisible, setControllerInfoVisible] = useState(true);
+  useEffect(() => {
+    if (!active?.path || !/(?:^|[\\/])(?:Dir|Filter|Grid)(?:[\\/])/i.test(active.path) ||
+      !/\.(?:f|xml)$/i.test(active.path)) {
+      setControllerSourceInfo(undefined);
+      return;
+    }
+    let current = true;
+    void request<ControllerSourceInfo>("xml.controllerInfo", {
+      text: textOf(active), path: active.path, root: workspace,
+    }).then(info => { if (current) setControllerSourceInfo(info); })
+      .catch(() => { if (current) setControllerSourceInfo(undefined); });
+    return () => { current = false; };
+  }, [active?.id, active?.version, active?.path, workspace]);
   useEffect(() => {
     if (!selectedTool && active && language(active.name) === "xml") setPanel(false);
   }, [active?.id, active?.name, selectedTool]);
@@ -743,6 +807,66 @@ export default function App({
     const detail = tabDetails.get(tab.id)!;
     return { value: tab.id, label: detail.label + (detail.changed ? " •" : "") };
   }), [tabs, tabDetails]);
+  const documentTabStrip = useMemo(() => {
+    const ownerByTab = new Map<string, ControllerGroup>(),
+      tabsByController = new Map<string, Tab[]>();
+    for (const tab of tabs) {
+      const owner = controllerForPath(tab.path, controllers, ungroupedTabControllers);
+      if (!owner) continue;
+      ownerByTab.set(tab.id, owner);
+      const members = tabsByController.get(owner.id) ?? [];
+      members.push(tab);
+      tabsByController.set(owner.id, members);
+    }
+    const items: DocumentTabItem[] = [], emitted = new Set<string>();
+    for (const tab of tabs) {
+      const owner = ownerByTab.get(tab.id);
+      if (!owner) { items.push({ kind: "file", tab }); continue; }
+      if (emitted.has(owner.id)) continue;
+      emitted.add(owner.id);
+      const members = tabsByController.get(owner.id)!;
+      items.push({ kind: "controller", controller: owner, tabs: members });
+      if (expandedTabController === owner.id)
+        items.push(...members.map((member) => ({ kind: "file" as const, tab: member, controllerId: owner.id })));
+    }
+    return { items, ownerByTab };
+  }, [tabs, controllers, ungroupedTabControllers, expandedTabController]);
+  const activeDocumentTabKey = (() => {
+    const owner = documentTabStrip.ownerByTab.get(activeId);
+    return owner && expandedTabController !== owner.id ? `controller:${owner.id}` : `file:${activeId}`;
+  })();
+  const documentTabContextTab = tabs.find((tab) => tab.id === documentTabContext?.tabId),
+    documentTabContextController = controllerForPath(documentTabContextTab?.path ?? null, controllers, new Set()),
+    documentTabContextGrouped = !!documentTabContextController && !ungroupedTabControllers.has(documentTabContextController.id);
+  const ungroupControllerTabs = (id: string) => {
+    setUngroupedTabControllers((current) => new Set(current).add(id));
+    setExpandedTabController((current) => current === id ? undefined : current);
+  };
+  const groupControllerTabs = (id: string) => {
+    setUngroupedTabControllers((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    setExpandedTabController(id);
+  };
+  const lastRevealedDocument = useRef("");
+  useEffect(() => {
+    if (!activeId || lastRevealedDocument.current === activeId) return;
+    lastRevealedDocument.current = activeId;
+    const activeTab = tabs.find((tab) => tab.id === activeId),
+      owner = controllerForPath(activeTab?.path ?? null, controllers, ungroupedTabControllers);
+    if (owner) setExpandedTabController(owner.id);
+  }, [activeId, tabs, controllers, ungroupedTabControllers]);
+  useEffect(() => {
+    if (selectedTool || !activeDocumentTabKey) return;
+    const frame = requestAnimationFrame(() => {
+      const tab = [...(documentTabsRef.current?.querySelectorAll<HTMLElement>("[data-tab-key]") ?? [])]
+        .find((item) => item.dataset.tabKey === activeDocumentTabKey);
+      tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeDocumentTabKey, selectedTool]);
   const guard = useCallback(
     async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
       setError("");
@@ -1167,6 +1291,7 @@ export default function App({
     if (!ready || !window.__LSCODE_SMOKE__) return;
     window.lscodeSmoke = async () => {
       try {
+        let smokeControllerId = "", smokeControllerTabIds: string[] = [];
         if (workspace) {
           const paths = await request<string[]>("workspace.files", {
             path: workspace,
@@ -1188,6 +1313,14 @@ export default function App({
           if (!check.text.includes("Đã lưu") || !check.bom)
             throw new Error("Native file save/BOM");
           addDocument(check);
+          smokeControllerId = "smoke-controller-tabs";
+          const detail = { ...check, id: crypto.randomUUID(), path: workspace + "\\fixture-detail.xml", name: "fixture-detail.xml" };
+          smokeControllerTabIds = [check.id, detail.id];
+          addDocument(detail);
+          setControllers([{
+            id: smokeControllerId, link: "SmokeController.aspx", file: workspace + "\\SmokeController.f",
+            files: [check.path!, detail.path!], stores: [], problems: [],
+          }]);
           setSplit(true);
         }
         const formatted = await request<string>("text.format", {
@@ -1221,6 +1354,44 @@ export default function App({
           }
           throw new Error("Source Collection did not finish rendering");
         };
+        if (smokeControllerId) {
+          const readGroup = () => document.querySelector<HTMLButtonElement>(`.controller-document-group button[title^="SmokeController ·"]`);
+          let group = await waitFor(readGroup);
+          if (group.getAttribute("aria-expanded") === "true") {
+            group.click();
+            group = await waitFor(() => {
+              const current = readGroup();
+              return current?.getAttribute("aria-expanded") === "false" ? current : null;
+            });
+          }
+          if (document.querySelectorAll(`[data-controller-owner="${smokeControllerId}"]`).length)
+            throw new Error("Controller tabs do not collapse");
+          group.click();
+          await waitFor(() => document.querySelectorAll(`[data-controller-owner="${smokeControllerId}"]`).length === 2 ? true : null);
+          group = await waitFor(readGroup);
+          group.click();
+          await waitFor(() => document.querySelectorAll(`[data-controller-owner="${smokeControllerId}"]`).length === 0 ? true : null);
+          const ungroup = await waitFor(() => document.querySelector<HTMLButtonElement>(`.controller-document-group button[aria-label="Bỏ nhóm SmokeController"]`));
+          ungroup.click();
+          await waitFor(() => smokeControllerTabIds.every((id) =>
+            document.querySelector(`[data-tab-key="file:${id}"]`)) && !readGroup() ? true : null);
+          const openTabMenu = (id: string) => document.querySelector<HTMLElement>(`[data-tab-key="file:${id}"]`)?.dispatchEvent(
+            new MouseEvent("contextmenu", { bubbles: true, clientX: 120, clientY: 80 }));
+          openTabMenu(smokeControllerTabIds[0]);
+          const groupAction = await waitFor(() => document.querySelector<HTMLButtonElement>(
+            '[aria-label="Nhóm tab theo controller"] button'));
+          if (!groupAction.textContent?.includes("Nhóm theo SmokeController")) throw new Error("Missing group tab action");
+          groupAction.click();
+          await waitFor(() => document.querySelectorAll(`[data-controller-owner="${smokeControllerId}"]`).length === 2 ? true : null);
+          openTabMenu(smokeControllerTabIds[0]);
+          const ungroupAction = await waitFor(() => {
+            const action = document.querySelector<HTMLButtonElement>('[aria-label="Nhóm tab theo controller"] button');
+            return action?.textContent?.includes("Bỏ nhóm SmokeController") ? action : null;
+          });
+          ungroupAction.click();
+          await waitFor(() => smokeControllerTabIds.every((id) =>
+            document.querySelector(`[data-tab-key="file:${id}"]`)) && !readGroup() ? true : null);
+        }
         try {
           const selector = await waitFor(() => {
             const button = document.querySelector<HTMLButtonElement>('.source-collection-modal button[aria-label="Phiên bản"]');
@@ -1277,6 +1448,7 @@ export default function App({
             "Generate Update source search, full-width File Path and SQL tabs render",
             "Editor toolbar keeps SQL actions readable while resizing",
             "Source Collection dropdown escapes dialog clipping",
+            "Controller tabs collapse, expand and use right-click to group or ungroup files",
           ],
         });
       } catch (e) {
@@ -1656,7 +1828,7 @@ export default function App({
         break;
       case "workspace.refresh":
         controllerCache.current.clear();
-        if (controller) await openController(controller.link, controller.employeeTab, controller.sysId);
+        if (controller) await openController(controller.link, controller.employeeTab, controller.sysId, false, false, controller.menuType);
         break;
       case "workspace.files":
         setNav("files");
@@ -2049,7 +2221,8 @@ export default function App({
       }, 650));
     }
   }
-  async function openController(link: string, employeeTab = false, sysId = "", openSource = false, preserveNavigation = false) {
+  async function openController(link: string, employeeTab = false, sysId = "", openSource = false,
+    preserveNavigation = false, menuType = "") {
     const root = workspace;
     const generation = controllerRequest.current;
     const selection = ++controllerSelection.current;
@@ -2059,7 +2232,7 @@ export default function App({
     if (!found) {
       setControllerRequests((count) => count + 1);
       try {
-        found = await operation<{ file: string; files: string[] }>(
+        found = await operation<{ file: string; files: string[]; stores: string[] }>(
           "project.controller", { root, link, sysId }, 20_000,
         ).promise;
       } finally {
@@ -2076,7 +2249,8 @@ export default function App({
     setControllers((current) => {
       const previous = current.find((entry) => entry.id === id);
       const group: ControllerGroup = {
-        id, link, ...found, employeeTab: employeeTab || previous?.employeeTab, sysId,
+        id, link, ...found, stores: found.stores ?? [], menuType: menuType || previous?.menuType,
+        employeeTab: employeeTab || previous?.employeeTab, sysId,
         problems: previous?.problems ?? [], diagnosticsLoading: true,
       };
       return previous
@@ -2098,13 +2272,13 @@ export default function App({
     if (selectedTool === "advance-note") {
       setAdvanceMenuPick({
         id: node.entry.id, caption: node.entry.caption, sysId: node.entry.sysId,
-        link: node.entry.link, sequence: Date.now(),
+        link: node.entry.link, menuType: node.entry.menuType, sequence: Date.now(),
       });
-      void guard(() => openController(node.entry.link, false, node.entry.sysId, false, true));
+      void guard(() => openController(node.entry.link, false, node.entry.sysId, false, true, node.entry.menuType));
       return;
     }
     setSuppressControllerFileSelection(true);
-    void guard(() => openController(node.entry.link, false, node.entry.sysId));
+    void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType));
   }
   function exportCsv() {
     if (!result?.tables[resultIndex]) return;
@@ -2474,6 +2648,9 @@ export default function App({
               <Icon size={21} />
             </IconButton>
           ))}
+          <IconButton label="Codex · Trợ lý AI" onClick={() => setDialog("codex")}>
+            <Bot size={21} />
+          </IconButton>
           <div className="rail-spacer" />
           {(
             settings.activityCommands ?? [
@@ -2536,11 +2713,17 @@ export default function App({
               </h2>
               <div className="sidebar-heading-actions">
               <IconButton
-                label="Tải lại"
+                label={profilerSelected ? "Reset SQL Profiler" : "Tải lại"}
+                disabled={profilerSelected && (profilerBusy || closingProfiler)}
                 onClick={() =>
                   void guard(async () => {
+                    if (profilerSelected) {
+                      setProfilerResetVersion((current) => current + 1);
+                      return;
+                    }
                     controllerCache.current.clear();
-                    if (nav === "files" && controller) await openController(controller.link, controller.employeeTab, controller.sysId);
+                    if (nav === "files" && controller) await openController(controller.link, controller.employeeTab,
+                      controller.sysId, false, false, controller.menuType);
                     if (nav === "functions") {
                       if (menuKind === "web") void loadCommands("mobile", true).catch(() => {});
                       await loadCommands(menuKind, true);
@@ -2605,7 +2788,7 @@ export default function App({
                     {!controllers.length && <div className="explorer-message">Mở một chức năng ERP để xem file của controller.</div>}
                     {controllers.map((group) => {
                       const expanded = expandedController === group.id;
-                      const label = (group.file || group.link).split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "") ?? group.link;
+                      const label = controllerLabel(group);
                       return <div className="controller-group" key={group.id}>
                         <div className="controller-group-header">
                         <button className="tree-row folder-row controller-group-title" aria-expanded={expanded} title={group.link}
@@ -2625,7 +2808,10 @@ export default function App({
                             problemsByPath={controllerProblemsByPath(group.problems)}
                             emptyMessage="Controller chưa có file."
                             activePath={suppressControllerFileSelection ? null : active?.path}
-                            onOpen={(p) => void guard(() => open(p))}
+                            onOpen={(p) => {
+                              if (!ungroupedTabControllers.has(group.id)) setExpandedTabController(group.id);
+                              void guard(() => open(p));
+                            }}
                             onCopy={copyWorkspaceText}
                             onReveal={revealWorkspacePath}
                             onDuplicate={(path) => void guard(() => duplicateWorkspaceItem(path))}
@@ -2862,7 +3048,8 @@ export default function App({
                       selected={selectedCommand}
                       onSelect={setSelectedCommand}
                       onOpen={openFunctionController}
-                      onOpenSource={(node) => void guard(() => openController(node.entry.link, false, node.entry.sysId, true))}
+                      onOpenSource={(node) => void guard(() => openController(node.entry.link, false,
+                        node.entry.sysId, true, false, node.entry.menuType))}
                       onEdit={openMenuEditor}
                       onScript={openMenuInsertScript}
                       onContext={(node, x, y) => setMenuContext({ command: node, x, y })}
@@ -2911,7 +3098,7 @@ export default function App({
                           event.stopPropagation();
                           setSelectedCommand(n.entry.id);
                           if (menuKind === "web") { openMenuEditor(n); return; }
-                          void guard(() => openController(n.entry.link, false, n.entry.sysId, true));
+                          void guard(() => openController(n.entry.link, false, n.entry.sysId, true, false, n.entry.menuType));
                         }}
                       >{n.entry.id}</button> : <small className="function-menu-id">{n.entry.id}</small>}
                     </div>
@@ -2969,38 +3156,68 @@ export default function App({
             className="document-tabs"
             role="tablist"
             aria-label="File đang mở"
+            ref={documentTabsRef}
           >
-            {tabs.map((t) => (
-              <div
-                className={`document-tab ${!selectedTool && t.id === activeId ? "active" : ""}`}
-                key={t.id}
-              >
-                <button
-                  role="tab"
-                  aria-selected={!selectedTool && t.id === activeId}
-                  aria-label={tabDetails.get(t.id)?.label}
-                  title={t.path ?? t.name}
-                  onClick={() => setActiveId(t.id)}
-                >
+            {documentTabStrip.items.map((item) => {
+              if (item.kind === "controller") {
+                const expanded = expandedTabController === item.controller.id,
+                  groupActive = !expanded && item.tabs.some((tab) => tab.id === activeId),
+                  label = controllerLabel(item.controller);
+                return <div className={`document-tab controller-document-group ${!selectedTool && groupActive ? "active" : ""}`}
+                  key={`controller:${item.controller.id}`} data-tab-key={`controller:${item.controller.id}`}>
+                  <button role="tab" aria-selected={!selectedTool && groupActive} aria-expanded={expanded}
+                    title={`${label} · ${item.tabs.length} file`} onClick={() => setExpandedTabController(current =>
+                      current === item.controller.id ? undefined : item.controller.id)}>
+                    {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <span>{label}</span><small className="controller-tab-count">{item.tabs.length}</small>
+                  </button>
+                  <IconButton label={`Bỏ nhóm ${label}`} title={`Bỏ nhóm ${label}`}
+                    onClick={() => ungroupControllerTabs(item.controller.id)}><Ungroup size={13} /></IconButton>
+                </div>;
+              }
+              const t = item.tab;
+              return <div className={`document-tab ${!selectedTool && t.id === activeId ? "active" : ""}`}
+                key={`file:${t.id}`} data-tab-key={`file:${t.id}`} data-controller-owner={item.controllerId}
+                onContextMenu={(event) => {
+                  if (!controllerForPath(t.path, controllers, new Set<string>())) return;
+                  event.preventDefault();
+                  setDocumentTabContext({ tabId: t.id, x: event.clientX, y: event.clientY });
+                }}>
+                <button role="tab" aria-selected={!selectedTool && t.id === activeId}
+                  aria-label={tabDetails.get(t.id)?.label} title={t.path ?? t.name} onClick={() => setActiveId(t.id)}>
                   <FileIcon path={t.name} />
                   <span>{t.name}</span>
                   {tabDetails.get(t.id)?.folder && <small className="tab-folder">{tabDetails.get(t.id)?.folder}</small>}
-                  {tabDetails.get(t.id)?.changed && (
-                    <span className="dirty-dot" aria-label="Chưa lưu" />
-                  )}
+                  {tabDetails.get(t.id)?.changed && <span className="dirty-dot" aria-label="Chưa lưu" />}
                 </button>
-                <IconButton
-                  label={"Đóng " + t.name}
-                  onClick={() => void guard(() => closeTab(t))}
-                >
+                <IconButton label={"Đóng " + t.name} onClick={() => void guard(() => closeTab(t))}>
                   <X size={13} />
                 </IconButton>
-              </div>
-            ))}
+              </div>;
+            })}
             <IconButton label="File mới" onClick={() => newDocument()}>
               <FilePlus2 size={16} />
             </IconButton>
           </div>
+          {documentTabContext && documentTabContextController && <div ref={documentTabMenuRef}
+            className="table-action-menu explorer-action-menu document-tab-action-menu" role="menu"
+            aria-label="Nhóm tab theo controller"
+            style={{
+              left: Math.max(8, Math.min(documentTabContext.x, window.innerWidth - 240)),
+              top: Math.max(8, Math.min(documentTabContext.y, window.innerHeight - 64)),
+            }} onKeyDown={(event) => {
+              if (event.key === "Tab") setDocumentTabContext(undefined);
+            }}>
+            {documentTabContextGrouped
+              ? <Button type="button" role="menuitem" variant="ghost" onClick={() => {
+                  ungroupControllerTabs(documentTabContextController.id);
+                  setDocumentTabContext(undefined);
+                }}>Bỏ nhóm {controllerLabel(documentTabContextController)}</Button>
+              : <Button type="button" role="menuitem" variant="ghost" onClick={() => {
+                  groupControllerTabs(documentTabContextController.id);
+                  setDocumentTabContext(undefined);
+                }}>Nhóm theo {controllerLabel(documentTabContextController)}</Button>}
+          </div>}
           <div className="editor-toolbar">
             <div className="breadcrumb">
               <Code2 size={14} />
@@ -3010,6 +3227,10 @@ export default function App({
                   "Không gian làm việc"}
               </span>
             </div>
+            {active && !selectedTool && controllerSourceInfo && !controllerInfoVisible &&
+              <IconButton label="Hiện thông tin source" onClick={() => setControllerInfoVisible(true)}>
+                <BadgeInfo size={16} />
+              </IconButton>}
             {(checkMailOpen || watchTab || menuEditor || profilerTab || studioOpen || advanceNoteOpen || tableTabs.length > 0) && (
               <div className="workspace-tools" role="tablist" aria-label="Công cụ làm việc">
                 {watchTab && <div className={`document-tab ${selectedTool === "sql-watch" ? "active" : ""}`}>
@@ -3187,6 +3408,9 @@ export default function App({
               </>
             )}
           </div>
+          {active && !selectedTool && controllerSourceInfo && controllerInfoVisible &&
+            <ControllerInfoPanel info={controllerSourceInfo} menuType={activeController?.menuType} onCopy={copyWorkspaceText}
+              onCollapse={() => setControllerInfoVisible(false)} />}
           {watchTab && <section id="sql-watch-panel" className="profiler-panel" role="tabpanel" aria-labelledby="sql-watch-tab" hidden={selectedTool !== "sql-watch"}>
             <SqlWatchTool targets={targets} initialTarget={watchTab.target}
               onFromEditor={() => active ? textOf(active) : ""} onBusyChange={value => { watchBusy.current = value; }} />
@@ -3236,14 +3460,19 @@ export default function App({
               databaseTargets={{ App: defaultTarget.current?.id, Sys: projectSysTarget.current?.id }}
               dataCapture={advanceDataCapture}
               activeMenu={advanceMenuPick}
-              source={controller ? { link: controller.link, sysId: controller.sysId, files: controller.files } : undefined}
-              onLoadMenu={(menu: AdvanceNoteMenu) => void guard(() => openController(menu.link, false, menu.sysId, false, true))}
+              source={controller ? { link: controller.link, sysId: controller.sysId, files: controller.files,
+                stores: controller.stores, menuType: controller.menuType } : undefined}
+              onLoadMenu={(menu: AdvanceNoteMenu) => {
+                const menuType = menu.menuType ?? flatCommands(commands).find(node => node.entry.id === menu.id)?.entry.menuType ?? "";
+                void guard(() => openController(menu.link, false, menu.sysId, false, true, menuType));
+              }}
               onCopy={copyWorkspaceText} onReveal={revealWorkspacePath}
               onDirtyChange={(dirty) => { advanceNoteDirty.current = dirty; }} onStatus={setStatus} />
           </section>}
           {profilerTab && (
             <section id="profiler-panel" className="profiler-panel" role="tabpanel" aria-labelledby="profiler-tab" hidden={!profilerSelected}>
-              <ProfilerTool target={profilerTab.target ?? target} visible={profilerSelected} closing={closingProfiler} onBusyChange={setProfilerBusy} />
+              <ProfilerTool target={profilerTab.target ?? target} visible={profilerSelected} closing={closingProfiler}
+                resetVersion={profilerResetVersion} onBusyChange={setProfilerBusy} />
             </section>
           )}
           {tableTabs.map((tab) => (
@@ -3748,7 +3977,14 @@ export default function App({
         onOpenRequestTracking={() => setDialog("request.tracking")} />}
       {dialog === "request.tracking" && <RequestTracking targets={targets} defaultTargetId={target?.id}
         onClose={() => setDialog("")} />}
-      {dialog && !["connection", "projects", "settings", "shortcut-settings", "editor.sections", "editor.controllerPreview", "request.command", "request.tracking"].includes(dialog) && (
+      {dialog === "codex" && <CodexPanel
+        workspace={workspace}
+        activePath={active?.path}
+        activeText={active ? textOf(active).slice(0, 24_000) : ""}
+        onStatus={setStatus}
+        onClose={() => setDialog("")}
+      />}
+      {dialog && !["connection", "projects", "settings", "shortcut-settings", "editor.sections", "editor.controllerPreview", "request.command", "request.tracking", "codex"].includes(dialog) && (
         <ToolDialog
           onDirtyChange={(dirty) => {
             toolDirty.current = dirty;
@@ -3884,6 +4120,7 @@ type CommandNode = {
     sysId: string;
     commandId: string;
     link: string;
+    menuType: string;
   };
   children: CommandNode[];
 };

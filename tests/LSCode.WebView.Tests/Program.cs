@@ -17,8 +17,44 @@ Environment.SetEnvironmentVariable("LSCODE_DATA_HOME", root);
 var checks = 0;
 void Check(bool value, string name) { if (!value) throw new Exception("FAIL " + name); checks++; Console.WriteLine("PASS " + name); }
 async Task Reject<T>(Func<Task> work, string name) where T : Exception { try { await work(); throw new Exception("FAIL " + name); } catch (T) { checks++; Console.WriteLine("PASS " + name); } }
+var codexThread = CodexCliAgent.ParseLine("{\"type\":\"thread.started\",\"thread_id\":\"thread-01\"}");
+var codexMessage = CodexCliAgent.ParseLine("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Xin chào\"}}");
+Check(codexThread.ThreadId == "thread-01" && codexMessage.Message == "Xin chào",
+    "Codex CLI JSONL keeps the conversation id and complete assistant response");
+if (Environment.GetEnvironmentVariable("LSCODE_CODEX_SMOKE") == "1")
+{
+    var codex = new CodexCliAgent();
+    var codexStatus = await codex.StatusAsync(default);
+    Check(codexStatus.Available && codexStatus.LoggedIn, "Codex CLI uses the current ChatGPT sign-in");
+    var codexReply = await codex.ChatAsync(root, "Chỉ trả lời đúng một từ: OK", null, null, null, default);
+    Check(codexReply.ThreadId.Length > 0 && codexReply.Message.Trim().Equals("OK", StringComparison.OrdinalIgnoreCase),
+        "Codex read-only chat returns a thread and assistant message");
+    var continued = await codex.ChatAsync(root, "Tiếp tục chỉ trả lời đúng một từ: OK", codexReply.ThreadId, null, null, default);
+    Check(continued.ThreadId == codexReply.ThreadId && continued.Message.Trim().Equals("OK", StringComparison.OrdinalIgnoreCase),
+        "Codex chat resumes the same conversation thread");
+}
 Check(SqlRunner.AffectedRowsMessage(4) == "Thực hiện lệnh thành công, đã thay đổi 4 dòng.",
     "SQL affected-row message is a clear Vietnamese success sentence");
+var buildObjectScript = typeof(DeveloperTools).Assembly.GetType("LSCode.Infrastructure.DatabaseObjectScript")!
+    .GetMethod("BuildDropCreate", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+string BuildObjectScript(string type, string name, string source) =>
+    (string)buildObjectScript.Invoke(null, [type, "dbo", name, source])!;
+var procedureDropCreate = BuildObjectScript("P", "rs_GetTSDisAlloc",
+    "CREATE OR ALTER PROCEDURE [dbo].[rs_GetTSDisAlloc] AS SELECT 1");
+Check(procedureDropCreate.StartsWith("IF EXISTS (SELECT 1 FROM sysobjects WHERE name = 'rs_GetTSDisAlloc' AND OBJECTPROPERTY(id, 'IsEncrypted') = 0) DROP PROCEDURE [dbo].[rs_GetTSDisAlloc]\nGO", StringComparison.Ordinal) &&
+    procedureDropCreate.Contains("--SET QUOTED_IDENTIFIER OFF\n--GO\nCREATE PROCEDURE", StringComparison.Ordinal) &&
+    !procedureDropCreate.Contains("CREATE OR ALTER", StringComparison.OrdinalIgnoreCase),
+    "DB Object prefixes procedure CREATE with the requested legacy DROP and batch header");
+var viewDropCreate = BuildObjectScript("V", "zvdmkh", "ALTER VIEW dbo.zvdmkh AS SELECT 1 AS id");
+var tableDropCreate = BuildObjectScript("U", "dmkh", "CREATE TABLE [dbo].[dmkh] ([ma_kh] varchar(16))\nGO\n");
+var functionDropCreate = BuildObjectScript("FN", "fn_GetName", "CREATE OR ALTER FUNCTION dbo.fn_GetName() RETURNS int AS BEGIN RETURN 1 END");
+Check(viewDropCreate.Contains("DROP VIEW [dbo].[zvdmkh]\nGO", StringComparison.Ordinal) &&
+    viewDropCreate.Contains("CREATE VIEW dbo.zvdmkh", StringComparison.Ordinal) &&
+    tableDropCreate.Contains("DROP TABLE [dbo].[dmkh]\nGO", StringComparison.Ordinal) &&
+    !tableDropCreate.TrimEnd().EndsWith("GO\nGO", StringComparison.Ordinal) &&
+    functionDropCreate.Contains("DROP FUNCTION [dbo].[fn_GetName]\nGO", StringComparison.Ordinal) &&
+    functionDropCreate.Contains("CREATE FUNCTION dbo.fn_GetName", StringComparison.Ordinal),
+    "DB Object generates one DROP/CREATE sequence for views, tables and functions");
 var nextCommandMethod = typeof(DeveloperTools).Assembly.GetType("LSCode.Infrastructure.MenuEditor")!
     .GetMethod("NextCommandId", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
 string NextCommand(HashSet<string> used) => (string)nextCommandMethod.Invoke(null, [used])!;
@@ -96,7 +132,12 @@ Check(!Regex.IsMatch(extendedStartSql, @"\bTHROW\b", RegexOptions.IgnoreCase) &&
     extendedStartSql.Contains("sqlserver.error_reported", StringComparison.Ordinal),
     "Extended Events startup captures starting statements and user-facing SQL errors without THROW");
 await using (var provider = new ServiceCollection().AddLSCodeInfrastructure().BuildServiceProvider())
-    Check(provider.GetRequiredService<IDeveloperTools>() is DeveloperTools, "Profiler resolves through its single DI registration");
+{
+    var tools = provider.GetRequiredService<IDeveloperTools>();
+    Check(tools is DeveloperTools, "Profiler resolves through its single DI registration");
+    Check(await tools.ExecuteAsync("profiler.reset", JsonSerializer.SerializeToElement(new { }), default) is true,
+        "Profiler reset is safe when the previous capture is already gone");
+}
 checks++;
 Console.WriteLine("PASS Closing DI container disposes Profiler once");
 await using (var provider = new ServiceCollection().AddLSCodeInfrastructure().BuildServiceProvider())
@@ -174,8 +215,10 @@ var generatedUpdate = await AdvanceNoteUpdateGenerator.GenerateAsync(updateProje
 var appScript = generatedUpdate.ScriptFiles.Single(path => path.Contains($"{Path.DirectorySeparatorChar}App{Path.DirectorySeparatorChar}"));
 var scriptBytes = await File.ReadAllBytesAsync(appScript);
 var scriptText = await File.ReadAllTextAsync(appScript, Encoding.Unicode);
+var updateInfo = await File.ReadAllTextAsync(Path.Combine(generatedUpdate.OutputPath, "Update-info.txt"));
 Check(generatedUpdate.FileCount == 1 && Path.GetDirectoryName(generatedUpdate.OutputPath) == updateOutput &&
     File.Exists(Path.Combine(generatedUpdate.OutputPath, "App_Data", "Controllers", "Dir", "PNTran.f")) &&
+    updateInfo.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase) &&
     scriptBytes.AsSpan().StartsWith(Encoding.Unicode.GetPreamble()) &&
     scriptText.IndexOf("-- TOP SCRIPT", StringComparison.Ordinal) < scriptText.IndexOf("-- OBJECT", StringComparison.Ordinal) &&
     scriptText.IndexOf("-- OBJECT", StringComparison.Ordinal) < scriptText.IndexOf("-- DATA", StringComparison.Ordinal),
@@ -451,6 +494,14 @@ Check(XmlTools.ScriptFields(dashLayout, dashLayout[..jsCaret]).Select(suggestion
 Check(XmlViewWidths.Find(viewXml, viewXml.IndexOf("[ma_nv].Label")+5)?.Width == 120, "View label uses first grid width");
 Check(XmlViewWidths.Find(viewXml, viewXml.IndexOf(", [ma_nv]")+5)?.Width == 100, "View field spans 30 + 70");
 Check(XmlViewWidths.Find(viewXml, viewXml.IndexOf("[ten]")+2)?.Width == 330, "View final field spans trailing zero columns");
+var highlightedWidth = XmlViewWidths.Find(viewXml, viewXml.IndexOf(", [ma_nv]")+5)!;
+Check(viewXml.Substring(highlightedWidth.MaskStart, highlightedWidth.MaskLength) == "10",
+    "View width identifies the matching layout mask segment for editor highlighting");
+Check(viewXml.Substring(highlightedWidth.FieldStart, highlightedWidth.FieldLength) == "[ma_nv]",
+    "View width identifies the exact field range for click and hover exclusion");
+Check(highlightedWidth.LayoutColumns.SequenceEqual([120, 30, 70, 100, 100, 130]) &&
+    highlightedWidth.ColumnStart == 1 && highlightedWidth.ColumnLength == 2,
+    "View width keeps the full layout and selected column span for the popup");
 Check(XmlViewWidths.Find("", 0) == null && XmlViewWidths.Find("<view id='x'><item value='10: [x]'/></view>", 30) == null, "View incomplete input is safe");
 Check(XmlViewWidths.Find("<!--"+viewXml+"-->", viewXml.IndexOf("[ten]")+6) == null, "View ignores XML comments");
 var multipleViews="<views><view id='a'><item value='20,40'/><item value='10: [x]'/></view><view id='b'><item value='50,70'/><item value='10: [x]'/></view></views>";
@@ -496,6 +547,7 @@ await using (var projectTools = new DeveloperTools())
     Directory.CreateDirectory(Path.Combine(resourceControllers, "Dir"));
     Directory.CreateDirectory(Path.Combine(resourceControllers, "Grid"));
     Directory.CreateDirectory(Path.Combine(resourceControllers, "Report"));
+    Directory.CreateDirectory(Path.Combine(resourceControllers, "Include"));
     await File.WriteAllTextAsync(Path.Combine(resourceMain, "fixture.aspx"), "<FastBusiness:ReportExtender Controller='Fixture' />");
     await File.WriteAllTextAsync(Path.Combine(resourceControllers, "Dir", "Fixture.xml"),
         "<controller tableName='d46$000000' detailTable='dbo.d47$000000'><items style='Grid' controller='FixtureDetail'/><!-- <table>Ignored</table> --></controller>");
@@ -527,17 +579,25 @@ await using (var projectTools = new DeveloperTools())
         """<script>window.loadForm('FixtureMainForm');</script>""");
     await File.WriteAllTextAsync(Path.Combine(resourceControllers, "Grid", "Fixture.f"),
         """
+        <!DOCTYPE grid [
+          <!ENTITY EntityForm "FixtureEntityForm">
+          <!ENTITY ExternalForms SYSTEM "../Include/FixtureForms.ent">
+        ]>
         <grid><script><text><![CDATA[
           g.showForm('FixtureRun');
           g.showForm("fixturedel", args);
+          g.showForm('&EntityForm;');
           g.showForm(formVariable);
           g.showForm('Ignored' + suffix);
           // g.showForm('Ignored');
           /* g.openForm('Ignored'); */
           const label = "g.showForm('Ignored')";
-        ]]></text></script><!-- g.showForm('Ignored'); --></grid>
+        ]]>&ExternalForms;</text></script><!-- g.showForm('Ignored'); --></grid>
         """);
-    var forms = new[] { "FixtureRun.f", "FixtureRun.xml", "FixtureDel.f", "FixtureDel.xml", "FixtureNested.f", "FixtureMainForm.xml" };
+    await File.WriteAllTextAsync(Path.Combine(resourceControllers, "Include", "FixtureForms.ent"),
+        "f.openForm('FixtureEntityExternal'); exec rs_FixtureReport @ma_dvcs;");
+    var forms = new[] { "FixtureRun.f", "FixtureRun.xml", "FixtureDel.f", "FixtureDel.xml", "FixtureNested.f", "FixtureMainForm.xml",
+        "FixtureEntityForm.xml", "FixtureEntityExternal.xml" };
     foreach (var name in forms.Append("Ignored.xml"))
     {
         var content = name == "FixtureRun.xml"
@@ -549,9 +609,11 @@ await using (var projectTools = new DeveloperTools())
     var formTree = JsonSerializer.SerializeToElement(await CallProject("project.controller", formPayload), Protocol.Json);
     var treePaths = formTree.GetProperty("files").EnumerateArray().Select(value => value.GetString()).ToArray();
     var treeNames = treePaths.Select(Path.GetFileName).ToArray();
-    Check(forms.All(name => treeNames.Contains(name)) && treeNames.Contains("FixtureDetail.f") &&
-        !treeNames.Contains("Ignored.xml") && treePaths.Length == treePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-        "Controller tree follows literal form calls from Main and nested .f/.xml sources, preserving grids and excluding comments");
+    var treeStores = formTree.GetProperty("stores").EnumerateArray().Select(value => value.GetString()).ToArray();
+    Check(forms.All(name => treeNames.Contains(name)) && treeNames.Contains("FixtureDetail.f") && treeNames.Contains("FixtureForms.ent") &&
+        !treeNames.Contains("Ignored.xml") && treePaths.Length == treePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() &&
+        treeStores.Contains("dbo.rs_FixtureReport"),
+        "Controller tree follows forms/entities and reports the stores used by related source");
     var formResources = JsonSerializer.SerializeToElement(await CallProject("project.menu.resources", formPayload), Protocol.Json);
     var filterPaths = formResources.GetProperty("resources").EnumerateArray()
         .Single(item => item.GetProperty("kind").GetString() == "Filter").GetProperty("paths").EnumerateArray()
@@ -973,16 +1035,17 @@ if (args.Contains("--sql"))
             """ });
         await Call("sql.execute", new { targetId = target.Id, sql = """
             CREATE TABLE dbo.wcommand (wmenu_id varchar(20), wmenu_id0 varchar(20), bar nvarchar(80),
-                link varchar(80), status char(1), sysid varchar(80));
+                link varchar(80), status char(1), sysid varchar(80), type char(1));
             INSERT dbo.wcommand VALUES
-                ('root', '', N'Nhóm', '', '', ''),
-                ('branch', 'root', N'Nhánh', '', '', ''),
-                ('leaf', 'branch', N'Menu', 'leaf.aspx', '', 'ControllerLeaf'),
-                ('denied', 'branch', N'Ẩn theo App', '', '', ''),
-                ('disabled', 'branch', N'Ngừng', '', '9', ''),
-                ('orphan', 'missing', N'Mồ côi', '', '', ''),
-                ('empty', '', N'Nhóm trống', '', '', ''),
-                ('separator', 'empty', N'-', '', '', '');
+                ('root', '', N'Nhóm', '', '', '', ''),
+                ('branch', 'root', N'Nhánh', '', '', '', ''),
+                ('leaf', 'branch', N'Menu', 'leaf.aspx', '', 'ControllerLeaf', 'V'),
+                ('denied', 'branch', N'Ẩn theo App', '', '', '', ''),
+                ('disabled', 'branch', N'Ngừng', '', '9', '', ''),
+                ('orphan', 'missing', N'Mồ côi', '', '', '', ''),
+                ('standalone', '', N'Nhóm chưa có menu con', '', '', 'D'),
+                ('empty', '', N'Nhóm trống', '', '', '', ''),
+                ('separator', 'empty', N'-', '', '', '', '');
             CREATE TABLE dbo.dvcommand (wmenu_id varchar(20), wmenu_id0 varchar(20), bar nvarchar(80), bar2 nvarchar(80), sysid varchar(80), hide_yn bit);
             INSERT dbo.dvcommand VALUES
                 ('M', '', N'Mobile', N'', '', 0),
@@ -991,8 +1054,10 @@ if (args.Contains("--sql"))
                 ('M.1.1.1', 'M.1.1', N'Chi tiết', N'', 'MobileDetail', 0);
             """ });
         var menu = (List<CommandNode>)(await Call("project.commands", new { targetId = target.Id, appDatabase = menuAppDatabase }))!;
-        Check(menu is [{ Entry.Id: "root", Children: [{ Entry.Id: "branch", Children: [{ Entry: { Id: "leaf", Caption: "Startup", Link: "leaf.aspx", CommandId: "leaf", SysId: "ControllerLeaf" } }] }] }],
-            "Menu loads Sys wcommand without userinfo, uses App deny/Startup and retains the required ancestors");
+        var loadedRoot = menu.Single(node => node.Entry.Id == "root");
+        Check(loadedRoot.Children.Single().Children.Single().Entry is { Id: "leaf", Caption: "Startup", Link: "leaf.aspx", CommandId: "leaf", SysId: "ControllerLeaf", MenuType: "V" } &&
+            menu.Any(node => node.Entry is { Id: "standalone", MenuType: "D" } && node.Children.Count == 0),
+            "Menu loads Sys wcommand type, uses App deny/Startup and keeps a parent without children");
         var mobileMenu = (List<CommandNode>)(await Call("project.commands", new { targetId = target.Id, appDatabase = menuAppDatabase, kind = "mobile" }))!;
         Check(mobileMenu.Single().Children.Single().Children.Single().Children.Single().Entry.SysId == "MobileDetail",
             "Mobile menu loads dbo.dvcommand recursively and keeps sysid for source lookup");
@@ -1027,9 +1092,15 @@ if (args.Contains("--sql"))
             targetId = target.Id, mode = "new", originalId = "", version = "", values = draftValues
         }), Protocol.Json);
         var insertedId = insertedMenu.GetProperty("values").GetProperty("wmenu_id").GetString()!;
+        var insertedCommandId = insertedMenu.GetProperty("values").GetProperty("menu_id").GetString()!;
+        var insertedCommand = (ExecutionResult)(await Call("sql.execute", new
+        {
+            targetId = target.Id, sql = $"SELECT menu_id FROM dbo.command WHERE menu_id='{insertedCommandId.Replace("'", "''")}'"
+        }))!;
         Check(insertedId == "leaf.01" && insertedMenu.GetProperty("values").GetProperty("bar").GetString() == "Menu mới" &&
-            insertedMenu.GetProperty("values").EnumerateObject().All(column => column.Value.ValueKind != JsonValueKind.Null),
-            "Menu editor generates a free branch code and inserts wcommand without NULL, including omitted and null fields");
+            insertedMenu.GetProperty("values").EnumerateObject().All(column => column.Value.ValueKind != JsonValueKind.Null) &&
+            insertedCommand.Tables.Single().Rows.Single()[0] == insertedCommandId,
+            "Menu editor generates a free branch code and inserts matching wcommand/command rows without NULL");
         var insertedVersion = insertedMenu.GetProperty("version").GetString()!;
         var editValues = insertedMenu.GetProperty("values").Deserialize<Dictionary<string, string?>>(Protocol.Json)!;
         editValues["bar"] = "Đã sửa";
@@ -1198,10 +1269,12 @@ if (args.Contains("--sql"))
         }), "Table SELECT expressions still reject additional SQL statements");
         await Call("sql.execute", new { targetId = target.Id, sql = "/* header */ CREATE OR ALTER PROC dbo.script_fixture @value int AS SELECT @value AS value;" });
         var procedureScript = (string)(await Call("schema.script", new { targetId = target.Id, @object = "[dbo].[script_fixture]" }))!;
-        Check(procedureScript.Contains("IF OBJECT_ID(N'[dbo].[script_fixture]', N'P') IS NULL") &&
-            Regex.IsMatch(procedureScript, @"ALTER\s+PROC dbo\.script_fixture") &&
+        Check(procedureScript.Contains("sysobjects WHERE name = 'script_fixture'") &&
+            procedureScript.Contains("DROP PROCEDURE [dbo].[script_fixture]") &&
+            procedureScript.Contains("--SET QUOTED_IDENTIFIER OFF\n--GO") &&
+            Regex.IsMatch(procedureScript, @"CREATE\s+PROC dbo\.script_fixture") &&
             !procedureScript.Contains("CREATE OR ALTER", StringComparison.OrdinalIgnoreCase) &&
-            procedureScript.TrimEnd().EndsWith("\nGO"), "DB Object generates a guarded stub and an ALTER batch");
+            procedureScript.TrimEnd().EndsWith("\nGO"), "DB Object generates a DROP batch and a CREATE procedure batch");
         await Call("sql.execute", new { targetId = target.Id, sql = "DROP PROCEDURE dbo.script_fixture;" });
         var replay = (ExecutionResult)(await Call("sql.execute", new
         {

@@ -531,6 +531,19 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
   };
   const readData = (chosen = name, filters = inputFilters()) => task.run(() => readDataRequest(chosen, filters));
   const readCurrentPage = () => readDataRequest(name, currentPage?.filters, currentPage?.offsets, true);
+  function sortByColumn(column: string) {
+    if (!canRead || previewPending || pageDirty) {
+      if (pageDirty) setStatus("Lưu thay đổi trước khi sắp xếp dữ liệu.");
+      return;
+    }
+    const ascending = `${quote(column)} ASC`;
+    const descending = `${quote(column)} DESC`;
+    const current = currentPage?.filters.orderBy.trim();
+    const next = current?.toLowerCase() === ascending.toLowerCase() ? descending : ascending;
+    setOrderBy(next);
+    setCarets(old => ({ ...old, orderBy: next.length }));
+    void readData(name, { ...inputFilters(), orderBy: next });
+  }
   function movePage(next: boolean) {
     if (!currentPage || !canRead || previewPending || pageDirty) return;
     const { filters, offsets, result } = currentPage;
@@ -735,6 +748,14 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
     setScriptMenu({ x: event.clientX, y: event.clientY });
   }
   const view = currentPreview?.data;
+  const activeHeaderSort: { column: string; direction: "asc" | "desc" } | undefined = currentPage ? (() => {
+    const value = currentPage.filters.orderBy.trim().toLowerCase();
+    for (const column of fieldNames) {
+      if (value === `${quote(column)} asc`.toLowerCase()) return { column, direction: "asc" };
+      if (value === `${quote(column)} desc`.toLowerCase()) return { column, direction: "desc" };
+    }
+    return undefined;
+  })() : undefined;
   const filterOptions = [
     { value: "", label: "Chọn trường" },
     ...fieldNames.map((field) => ({ value: field, label: field })),
@@ -906,6 +927,9 @@ export function TableTool({ scope, target, targets, initialTable, toolbarSlotId,
             focusColumn={goToRequest}
             frozenThrough={frozenColumn}
             onActiveColumnChange={setActiveColumn}
+            sortColumn={activeHeaderSort?.column}
+            sortDirection={activeHeaderSort?.direction}
+            onSort={sortByColumn}
             table={currentPreview.data} metadata={currentMetadata} readonly={readonly || currentPreview.shortenedText} busy={task.busy || previewPending} onCommit={commitRows}
             onDelete={deleteRows}
             emptyMessage={filterField && (filterOperator === "IS NULL" || filterOperator === "IS NOT NULL" || filterValue.trim())

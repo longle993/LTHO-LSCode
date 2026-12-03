@@ -6,6 +6,7 @@
 | [AGENTS.md](AGENTS.md) | Thông tin người dùng và quy tắc làm việc. Đọc cùng bản đồ trước khi trả lời ở đầu hội thoại. |
 | [SPEC.md](SPEC.md), [PLAN.md](PLAN.md) | Mục tiêu, tiêu chí nghiệm thu và các bước thực hiện. |
 | [contexte/](contexte/) | Kiến thức lâu dài theo chủ đề. Xem [kiến trúc](contexte/kien-truc.md), [dữ liệu dự án ERP](contexte/du-lieu-du-an-erp.md) và [quy ước tài liệu](contexte/to-chuc-tai-lieu.md). |
+| [contexte/tich-hop-codex.md](contexte/tich-hop-codex.md) | Quyết định xác thực ChatGPT, luồng Codex CLI, sandbox và phạm vi tích hợp AI trong LSCode. |
 | [docs/](docs/README.md) | Chỉ mục từng tài liệu trong guides, architecture, specifications và history. |
 | [sources/](sources/README.md) | Đầu vào, khảo sát Fcode và tài liệu gốc Dynamic Template Studio. |
 | [livrables/](livrables/README.md) | Sản phẩm bàn giao được duy trì cùng repo. |

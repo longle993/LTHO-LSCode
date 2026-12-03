@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FileText, PackageOpen, Plus, Save, Trash2 } from "lucide-react";
+import { Database, FileText, PackageOpen, Plus, Save, Trash2 } from "lucide-react";
 import { request } from "../bridge";
 import ControllerExplorer from "../ControllerExplorer";
 import { Button } from "../ui";
@@ -9,6 +9,7 @@ export type AdvanceNoteMenu = {
   caption: string;
   sysId: string;
   link: string;
+  menuType?: string;
   sequence?: number;
 };
 
@@ -35,7 +36,7 @@ type AdvanceNoteItem = {
 };
 
 type AdvanceNoteDocument = { projectId: string; items: AdvanceNoteItem[]; filePath: string };
-type SourceGroup = { link: string; sysId?: string; files: string[] };
+type SourceGroup = { link: string; sysId?: string; files: string[]; stores: string[]; menuType?: string };
 type UpdateResult = { outputPath: string; fileCount: number; scriptFiles: string[] };
 const emptySql = (): AdvanceNoteSql => ({ objects: "", data: "", topScript: "" });
 const key = (value: string) => value.replaceAll("\\", "/").toLowerCase();
@@ -222,6 +223,7 @@ export function AdvanceNote({
     ((selected.sysId && selected.sysId.toLowerCase() === source.sysId?.toLowerCase()) ||
       (selected.link && selected.link.toLowerCase() === source.link.toLowerCase()));
   const sourceFiles = sourceMatches ? source!.files : [];
+  const sourceStores = sourceMatches && !/^[DV]$/i.test(source!.menuType ?? "") ? source!.stores : [];
   const sourceNeedle = key(appliedSourceQuery.trim());
   const visibleFiles = useMemo(() => {
     const candidates = sourceNeedle ? projectFiles : sourceFiles;
@@ -242,6 +244,16 @@ export function AdvanceNote({
   const sql = selected?.sql?.[database] ?? emptySql();
   function updateSql(changes: Partial<AdvanceNoteSql>) {
     update({ sql: { ...selected?.sql, [database]: { ...sql, ...changes } } });
+  }
+  function addProcedure(value: string) {
+    if (!value) return;
+    const lines = sql.objects.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (lines.some(line => line.toLowerCase() === value.toLowerCase())) {
+      onStatus(`Store ${value} đã có trong SQL Object ${database}.`);
+      return;
+    }
+    updateSql({ objects: [...lines, value].join("\n") });
+    onStatus(`Đã thêm store ${value} vào SQL Object ${database}.`);
   }
 
   return <section className="advance-note" aria-label="Generate Update"
@@ -304,6 +316,13 @@ export function AdvanceNote({
               ? [...current.filter(file => key(file) !== key(path)), path]
               : current.filter(file => key(file) !== key(path)))}
             onCopy={onCopy} onReveal={onReveal} />
+          {!sourceNeedle && sourceStores.length > 0 && <section className="advance-note-source-stores" aria-label="Store đang dùng">
+            <header><Database size={15} /><strong>Store đang dùng ({sourceStores.length})</strong></header>
+            {sourceStores.map(store => <button key={store} type="button" onClick={() => addProcedure(store)}
+              title={`Thêm ${store} vào SQL Object ${database}`}>
+              <Plus size={13} /><span>{store}</span><small>{database}</small>
+            </button>)}
+          </section>}
         </div>
         <div className="advance-note-source-actions">
           <span>{pendingFiles.length ? `${pendingFiles.length} file đã chọn` : "Chọn file trong cây để thêm"}</span>

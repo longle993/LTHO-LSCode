@@ -139,6 +139,7 @@ internal static class MenuEditor
                 var columns = values.Keys.ToArray();
                 var sql = $"INSERT dbo.wcommand ({string.Join(',', columns.Select(Quote))}) VALUES ({string.Join(',', columns.Select((_, i) => "@p" + i))})";
                 await ExecuteAsync(connection, transaction, sql, columns.Select((name, i) => Parameter("@p" + i, editable[name], values[name])).ToArray(), token).ConfigureAwait(false);
+                await InsertCommandAsync(connection, transaction, values, token).ConfigureAwait(false);
             }
             else
             {
@@ -235,10 +236,16 @@ internal static class MenuEditor
                     var isDir = HasFolder(path, "Dir");
                     var inspectGrid = isDir || HasFolder(path, "Grid");
                     if (!includeFormReferences && !inspectGrid) continue;
-                    var content = await File.ReadAllTextAsync(Path.Combine(root, path), token).ConfigureAwait(false);
+                    var absolutePath = Path.Combine(root, path);
+                    var content = await File.ReadAllTextAsync(absolutePath, token).ConfigureAwait(false);
                     if (includeFormReferences)
-                        foreach (var child in ProjectConventions.FormControllers(content))
+                    {
+                        var formSources = new List<string> { content };
+                        foreach (var dependency in XmlIncludes.Dependencies(absolutePath, content, root))
+                            formSources.Add(await File.ReadAllTextAsync(dependency, token).ConfigureAwait(false));
+                        foreach (var child in formSources.SelectMany(ProjectConventions.FormControllers))
                             if (visited.Add(child)) pending.Enqueue(child);
+                    }
                     if (!inspectGrid) continue;
                     content = Regex.Replace(content, """<!--[\s\S]*?-->""", "", RegexOptions.None, timeout);
                     foreach (var child in ProjectConventions.GridControllers(content))
@@ -446,6 +453,37 @@ internal static class MenuEditor
         await using var command = new SqlCommand("SELECT CASE WHEN COL_LENGTH(@table,@column) IS NULL THEN 0 ELSE 1 END", connection, transaction) { CommandTimeout = 0 };
         command.Parameters.AddWithValue("@table", table); command.Parameters.AddWithValue("@column", column);
         return Convert.ToInt32(await command.ExecuteScalarAsync(token).ConfigureAwait(false)) == 1;
+    }
+
+    private static async Task InsertCommandAsync(SqlConnection connection, SqlTransaction transaction,
+        IReadOnlyDictionary<string, string?> menuValues, CancellationToken token)
+    {
+        if (!menuValues.TryGetValue("menu_id", out var commandId) || string.IsNullOrWhiteSpace(commandId) ||
+            !await HasColumnAsync(connection, transaction, "dbo.command", "menu_id", token).ConfigureAwait(false)) return;
+
+        const string metadataSql = "SELECT c.name,t.name,c.max_length,c.is_nullable,c.is_identity,c.is_computed,CASE WHEN c.default_object_id=0 THEN 0 ELSE 1 END FROM sys.columns c JOIN sys.types t ON c.user_type_id=t.user_type_id WHERE c.object_id=OBJECT_ID('dbo.command') ORDER BY c.column_id";
+        var fields = new List<Field>();
+        await using (var metadata = new SqlCommand(metadataSql, connection, transaction) { CommandTimeout = 0 })
+        await using (var reader = await metadata.ExecuteReaderAsync(token).ConfigureAwait(false))
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+                fields.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt16(2), reader.GetBoolean(3),
+                    reader.GetBoolean(4) || reader.GetBoolean(5) || reader.GetString(1) is "timestamp" or "rowversion", reader.GetInt32(6) == 1));
+
+        var insertable = fields.Where(field => !field.ReadOnly).ToArray();
+        var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in insertable)
+        {
+            if (field.Name.Equals("menu_id", StringComparison.OrdinalIgnoreCase)) values[field.Name] = commandId.Trim();
+            else if (menuValues.TryGetValue(field.Name, out var value) && value is not null) values[field.Name] = value;
+            else if (field.HasDefault) continue;
+            else values[field.Name] = field.Nullable ? null : DefaultValue(field);
+        }
+        var columns = values.Keys.ToArray();
+        if (columns.Length == 0) return;
+        var byName = insertable.ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
+        var sql = $"INSERT dbo.command ({string.Join(',', columns.Select(Quote))}) VALUES ({string.Join(',', columns.Select((_, index) => "@c" + index))})";
+        await ExecuteAsync(connection, transaction, sql,
+            columns.Select((name, index) => Parameter("@c" + index, byName[name], values[name])).ToArray(), token).ConfigureAwait(false);
     }
 
     private static SqlParameter Parameter(string name, Field field, string? value)

@@ -48,6 +48,35 @@ public static class XmlIncludes
         return null;
     }
 
+    public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot)
+    {
+        file = Path.GetFullPath(file);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(allowedRoot)) + Path.DirectorySeparatorChar;
+        var result = new List<string>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { file };
+        var pending = new Queue<(string Owner, string Text, int Depth)>();
+        pending.Enqueue((file, text, 0));
+        while (pending.TryDequeue(out var current))
+        {
+            if (current.Depth >= 64) continue;
+            var content = WithoutComments(current.Text);
+            var paths = Declarations.Matches(content).Cast<Match>().Where(match => match.Groups["path"].Success)
+                .Select(match => match.Groups["path"].Value)
+                .Concat(Doctype.Matches(content).Cast<Match>().Select(match => match.Groups["path"].Value));
+            foreach (var reference in paths)
+            {
+                var dependency = Resolve(current.Owner, reference, File.Exists);
+                if (dependency is null || !dependency.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !visited.Add(dependency)) continue;
+                string nested;
+                try { nested = File.ReadAllText(dependency); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                result.Add(dependency);
+                pending.Enqueue((dependency, nested, current.Depth + 1));
+            }
+        }
+        return result;
+    }
+
     internal sealed class EditorResolver(string documentPath, IReadOnlyDictionary<string, string>? buffers, string? allowedRoot = null) : XmlResolver
     {
         private readonly string root = allowedRoot is null ? IncludeRoot(documentPath) : Path.GetFullPath(allowedRoot);

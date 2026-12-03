@@ -87,16 +87,72 @@ public static class ProjectConventions
     private static readonly Regex FormReferences = new(
         """
         <!--[\s\S]*?-->|<%--[\s\S]*?--%>|/\*[\s\S]*?\*/|//[^\r\n]*
-        |(?<![\w$])(?:showForm|openForm|loadForm)\s*\(\s*(?<quote>['"])(?<name>[\w.-]+)\k<quote>\s*(?=[,)])
+        |(?<![\w$])(?:showForm|openForm|loadForm)\s*\(\s*(?:(?<quote>['"])(?<argument>[\w.-]+|&[\w.:-]+;)\k<quote>|(?<argument>&[\w.:-]+;))\s*(?=[,)])
         |"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'
         """,
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace,
         TimeSpan.FromMilliseconds(300));
 
-    public static IEnumerable<string> FormControllers(string text) =>
-        FormReferences.Matches(text).Cast<Match>()
-            .Where(match => match.Groups["name"].Success)
-            .Select(match => match.Groups["name"].Value)
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+    private static readonly Regex InlineEntities = new(
+        """<!ENTITY\s+(?!%\s*)(?<name>[\w.:-]+)\s+(?<quote>["'])(?<value>[\s\S]*?)\k<quote>\s*>""",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(300));
+    private static readonly Regex EntityReference = new("""&(?<name>[\w.:-]+);""",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(300));
+    private static readonly Regex ControllerName = new("""^[\w.-]+$""",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(100));
+
+    public static IEnumerable<string> FormControllers(string text)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Visit(text, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), 0);
+        return result;
+
+        void Visit(string content, Dictionary<string, string> inherited, int depth)
+        {
+            if (depth > 32) return;
+            var declarations = InlineEntities.Matches(content).Cast<Match>().ToArray();
+            var entities = new Dictionary<string, string>(inherited, StringComparer.OrdinalIgnoreCase);
+            foreach (var declaration in declarations)
+                entities[declaration.Groups["name"].Value] = declaration.Groups["value"].Value;
+
+            foreach (Match match in FormReferences.Matches(content))
+            {
+                if (!match.Groups["argument"].Success) continue;
+                ResolveArgument(match.Groups["argument"].Value, entities, depth + 1, scalar: true);
+            }
+
+            foreach (Match reference in EntityReference.Matches(content))
+            {
+                if (declarations.Any(declaration => reference.Index >= declaration.Index &&
+                    reference.Index < declaration.Index + declaration.Length)) continue;
+                ResolveArgument(reference.Value, entities, depth + 1, scalar: false);
+            }
+        }
+
+        void ResolveArgument(string argument, Dictionary<string, string> entities, int depth, bool scalar)
+        {
+            if (depth > 32) return;
+            var reference = EntityReference.Match(argument.Trim());
+            if (reference.Success && reference.Length == argument.Trim().Length)
+            {
+                var name = reference.Groups["name"].Value;
+                if (!entities.TryGetValue(name, out var value) || !visiting.Add(name)) return;
+                try
+                {
+                    var candidate = value.Trim().Trim('"', '\'').Trim();
+                    if (scalar && ControllerName.IsMatch(candidate)) result.Add(candidate);
+                    Visit(value, entities, depth + 1);
+                }
+                finally { visiting.Remove(name); }
+                return;
+            }
+            var literal = argument.Trim();
+            if (scalar && ControllerName.IsMatch(literal)) result.Add(literal);
+        }
+    }
 }
 

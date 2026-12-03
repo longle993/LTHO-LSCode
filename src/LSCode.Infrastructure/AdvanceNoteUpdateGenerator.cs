@@ -51,6 +51,8 @@ public static class AdvanceNoteUpdateGenerator
         Directory.CreateDirectory(staging);
         try
         {
+            var info = $"Tên máy: {Environment.MachineName}\r\nThời gian tạo: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}\r\nYêu cầu: {item.Title.Trim()}\r\n";
+            await File.WriteAllTextAsync(Path.Combine(staging, "Update-info.txt"), info, new UTF8Encoding(true), cancellationToken);
             foreach (var source in sources)
             {
                 cancellationToken.ThrowIfCancellationRequested();

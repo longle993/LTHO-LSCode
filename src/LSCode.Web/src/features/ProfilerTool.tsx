@@ -5,10 +5,11 @@ import { request, writeClipboard } from "../bridge";
 import type { Target } from "../bridge";
 import { useTask } from "./useTask";
 type ProfilerEngine = "ssms18" | "sqlTrace" | "extendedEvents";
-export function ProfilerTool({ target, visible, closing, onBusyChange }: {
+export function ProfilerTool({ target, visible, closing, resetVersion, onBusyChange }: {
   target?: Target;
   visible: boolean;
   closing: boolean;
+  resetVersion: number;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [user, setUser] = useState(""),
@@ -38,10 +39,17 @@ export function ProfilerTool({ target, visible, closing, onBusyChange }: {
   const currentTarget = captureTarget ?? target;
   const [pollError, setPollError] = useState("");
 
-  async function startCapture(connection: Target, automatic = false) {
-    await task.run(async () => {
+  async function startCapture(connection: Target, automatic = false, reset = false) {
+    const started = await task.run(async () => {
       setCaptureTarget(connection);
       setPollError("");
+      if (reset) {
+        setRunning(false);
+        setEngine(undefined);
+        await request("profiler.reset");
+        replaceRows([]);
+        setDropped(0);
+      }
       if (automatic) {
         const defaults = await request<{ profilerPath: string; filter: string; authentication: string }>(
           "profiler.defaults", { targetId: connection.id },
@@ -63,13 +71,21 @@ export function ProfilerTool({ target, visible, closing, onBusyChange }: {
       setDropped(0);
       setFollowLatest(true);
       setRunning(true);
+      return true;
     });
+    if (started && reset) setNotice("Đã reset và bắt lại SQL Profiler từ đầu.");
   }
   useEffect(() => {
     if (!currentTarget || !visible || closing || autoStarted.current) return;
     autoStarted.current = true;
     void startCapture(currentTarget, true);
   }, [currentTarget, visible, closing]);
+  const appliedReset = useRef(resetVersion);
+  useEffect(() => {
+    if (resetVersion === appliedReset.current) return;
+    appliedReset.current = resetVersion;
+    if (currentTarget && !closing) void startCapture(currentTarget, false, true);
+  }, [resetVersion]);
   useEffect(() => {
     if (!running || closing) return;
     let current = true;
