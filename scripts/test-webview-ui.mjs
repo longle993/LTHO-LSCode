@@ -104,6 +104,10 @@ await page.addInitScript(()=>{
         const values={wmenu_id0:'03.69.02',wmenu_id:'03.69.44',menu_id:'AA.00.01',bar:'',bar2:'',link:'',sysid:'',parameter:'',syscode:'',type:'',status:'1',icon_url:'',icon:''};
         result={mode:'new',fields:Object.keys(values).map(name=>({name,type:'varchar',maxLength:80})),values,version:'',canSave:true};break;
       }
+      case 'project.menu.save':{
+        const {values}=request.payload;
+        result={mode:'edit',fields:Object.keys(values).map(name=>({name,type:'varchar',maxLength:80})),values,version:'saved-fixture',canSave:true};break;
+      }
       case 'catalogDescription.preview':result={fingerprint:'catalog-description-fixture',
         sql:'CREATE TABLE [dbo].['+request.payload.design.table+'] (...);',
         files:[{path:'App_Data\\Controllers\\Dir\\'+request.payload.design.source.controller+'.xml',text:'<controller />'}]};break;
@@ -689,6 +693,7 @@ async function testMenuEditor(functionRow){
   await page.getByRole('button',{name:/^Đóng .*NhanVien/}).click();
   await page.locator('#menu-editor-tab').click();
   await menuPanel.getByRole('button',{name:'Đóng',exact:true}).click();
+  await page.getByRole('dialog',{name:'Bỏ thay đổi menu?'}).getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
 }
 async function testTableRefreshAndNotice(){
   await page.getByRole('button',{name:'Đóng',exact:true}).click();
@@ -872,7 +877,38 @@ try{
   if(process.argv.includes('--ghost-text-regression'))testUrl.searchParams.set('ghostFixture','1');
   if(process.argv.includes('--studio-kinds-regression'))testUrl.searchParams.set('studioKindsFixture','1');
   await page.goto(testUrl.toString());await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
-  if(process.argv.includes('--ghost-text-regression')){
+  if(process.argv.includes('--erp-menu-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    const row=page.getByRole('button',{name:'Nhân viên',exact:true});
+    await row.focus();await row.press('F3');
+    const editor=page.locator('#menu-editor-panel');
+    await editor.getByLabel('Main').fill('fixture.aspx');
+    await editor.getByRole('button',{name:'Tải lại',exact:true}).click();
+    const confirm=page.getByRole('dialog',{name:'Bỏ thay đổi menu?'});
+    await confirm.getByRole('button',{name:'Hủy',exact:true}).click();
+    check(await editor.getByLabel('Main').inputValue()==='fixture.aspx','Cancel keeps the unsaved ERP menu edit');
+    await editor.getByRole('button',{name:'Tải lại',exact:true}).click();
+    await page.screenshot({path:out+'/erp-menu-confirm.png',animations:'disabled'});
+    await confirm.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+    await waitForInputValue(editor.getByLabel('Main'),'nhanvien.aspx');
+    check(true,'Confirm reload discards the ERP menu edit');
+    await editor.getByRole('button',{name:'Thêm mới',exact:true}).click();
+    await editor.getByLabel(/^Tên tiếng Việt/).fill('Menu fixture');
+    await editor.getByRole('button',{name:'Lưu',exact:true}).click();
+    const notice=page.locator('.table-notice');
+    await notice.getByText('Đã lưu menu.',{exact:true}).waitFor({timeout:5000});
+    await notice.getByRole('button',{name:'Đóng thông báo'}).click();
+    await notice.waitFor({state:'hidden'});
+    check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='project.menu.save'&&
+      c.payload.mode==='new'&&c.payload.values.menu_id==='AA.00.01')),
+      'Save sends the new command ID and shows a dismissible custom notice');
+    await editor.getByLabel('Main').fill('fixture.aspx');
+    await editor.getByRole('button',{name:'Đóng',exact:true}).click();
+    await confirm.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+    await editor.waitFor({state:'detached'});
+    check(true,'Close uses the same ERP menu confirmation');
+  } else if(process.argv.includes('--ghost-text-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
     await page.getByRole('button',{name:'Mở file',exact:true}).first().click();

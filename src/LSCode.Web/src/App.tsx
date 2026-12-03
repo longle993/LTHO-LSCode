@@ -585,6 +585,22 @@ export default function App({
   const [menuEditor, setMenuEditor] = useState<{ command: CommandNode; target: Target; appTarget?: Target; root: string }>();
   const [menuContext, setMenuContext] = useState<{ command: CommandNode; x: number; y: number }>();
   const [menuScriptChoice, setMenuScriptChoice] = useState<CommandNode>();
+  const [menuNotice, setMenuNotice] = useState<{ status?: string; error?: string }>();
+  const [menuConfirmation, setMenuConfirmation] = useState("");
+  const resolveMenuConfirmation = useRef<((confirmed: boolean) => void) | undefined>(undefined);
+  const confirmMenu = useCallback((message: string) => {
+    if (resolveMenuConfirmation.current) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => {
+      resolveMenuConfirmation.current = resolve;
+      setMenuConfirmation(message);
+    });
+  }, []);
+  function finishMenuConfirmation(confirmed: boolean) {
+    const resolve = resolveMenuConfirmation.current;
+    resolveMenuConfirmation.current = undefined;
+    setMenuConfirmation("");
+    resolve?.(confirmed);
+  }
   const [expandedMenus, setExpandedMenus] = useState({ web: new Set<string>(), mobile: new Set<string>() });
   const menuScroll = useRef({ web: 0, mobile: 0 });
   const restoreMenuScroll = useCallback((element: HTMLDivElement | null) => {
@@ -593,18 +609,18 @@ export default function App({
   const [catalogTemplate, setCatalogTemplate] = useState("");
   const menuDirty = useRef(false);
   const menuBusy = useRef(false);
-  function closeMenuEditor() {
-    if (menuBusy.current || (menuDirty.current && !window.confirm("Bỏ thay đổi menu chưa lưu?"))) return;
+  async function closeMenuEditor() {
+    if (menuBusy.current || (menuDirty.current && !await confirmMenu("Các thay đổi chưa lưu sẽ bị bỏ khi đóng menu."))) return;
     setMenuEditor(undefined);
     menuDirty.current = false;
     setSelectedTool(current => current === "menu-editor" ? undefined : current);
   }
-  function openMenuEditor(command: CommandNode) {
+  async function openMenuEditor(command: CommandNode) {
     if (!projectSysTarget.current) return;
     if (menuEditor?.command.entry.id === command.entry.id && menuEditor.target.id === projectSysTarget.current.id) {
       setSelectedTool("menu-editor"); return;
     }
-    if (menuBusy.current || (menuDirty.current && !window.confirm("Bỏ thay đổi menu chưa lưu để mở menu khác?"))) return;
+    if (menuBusy.current || (menuDirty.current && !await confirmMenu("Các thay đổi chưa lưu sẽ bị bỏ khi mở menu khác."))) return;
     menuDirty.current = false;
     const sys = projectSysTarget.current;
     const app = defaultTarget.current;
@@ -980,7 +996,7 @@ export default function App({
     if (closingSession.current) return;
     if (watchBusy.current) { setStatus("Dừng Watch trước khi đóng ứng dụng."); return; }
     if (menuBusy.current) { setStatus("Menu đang xử lý. Thử đóng lại khi hoàn tất."); return; }
-    if (menuDirty.current && !window.confirm("Menu ERP còn thay đổi chưa lưu. Đóng ứng dụng?")) return;
+    if (menuDirty.current && !await confirmMenu("Các thay đổi menu chưa lưu sẽ bị bỏ khi đóng ứng dụng.")) return;
     if (studioBusy.current) { setStatus("Studio đang xử lý. Thử đóng lại khi hoàn tất."); return; }
     if (studioDirty.current && !await confirmStudio("Dynamic Template Studio còn thay đổi chưa lưu. Đóng ứng dụng?"))
       return;
@@ -2464,10 +2480,18 @@ export default function App({
         </div>
       )}
       <WorkbenchNotice
-        error={error || controllerNotice?.message}
-        errorTitle={error ? undefined : "Khai báo controller chưa hợp lệ"}
-        onClose={() => error ? setError("") : setControllerNotice(undefined)}
+        error={error || controllerNotice?.message || menuNotice?.error}
+        status={menuNotice?.status}
+        errorTitle={!error && controllerNotice ? "Khai báo controller chưa hợp lệ" : undefined}
+        onClose={() => {
+          if (error) setError("");
+          else if (controllerNotice) setControllerNotice(undefined);
+          else setMenuNotice(undefined);
+        }}
       />
+      {menuConfirmation && <ConfirmDialog title="Bỏ thay đổi menu?" message={menuConfirmation}
+        confirmLabel="Bỏ thay đổi" danger onClose={() => finishMenuConfirmation(false)}
+        onConfirm={() => finishMenuConfirmation(true)} />}
       <div className={`workbench ${side ? "" : "side-closed"}`} style={{
         "--workspace-width": (settings.explorerWidth ?? 264) + "px",
         "--explorer-font-size": (settings.explorerFontSize ?? 12) + "px",
@@ -3216,7 +3240,8 @@ export default function App({
             aria-labelledby="menu-editor-tab" hidden={selectedTool !== "menu-editor"}>
             <MenuEditor key={menuEditor.target.id + ":" + menuEditor.command.entry.id}
               target={menuEditor.target} command={menuEditor.command} root={menuEditor.root}
-              onClose={closeMenuEditor} onDirtyChange={value => { menuDirty.current = value; }}
+              onClose={closeMenuEditor} confirmDiscard={confirmMenu} onNotice={setMenuNotice}
+              onDirtyChange={value => { menuDirty.current = value; }}
               onBusyChange={value => { menuBusy.current = value; }}
               onOpenPath={path => void guard(() => open(path))}
               onCopy={copyWorkspaceText}

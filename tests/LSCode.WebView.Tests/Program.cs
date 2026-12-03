@@ -1023,6 +1023,13 @@ if (args.Contains("--sql"))
         Check(menuInsertScript.Contains("INSERT INTO dbo.wcommand") && menuInsertScript.Contains("INSERT INTO dbo.command")
             && menuInsertScript.Contains("N'Việt'' Nam'") && menuInsertScript.Contains("GO"),
             "Menu F12 script includes matching wcommand and command rows with Unicode literals");
+        await Call("sql.execute", new { targetId = target.Id, sql = """
+            ALTER TABLE dbo.wcommand ADD script_date smalldatetime NOT NULL DEFAULT ('2026-11-19T13:07:00');
+            ALTER TABLE dbo.command ADD script_date datetime NOT NULL DEFAULT ('2026-11-19T13:07:48');
+            """ });
+        var datedMenuScript = (string)(await Call("project.menu.insertScript", new { targetId = target.Id, wmenuId = "leaf" }))!;
+        Check(datedMenuScript.Contains("CONVERT(smalldatetime, '19/11/2026', 103)") &&
+            datedMenuScript.Contains("CONVERT(datetime, '19/11/2026 13:07', 103)"), "Menu INSERT formats both SQL date types");
         var menuDetails = JsonSerializer.SerializeToElement(await Call("project.menu.details", new { targetId = target.Id, wmenuId = "leaf" }), Protocol.Json);
         Check(menuDetails.GetProperty("values").GetProperty("bar").GetString() == "Menu" &&
             menuDetails.GetProperty("values").GetProperty("wmenu_id").GetString() == "leaf",
@@ -1038,6 +1045,12 @@ if (args.Contains("--sql"))
         draftValues["bar"] = "Menu mới";
         draftValues["link"] = null;
         draftValues.Remove("sysid");
+        await Call("sql.execute", new { targetId = target.Id, sql = """
+            ALTER TABLE dbo.wcommand ADD parameter nvarchar(80) NULL;
+            ALTER TABLE dbo.command ADD bar nvarchar(80) NULL, payload varbinary(8) NULL, created date NULL,
+                command_default int NULL DEFAULT (7);
+            """ });
+        draftValues["parameter"] = "Tham số 'mới'";
         var insertedMenu = JsonSerializer.SerializeToElement(await Call("project.menu.save", new
         {
             targetId = target.Id, mode = "new", originalId = "", version = "", values = draftValues
@@ -1046,6 +1059,13 @@ if (args.Contains("--sql"))
         Check(insertedId == "leaf.01" && insertedMenu.GetProperty("values").GetProperty("bar").GetString() == "Menu mới" &&
             insertedMenu.GetProperty("values").EnumerateObject().All(column => column.Value.ValueKind != JsonValueKind.Null),
             "Menu editor generates a free branch code and inserts wcommand without NULL, including omitted and null fields");
+        var insertedCommand = (ExecutionResult)(await Call("sql.execute", new { targetId = target.Id, sql = """
+            SELECT COUNT(*) FROM dbo.wcommand w JOIN dbo.command c ON c.menu_id=w.menu_id
+            WHERE w.wmenu_id='leaf.01' AND c.bar=N'Menu mới' AND c.parameter=N'Tham số ''mới'''
+                AND c.enabled=0 AND c.payload=0x AND c.created='19000101' AND c.command_default=7;
+            """ }))!;
+        Check(insertedCommand.Tables.Single().Rows[0][0] == "1",
+            "Saving a new ERP menu inserts the matching command with copied fields and non-NULL defaults");
         var insertedVersion = insertedMenu.GetProperty("version").GetString()!;
         var editValues = insertedMenu.GetProperty("values").Deserialize<Dictionary<string, string?>>(Protocol.Json)!;
         editValues["bar"] = "Đã sửa";
@@ -1054,6 +1074,26 @@ if (args.Contains("--sql"))
         {
             targetId = target.Id, mode = "edit", originalId = insertedId, version = insertedVersion, values = editValues
         }), "Menu editor rejects a stale edit instead of overwriting it");
+        await Call("sql.execute", new { targetId = target.Id, sql = """
+            ALTER TABLE dbo.command ADD rollback_fixture int NULL CONSTRAINT DF_command_rollback_fixture DEFAULT (NULL);
+            """ });
+        var invalidCommandValues = new Dictionary<string, string?>(draftValues)
+        {
+            ["wmenu_id"] = "leaf.03", ["menu_id"] = "AA.99.98"
+        };
+        await Reject<InvalidOperationException>(async () => await Call("project.menu.save", new
+        {
+            targetId = target.Id, mode = "new", originalId = "", version = "", values = invalidCommandValues
+        }), "A new command with a NULL SQL default aborts the menu save");
+        var rolledBackMenu = (ExecutionResult)(await Call("sql.execute", new { targetId = target.Id, sql = """
+            SELECT (SELECT COUNT(*) FROM dbo.wcommand WHERE wmenu_id='leaf.03') +
+                   (SELECT COUNT(*) FROM dbo.command WHERE menu_id='AA.99.98');
+            """ }))!;
+        Check(rolledBackMenu.Tables.Single().Rows[0][0] == "0", "A command failure rolls back inserts in both ERP tables");
+        await Call("sql.execute", new { targetId = target.Id, sql = """
+            ALTER TABLE dbo.command DROP CONSTRAINT DF_command_rollback_fixture;
+            ALTER TABLE dbo.command DROP COLUMN rollback_fixture;
+            """ });
         await Call("sql.execute", new { targetId = target.Id,
             sql = "ALTER TABLE dbo.wcommand ADD fixture_nullable varchar(10) NULL DEFAULT (NULL);" });
         var rejectedValues = new Dictionary<string, string?>(draftValues)
@@ -1395,6 +1435,9 @@ if (args.Contains("--sql"))
             generatedSql.Contains("-- dbo.insert_fixture: id=1") &&
             generatedSql.Contains("N'Việt'' Nam'") && !generatedSql.Contains("0x00"),
             "Advance Note expands object names to DROP/CREATE and filtered table keys to INSERT data");
+        Check(generatedSql.Contains("CONVERT(smalldatetime, '19/11/2026', 103)") &&
+            generatedSql.Contains("CONVERT(datetime, '19/11/2026 13:07', 103)") &&
+            generatedSql.Contains("2026-11-19T13:07:48.1234567"), "Generate Update formats SQL Data dates by column type");
         var secondView = JsonSerializer.SerializeToElement(await Call("table.view", new
         {
             scope = "inspection-2", targetId = target.Id, table = "insert_fixture", where = "id=2",

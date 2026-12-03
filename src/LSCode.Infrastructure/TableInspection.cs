@@ -577,11 +577,15 @@ internal static class TableInspection
         DBNull => "NULL",
         bool boolean => boolean ? "1" : "0",
         byte or short or int or long or decimal or float or double or byte[] => DisplayValue(value),
-        DateTime date when systemTypeId == 58 =>
-            $"CONVERT(smalldatetime, '{date.ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture)}', 103)",
-        DateTime date when systemTypeId == 61 =>
-            $"CONVERT(datetime, '{date.ToString("dd'/'MM'/'yyyy HH':'mm", CultureInfo.InvariantCulture)}', 103)",
+        DateTime date when systemTypeId == 58 => InsertDateLiteral(date, "smalldatetime"),
+        DateTime date when systemTypeId == 61 => InsertDateLiteral(date, "datetime"),
         string or char or Guid or DateTime or DateTimeOffset or TimeSpan => "N'" + DisplayValue(value).Replace("'", "''") + "'",
         _ => throw new NotSupportedException("Script INSERT chưa hỗ trợ kiểu " + value.GetType().Name + ".")
     };
+
+    internal static string InsertDateLiteral(DateTime date, string type)
+    {
+        var format = type == "smalldatetime" ? "dd'/'MM'/'yyyy" : "dd'/'MM'/'yyyy HH':'mm";
+        return $"CONVERT({type}, '{date.ToString(format, CultureInfo.InvariantCulture)}', 103)";
+    }
 }

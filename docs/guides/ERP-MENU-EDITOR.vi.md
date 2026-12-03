@@ -8,7 +8,7 @@ Trạng thái: đã triển khai trong WebView LSCode. Ảnh WCOMMAND được d
 - Thuộc tính kỹ thuật xếp Tham số / Syscode / Loại / Trạng thái và Icon URL / Icon. Loại có các giá trị trống, D, V. Loại cũ ngoài danh sách vẫn đọc được. Trạng thái dùng ô tick và lưu bằng 1 hoặc 0.
 - Cột phải gom trạng thái thay đổi, Controller và Table Dir vào một panel. Khung file có các tab Dir, Filter, Grid, Report, Lookup, Upload và Main, kèm bảng khai báo ở từng file Dir. Bấm vào dòng để mở file trong editor. Chuột phải có thao tác sao chép, mở thư mục chứa file, đổi tên và nhân bản. F2 mở ô đổi tên file.
 - Table Dir liệt kê tên bảng tĩnh từ khai báo bảng trong Dir chính và Dir tìm qua controller Grid chi tiết. Bấm từng tên để mở cấu trúc và dữ liệu trên App DB của dự án đã mở F3. Tên có schema hoặc hậu tố partition được giữ khi mở.
-- Khi thêm mới, native điền chuỗi rỗng hoặc 0 theo kiểu cột chưa có mặc định, dùng mặc định SQL nếu được khai báo và kiểm tra cả bản ghi trong transaction. Còn cột NULL thì rollback và báo tên cột. Bản ghi cũ giữ nguyên các giá trị NULL chưa sửa.
+- Khi lưu menu mới, native ghi `dbo.wcommand` và `dbo.command` trong cùng transaction SYS. Command dùng mã đã nhập và sao chép các cột cùng tên từ dòng menu đã ghi. Cột riêng dùng mặc định SQL nếu đã khai báo, hoặc giá trị theo kiểu SQL. Nếu bất kỳ dòng nào còn NULL, cả hai thao tác ghi được rollback và ứng dụng báo tên bảng, tên cột. Bản ghi cũ giữ nguyên các giá trị NULL chưa sửa.
 - Form đọc dữ liệu độc lập với panel tài nguyên, nên việc dò file không giữ form ở trạng thái đang tải. Việc dò chỉ lập danh sách file controller XML/.f và hủy yêu cầu cũ khi đổi Main hoặc SysId.
 
 Phạm vi kiểm chứng ngày 19/11/2026 gồm build WebView, bộ test .NET với SQL Server cục bộ và kiểm tra tương tác F3 trên Chrome với bridge fixture. Chưa đo thời gian mở trên dự án ERP thật qua LAN.
@@ -21,6 +21,7 @@ Các mục bên dưới lưu thiết kế và kết quả của bản triển kh
 - Chọn một dòng trong cây Chức năng và nhấn `F3` để mở form; chuột phải trên dòng menu cũng mở form này.
 - Form đọc schema `dbo.wcommand` rồi chỉ hiển thị/cập nhật các cột có thật. Khi sửa mã cây, LSCode cập nhật mã cha của các menu con trực tiếp trong cùng giao dịch. Thêm mới đề xuất mã command từ `AA.01.01`.
 - Cây Chức năng giữ trạng thái bung nhánh theo Web/Mobile khi chuyển tab. Khi tạo script cho nhánh cha bằng F12 hoặc menu chuột phải, chọn xuất riêng mục cha hoặc kèm toàn bộ hậu duệ.
+- Kết quả lưu dùng thông báo nổi. Tải lại, đổi hoặc đóng menu có bản nháp dùng hộp xác nhận của ứng dụng.
 - Lưu dùng transaction `SERIALIZABLE`, khóa bản ghi/tập mã, kiểm tra trùng `wcommand.wmenu_id`, `wcommand.menu_id` và `command.menu_id` nếu các cột/bảng này tồn tại.
 - Bản sửa dùng fingerprint của dữ liệu gốc để phát hiện thay đổi từ phiên khác, không ghi đè âm thầm.
 - Panel tài nguyên resolve Main từ link, đọc controller trong ASPX, quét đúng basename ở App_Data/AppData và phân loại Dir, Filter, Grid, Report, Lookup, Upload và Main. Các nhóm controller nhận cả `.f` và `.xml`.
@@ -77,7 +78,7 @@ NULL và chuỗi rỗng phải được phân biệt theo kiểu cột. Không g
 - Hiển thị riêng mã cây mới và mã command liên kết. Chỉ dùng chung một mã cho cả hai khi cấu hình triển khai đã xác nhận hai trường có cùng không gian mã. Không sửa mã menu cũ trong luồng edit.
 - New chỉ tạo đề xuất, chưa insert và chưa giữ mã. Lưu kiểm tra lại trong transaction; nếu mã bị phiên khác dùng thì rollback, sinh đề xuất mới và cho người dùng xem trước khi lưu lại.
 - Phải chống tranh chấp bằng khóa trên cả hai tập dữ liệu trong cùng transaction (SERIALIZABLE/range lock với index phù hợp, hoặc khóa bảng khi không có index phù hợp). Chỉ dùng application lock là chưa đủ nếu có công cụ bên ngoài không tham gia cùng giao thức.
-- Mặc định chỉ thêm/sửa bản ghi wcommand. Không tự insert command chỉ vì kiểm tra trùng ở command; nếu schema nghiệp vụ bắt buộc có bản ghi command thì cần đặc tả mapping và transaction ghi cả hai sau khi khảo sát.
+- Từ 02/12/2026, lưu menu mới ghi cả hai bảng. Schema cũ thiếu cột `wcommand.menu_id` dùng mã cây cho `command.menu_id`. Luồng sửa menu hiện có cập nhật `wcommand`.
 
 ## Tra controller, bảng và file
 
@@ -129,4 +130,4 @@ Tra schema SYS/App để xác nhận vị trí command và quan hệ thực tế
 3. Đã nối details, controller/file/table resolver và New/Save có transaction/concurrency.
 4. Test thêm/sửa/mở lại; ký tự Việt, NULL/CHAR padding, cột optional; mã trùng trong cả hai bảng và hai phiên New đồng thời; rollback khi ghi thất bại; stale update; parent cycle.
 5. Test controller khác tên Main, chỉ có .f, nhiều Dir, include lồng, thiếu quyền, link có query, bảng partition, không có bảng và đổi project giữa lúc tải.
-6. Web production build và .NET Release build phải qua trước khi giao bản chạy. Việc build/test không tự thay đổi dữ liệu DB; chỉ thao tác Lưu trong form mới ghi `wcommand`.
+6. Web production build và .NET Release build phải qua trước khi giao bản chạy. Kiểm thử ghi hai bảng dùng fixture LocalDB.

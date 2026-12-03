@@ -92,9 +92,12 @@ Nhấp mã `wcommand` trong cây Web hoặc kết quả tìm kiếm mở form s�
 
 ### Tiêu chí nghiệm thu form F3 Web
 
-- Menu mới trong `dbo.wcommand` không có NULL sau khi lưu. Mặc định hoặc trigger tạo NULL phải khiến transaction rollback.
+- **Thêm mới → Lưu** tạo một dòng `dbo.wcommand` và một dòng `dbo.command` trong cùng transaction SYS. Hai dòng dùng chung mã command và phải có giá trị khác NULL ở mọi cột sau khi ghi. Lỗi ghi, mặc định hoặc trigger tạo NULL khiến transaction rollback.
 - Khi nhấn **Thêm mới** từ một menu có mã kết thúc bằng số, form giữ nguyên `wmenu_id0` của menu đang chọn và lấy `wmenu_id` kế tiếp cùng cấp bằng cách tăng hậu tố cuối, giữ độ rộng phần số; mã đã tồn tại phải được bỏ qua.
 - Các hàng nhập liệu, Loại D/V/trống, ô tick Trạng thái và thanh nút trên cùng theo [hướng dẫn Menu ERP](docs/guides/ERP-MENU-EDITOR.vi.md).
+- Kết quả lưu và xác nhận bỏ bản nháp dùng giao diện thông báo của ứng dụng.
+- Script INSERT của Menu ERP xuất `smalldatetime` theo `dd/MM/yyyy` và `datetime` theo `dd/MM/yyyy HH:mm`, dùng `CONVERT` style 103 để SQL Server đọc đúng ngày.
+- Generate Update dùng cùng định dạng cho INSERT sinh từ mục SQL Data.
 - Form dùng được khi tài nguyên còn đang dò. Panel phải liệt kê file theo nhóm và mở từng bảng master/detail tìm được trong App DB, kèm cấu trúc và dữ liệu.
 
 Khi profile có đường dẫn source, mở dự án và tải lại web.config dùng file web.config trong thư mục source đã lưu.

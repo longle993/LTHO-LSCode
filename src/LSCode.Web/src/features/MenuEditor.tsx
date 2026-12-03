@@ -41,13 +41,15 @@ const technicalRows = [["parameter", "syscode", "type", "status"], ["icon_url", 
 const orderedFields = new Set([...mainRows.flat(), ...technicalRows.flat()]);
 const typeOptions = [{ value: "", label: "Trống" }, { value: "D", label: "D" }, { value: "V", label: "V" }];
 
-export function MenuEditor({ target, command, root, onClose, onSaved, onOpenPath, onOpenTable, onDirtyChange, onBusyChange, onCopy, onReveal, onDuplicate, onRename }: {
+export function MenuEditor({ target, command, root, onClose, confirmDiscard, onNotice, onSaved, onOpenPath, onOpenTable, onDirtyChange, onBusyChange, onCopy, onReveal, onDuplicate, onRename }: {
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
   target: Target;
   command: MenuCommand;
   root: string;
   onClose: () => void;
+  confirmDiscard: (message: string) => Promise<boolean>;
+  onNotice: (notice?: { status?: string; error?: string }) => void;
   onSaved: (id: string) => Promise<void> | void;
   onOpenPath: (path: string) => void;
   onCopy: (text: string) => void;
@@ -63,8 +65,6 @@ export function MenuEditor({ target, command, root, onClose, onSaved, onOpenPath
   const [resourceError, setResourceError] = useState("");
   const [resourceRevision, setResourceRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [recordId, setRecordId] = useState(command.entry.id);
   const [fileMenu, setFileMenu] = useState<FileMenuState>();
   const [renaming, setRenaming] = useState<FileMenuItem>();
@@ -79,12 +79,12 @@ export function MenuEditor({ target, command, root, onClose, onSaved, onOpenPath
 
   async function load() {
     setFileMenu(undefined);
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); onNotice();
     try {
       const id = recordId || command.entry.id;
       const loaded = await request<Model>("project.menu.details", { targetId: target.id, wmenuId: id });
       setModel(loaded); setValues(loaded.values); setRecordId(id);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { onNotice({ error: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(false); }
   }
   useEffect(() => { void load(); }, [target.id, command.entry.id]);
@@ -113,24 +113,24 @@ export function MenuEditor({ target, command, root, onClose, onSaved, onOpenPath
   }, [root, link, sysId, resourceRevision]);
 
   async function createNew() {
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); onNotice();
     try {
       const loaded = await request<Model>("project.menu.new", { targetId: target.id, selectedId: command.entry.id });
       setModel(loaded); setValues(loaded.values); setRecordId("");
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { onNotice({ error: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(false); }
   }
   async function save() {
     if (!model) return;
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); onNotice();
     try {
       const loaded = await request<Model>("project.menu.save", {
         targetId: target.id, mode: model.mode, originalId: recordId, version: model.version, values,
       });
       setModel(loaded); setValues(loaded.values); setRecordId(loaded.values.wmenu_id ?? recordId);
       await onSaved(loaded.values.wmenu_id ?? command.entry.id);
-      setNotice("Đã lưu menu.");
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      onNotice({ status: "Đã lưu menu." });
+    } catch (e) { onNotice({ error: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(false); }
   }
   const renderField = (field: Field) => {
@@ -199,14 +199,13 @@ export function MenuEditor({ target, command, root, onClose, onSaved, onOpenPath
   return <div className="menu-editor-shell" aria-label={model?.mode === "new" ? "Thêm menu ERP" : "Thông tin menu ERP"}>
     <div className="menu-editor-toolbar">
       <div><strong>{command.entry.caption}</strong><span>{target.database} · {target.server}</span></div>
-      <Button onClick={() => { if (!dirty || window.confirm("Bỏ thay đổi chưa lưu và tải lại menu?")) {
+      <Button onClick={async () => { if (!dirty || await confirmDiscard("Các thay đổi chưa lưu sẽ bị bỏ khi tải lại menu.")) {
         void load(); setResourceRevision(value => value + 1);
       } }} disabled={busy}><RefreshCw size={15} />Tải lại</Button>
       <Button onClick={() => void createNew()} disabled={busy || dirty}><Plus size={15} />Thêm mới</Button>
       <Button variant="primary" onClick={() => void save()} disabled={busy || !model?.canSave || !dirty}><Save size={15} />Lưu</Button>
       <Button onClick={onClose} disabled={busy}>Đóng</Button>
     </div>
-    {(error || notice) && <div role="status" className={`menu-editor-message ${error ? "error" : "success"}`}>{error || notice}</div>}
     <div className="menu-editor-body" aria-busy={busy}>
       <section className="menu-editor-form">
         <h3>Thông tin từ dbo.wcommand</h3>

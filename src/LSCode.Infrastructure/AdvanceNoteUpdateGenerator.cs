@@ -108,7 +108,8 @@ public static class AdvanceNoteUpdateGenerator
                     var qualified = QualifiedName(table);
                     var query = ReadOnlyQuery.Validate($"SELECT * FROM {qualified} WHERE {condition}");
                     var data = await ProjectDatabase.ReadAllAsync(connection, query, cancellationToken).ConfigureAwait(false);
-                    var insert = await TableInspection.InsertScriptAsync(connection, qualified, data, cancellationToken)
+                    var insert = await TableInspection.InsertScriptAsync(connection, qualified, data, cancellationToken,
+                            useTableDateFormats: true)
                         .ConfigureAwait(false);
                     return $"-- {table}: {condition}\r\n{insert.TrimEnd()}";
                 })));

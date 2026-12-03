@@ -110,6 +110,7 @@ internal static class MenuEditor
         await using var connection = new SqlConnection(target.ConnectionString);
         await connection.OpenAsync(token).ConfigureAwait(false);
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable, token).ConfigureAwait(false);
+        var isNew = mode.Equals("new", StringComparison.OrdinalIgnoreCase);
         object saved;
         try
         {
@@ -126,9 +127,14 @@ internal static class MenuEditor
             if (values.TryGetValue("wmenu_id0", out var parent) && savedId.Equals(parent?.Trim(), StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Menu không thể là cha của chính nó.");
 
-            if (mode.Equals("new", StringComparison.OrdinalIgnoreCase))
+            if (isNew)
             {
-                if (await ExistsAsync(connection, transaction, savedId, values.GetValueOrDefault("menu_id"), token).ConfigureAwait(false))
+                var hasCommandId = editable.ContainsKey("menu_id");
+                var commandId = hasCommandId ? values.GetValueOrDefault("menu_id")?.Trim() : savedId;
+                if (string.IsNullOrEmpty(commandId)) throw new ArgumentException("Mã command không được để trống.");
+                values["wmenu_id"] = savedId;
+                if (hasCommandId) values["menu_id"] = commandId;
+                if (await ExistsAsync(connection, transaction, savedId, commandId, token).ConfigureAwait(false))
                     throw new InvalidOperationException("Mã menu đã tồn tại trong wcommand hoặc command. Nhấn Thêm mới để lấy mã khác.");
                 foreach (var field in editable.Values)
                 {
@@ -174,11 +180,10 @@ internal static class MenuEditor
             }
             var savedValues = await RowAsync(connection, transaction, fields, savedId, token).ConfigureAwait(false)
                 ?? throw new DBConcurrencyException("Không đọc được menu vừa lưu.");
-            if (mode.Equals("new", StringComparison.OrdinalIgnoreCase))
+            if (isNew)
             {
-                var nullColumns = savedValues.Where(pair => pair.Value is null).Select(pair => pair.Key).ToArray();
-                if (nullColumns.Length > 0)
-                    throw new InvalidOperationException("Menu mới còn giá trị NULL ở cột: " + string.Join(", ", nullColumns));
+                RequireNonNull(savedValues, "dbo.wcommand");
+                await InsertCommandAsync(connection, transaction, savedId, savedValues, token).ConfigureAwait(false);
             }
             saved = new { mode = "edit", fields, values = savedValues, version = Fingerprint(savedValues), canSave = true };
             if (beforeCommit is not null) await beforeCommit(connection, transaction, token).ConfigureAwait(false);
@@ -190,6 +195,43 @@ internal static class MenuEditor
             throw;
         }
         return saved;
+    }
+
+    private static async Task InsertCommandAsync(SqlConnection connection, SqlTransaction transaction, string treeId,
+        IReadOnlyDictionary<string, string?> menu, CancellationToken token)
+    {
+        var fields = await FieldsAsync(connection, transaction, token, "dbo.command").ConfigureAwait(false);
+        var key = fields.FirstOrDefault(field => !field.ReadOnly && field.Name.Equals("menu_id", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("dbo.command cần có cột menu_id cho phép ghi.");
+        var commandId = menu.GetValueOrDefault("menu_id")?.Trim();
+        if (string.IsNullOrEmpty(commandId)) commandId = treeId;
+
+        var columns = new List<string>();
+        var expressions = new List<string>();
+        foreach (var field in fields)
+        {
+            if (field.ReadOnly) continue;
+            string expression;
+            if (field == key) expression = "@commandId";
+            else if (menu.ContainsKey(field.Name)) expression = Quote(field.Name);
+            else if (field.HasDefault) continue;
+            else expression = NonNullSqlLiteral(field.Type);
+            columns.Add(Quote(field.Name));
+            expressions.Add(expression);
+        }
+        var sql = $"INSERT dbo.command ({string.Join(',', columns)}) SELECT {string.Join(',', expressions)} FROM dbo.wcommand WHERE wmenu_id=@treeId";
+        await ExecuteAsync(connection, transaction, sql,
+            [Parameter("@commandId", key, commandId), new SqlParameter("@treeId", treeId)], token).ConfigureAwait(false);
+        var command = await RowAsync(connection, transaction, fields, commandId, token, table: "dbo.command", keyColumn: key.Name)
+            .ConfigureAwait(false) ?? throw new DBConcurrencyException("Không đọc được command vừa lưu.");
+        RequireNonNull(command, "dbo.command");
+    }
+
+    private static void RequireNonNull(IReadOnlyDictionary<string, string?> values, string table)
+    {
+        var nullColumns = values.Where(pair => pair.Value is null).Select(pair => pair.Key).ToArray();
+        if (nullColumns.Length > 0)
+            throw new InvalidOperationException($"Bản ghi mới trong {table} còn giá trị NULL ở cột: " + string.Join(", ", nullColumns));
     }
 
     public static async Task<ResourceResult> ResourcesAsync(string root, string link, string sysId, CancellationToken token,
@@ -267,16 +309,18 @@ internal static class MenuEditor
     private static bool HasFolder(string path, string folder) => path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
         .Any(part => part.Equals(folder, StringComparison.OrdinalIgnoreCase));
 
-    private static async Task<Field[]> FieldsAsync(SqlConnection connection, SqlTransaction? transaction, CancellationToken token)
+    private static async Task<Field[]> FieldsAsync(SqlConnection connection, SqlTransaction? transaction, CancellationToken token, string table = "dbo.wcommand")
     {
-        const string sql = "SELECT c.name,t.name,c.max_length,c.is_nullable,c.is_identity,c.is_computed,CASE WHEN c.default_object_id=0 THEN 0 ELSE 1 END FROM sys.columns c JOIN sys.types t ON c.user_type_id=t.user_type_id WHERE c.object_id=OBJECT_ID('dbo.wcommand') ORDER BY c.column_id";
+        const string sql = "SELECT c.name,COALESCE(TYPE_NAME(c.system_type_id),t.name),c.max_length,c.is_nullable,c.is_identity,c.is_computed,CASE WHEN c.default_object_id=0 THEN 0 ELSE 1 END FROM sys.columns c JOIN sys.types t ON c.user_type_id=t.user_type_id WHERE c.object_id=OBJECT_ID(@table) ORDER BY c.column_id";
         await using var command = new SqlCommand(sql, connection, transaction) { CommandTimeout = 0 };
+        command.Parameters.AddWithValue("@table", table);
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         var all = new List<Field>();
         while (await reader.ReadAsync(token).ConfigureAwait(false))
             all.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt16(2), reader.GetBoolean(3),
                 reader.GetBoolean(4) || reader.GetBoolean(5) || reader.GetString(1) is "timestamp" or "rowversion", reader.GetInt32(6) == 1));
-        if (all.Count == 0) throw new InvalidOperationException("Không tìm thấy dbo.wcommand.");
+        if (all.Count == 0) throw new InvalidOperationException($"Không tìm thấy {table}.");
+        if (table != "dbo.wcommand") return all.ToArray();
         var byName = all.ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
         var ordered = PreferredFields.Where(byName.ContainsKey).Select(name => byName[name]).ToList();
         ordered.AddRange(all.Where(field => !PreferredFields.Contains(field.Name, StringComparer.OrdinalIgnoreCase)));
@@ -307,12 +351,29 @@ internal static class MenuEditor
         return (insert, values);
     }
 
+    private static string NonNullSqlLiteral(string type) => type switch
+    {
+        "nchar" or "nvarchar" or "ntext" => "N''",
+        "char" or "varchar" or "text" or "xml" => "''",
+        "bit" or "tinyint" or "smallint" or "int" or "bigint" or "decimal" or "numeric"
+            or "real" or "float" or "money" or "smallmoney" or "sql_variant" => "0",
+        "binary" or "varbinary" or "image" => "0x",
+        "date" or "datetime" or "datetime2" or "smalldatetime" => "'1900-01-01'",
+        "datetimeoffset" => "'1900-01-01T00:00:00+00:00'",
+        "time" => "'00:00:00'",
+        "uniqueidentifier" => "'00000000-0000-0000-0000-000000000000'",
+        _ => throw new InvalidOperationException($"Chưa có giá trị thay thế NULL cho kiểu SQL {type}.")
+    };
+
     private static string SqlLiteral(object? value, string type)
     {
         if (value is null or DBNull) return "NULL";
         if (value is byte[] bytes) return "0x" + Convert.ToHexString(bytes);
         if (value is bool boolean) return boolean ? "1" : "0";
-        if (value is DateTime dateTime) return QuoteLiteral(dateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+        if (value is DateTime dateTime)
+            return type is "smalldatetime" or "datetime"
+                ? TableInspection.InsertDateLiteral(dateTime, type)
+                : QuoteLiteral(dateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture));
         if (value is DateTimeOffset offset) return QuoteLiteral(offset.ToString("O", CultureInfo.InvariantCulture));
         if (value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal)
             return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "NULL";
@@ -323,10 +384,10 @@ internal static class MenuEditor
     private static string QuoteLiteral(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
 
     private static async Task<Dictionary<string, string?>?> RowAsync(SqlConnection connection, SqlTransaction? transaction, Field[] fields,
-        string id, CancellationToken token, bool lockRow = false)
+        string id, CancellationToken token, bool lockRow = false, string table = "dbo.wcommand", string keyColumn = "wmenu_id")
     {
         var hint = lockRow ? " WITH (UPDLOCK,HOLDLOCK)" : "";
-        var sql = $"SELECT {string.Join(',', fields.Select(field => Quote(field.Name)))} FROM dbo.wcommand{hint} WHERE wmenu_id=@id";
+        var sql = $"SELECT {string.Join(',', fields.Select(field => Quote(field.Name)))} FROM {table}{hint} WHERE {Quote(keyColumn)}=@id";
         await using var command = new SqlCommand(sql, connection, transaction) { CommandTimeout = 0 };
         command.Parameters.AddWithValue("@id", id);
         await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, token).ConfigureAwait(false);

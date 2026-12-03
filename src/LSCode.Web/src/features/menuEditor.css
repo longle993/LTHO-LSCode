@@ -8,9 +8,6 @@
 .menu-editor-toolbar > div:first-child { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
 .menu-editor-toolbar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-editor-toolbar span, .menu-editor-muted { color: var(--muted); font-size: 12px; }
-.menu-editor-message { @apply shrink-0 px-4 py-2 border-b border-[var(--border)] bg-[var(--surface)]; }
-.menu-editor-message.error { color: var(--error-text); }
-.menu-editor-message.success { color: var(--success); }
 .menu-editor-body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); flex: 1; min-height: 0; overflow: auto; }
 .menu-editor-form, .menu-editor-resources { min-width: 0; padding: 14px 16px; }
 .menu-editor-resources { border-left: 1px solid var(--border); background: var(--background); }

@@ -198,6 +198,7 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026
 - [x] Đổi bố cục form và panel kiểm tra, gom nút lên thanh trên.
 - [x] Nối từng bảng Dir master/detail với công cụ Cấu trúc và dữ liệu trên App DB.
 - [x] Tách tải bản ghi và tài nguyên, kiểm tra NULL trong transaction tạo menu.
+- [x] Khi lưu menu mới, ghi thêm `dbo.command` trong cùng transaction và dùng thông báo custom. Kiểm thử TDD ca lưu thành công và rollback trên LocalDB (02/12/2026).
 - [ ] Đo thời gian mở F3 và xác nhận giao diện trên WebView2 với dự án ERP thật.
 
 ## Làm mới bảng, xuất INSERT và báo lỗi — 19/11/2026
@@ -238,6 +239,8 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026
 - [x] Sửa dropdown database thành popover nổi, hiển thị App/Sys và cho Ctrl+Alt+D đổi target của tab bảng.
 - [x] Đưa Ctrl+D vào menu Tập lệnh; giữ script tạo bảng và bổ sung script xóa bảng.
 - [x] Chọn menu ERP chỉ dựng cây controller; F12 và menu chuột phải sinh script INSERT `wcommand` + `command`.
+- [x] Đồng bộ định dạng `smalldatetime` và `datetime` trong script INSERT của Menu ERP với script từ lưới dữ liệu (03/12/2026).
+- [x] Áp dụng cùng định dạng cho INSERT do Generate Update sinh từ SQL Data (03/12/2026).
 - [ ] Nghiệm thu thao tác ghi trên một database ERP sao lưu có đủ quyền; kiểm thử tự động chỉ dùng fixture cục bộ.
 
 ## Thời gian chạy query — 17/11/2026

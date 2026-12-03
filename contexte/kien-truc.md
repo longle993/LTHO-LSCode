@@ -55,6 +55,8 @@ Từ 27/11/2026, SqlRunner chỉ thêm số dòng bị ảnh hưởng khi Record
 
 Cũng từ 27/11/2026, `SqlTraceStream` xóa các ký tự UTF-16 NUL mà rowset trace để lại bên trong `TextData` dài. Đây là ký tự phân khối, nhưng clipboard Windows xem NUL đầu tiên là kết thúc `CF_UNICODETEXT`. Ngoài ra, `textarea` chuẩn hóa CRLF thành LF nên chỉ số vùng chọn không thể dùng để cắt trực tiếp chuỗi SQL gốc; sau 105 lần xuống dòng, cách cũ lệch khoảng 105 ký tự và dừng giữa dòng 106. `ProfilerTool` dùng nguyên chuỗi gốc khi chọn toàn bộ, chỉ dùng giá trị DOM khi sao chép một phần, đồng thời chuẩn hóa NUL trước khi ghi clipboard. Fixture giao diện dùng SQL 112 dòng có NUL giữa dòng 106 để ngăn cả hai lỗi quay lại. Phạm vi kiểm chứng: 120 WebView checks, 21 kiểm tra giao diện Profiler, TypeScript/Vite production build và publish Windows x64 self-contained.
 
+Từ 02/12/2026, `MenuEditor.SaveAsync` ở chế độ thêm mới ghi `wcommand` rồi sao chép các cột cùng tên sang `command` bằng `INSERT ... SELECT` trong transaction SERIALIZABLE của SYS. Cột riêng của command dùng mặc định SQL hoặc giá trị theo kiểu cơ sở. Cả hai dòng được đọc lại để kiểm tra NULL trước commit. WebView dùng `WorkbenchNotice` cho kết quả lưu và `ConfirmDialog` cho xác nhận bỏ bản nháp. Fixture LocalDB kiểm tra mapping, mặc định theo kiểu và rollback cả hai dòng khi mặc định command trả NULL.
+
 ## Tải menu ERP và Mobile
 
 Bộ dò source WebView lần theo tên cố định ở đối số đầu của `showForm`, `openForm` và `loadForm` trong Main ASPX hoặc controller .f/.xml. Cây File và tài nguyên F3 tra tên file không phân biệt hoa thường, duyệt tiếp form lồng và bỏ qua tên đã duyệt. Tên ghép hoặc truyền qua biến cần được xác định lúc chạy nên không suy ra từ source tĩnh. Luồng tạo danh mục từ mẫu giữ phạm vi file cũ.
