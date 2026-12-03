@@ -8,14 +8,15 @@ public sealed record DirPreviewDetail(string Controller, GridPreviewColumn[] Col
 public sealed record DirPreviewControl(string Kind, bool Required, bool ReadOnly, int Rows, string? Option);
 public sealed record DirPreviewTracks(int[] Widths, int Anchor);
 public sealed record DirPreviewCell(string Name, string Label, bool IsLabel, int Column, int Span,
-    string? Description = null, DirPreviewDetail? Detail = null, DirPreviewControl? Control = null, bool FullWidth = false);
+    string? Description = null, DirPreviewDetail? Detail = null, DirPreviewControl? Control = null, bool FullWidth = false,
+    bool IsBreak = false, bool IsColumnCaption = false);
 public sealed record DirPreviewCategory(string Label, int[] Widths, IReadOnlyList<DirPreviewCell[]> Rows,
     IReadOnlyList<DirPreviewTracks> RowTracks);
 public sealed record DirPreviewLayout(int[] Widths, IReadOnlyList<DirPreviewCell[]> Rows,
-    IReadOnlyList<DirPreviewCategory> Categories, IReadOnlyList<DirPreviewTracks> RowTracks);
+    IReadOnlyList<DirPreviewCategory> Categories, IReadOnlyList<DirPreviewTracks> RowTracks, DirPreviewCategory? Bottom = null);
 public sealed record ControllerPreviewView(string Name, IReadOnlyList<GridPreviewColumn> Columns, DirPreviewLayout? Layout = null);
 public sealed record XmlControllerPreview(string Kind, string Title, string Subtitle, IReadOnlyList<string?> Toolbar,
-    IReadOnlyList<ControllerPreviewView> Views)
+    IReadOnlyList<ControllerPreviewView> Views, IReadOnlyList<string>? ToolbarCommands = null)
 {
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private static readonly Regex BareField = new(@"^[\p{L}_][\p{L}\p{N}_.$]*(?:%l)?$", RegexOptions.IgnoreCase);
@@ -59,15 +60,35 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
                         return new GridPreviewColumn(entry.Name, FieldCaption(field, entry.Name), width, Numeric(field));
                     }).ToArray(),
                 isDir ? DirLayout(view, fields, includeDetails ? Detail : null) : null))
-            .Where(view => view.Columns.Count > 0 || view.Layout?.Rows.Count > 0 || view.Layout?.Categories.Count > 0).ToArray();
+            .Where(view => view.Columns.Count > 0 || view.Layout?.Rows.Count > 0 || view.Layout?.Categories.Count > 0
+                || view.Layout?.Bottom?.Rows.Count > 0).ToArray();
         var toolbar = Children(grid, "toolbar").SelectMany(section => section.Elements())
+            .Concat(grid.Elements().Where(Break))
             .Where(item => !Hidden(item))
-            .Select(item => Is(item, "separator") || Attribute(item, "id") == "-" ? null :
-                First(Caption(Child(item, "title")), Caption(Child(item, "text")), Caption(Child(item, "label")),
-                    Caption(item), Attribute(item, "label"), Attribute(item, "text"), Attribute(item, "id"),
-                    Attribute(item, "command"), Attribute(item, "name"), Attribute(item, "value")))
-            .Where(label => label != "").ToArray();
-        return new(isDir ? "dir" : "grid", Caption(Child(grid, "title")), Caption(Child(grid, "subtitle")), toolbar, views);
+            .Select(item =>
+            {
+                var command = Break(item) ? "break" : First(Attribute(item, "command"), Attribute(item, "id"), Attribute(item, "name"));
+                if (Is(item, "separator") || Attribute(item, "id") == "-" || Break(item) || Names.Equals(command, "Separate"))
+                    return (Command: command, Label: (string?)null);
+                var caption = First(Caption(Child(item, "title")), Caption(Child(item, "text")), Caption(Child(item, "label")),
+                    Caption(item), Attribute(item, "label"), Attribute(item, "text"));
+                var labelKey = First(caption, command);
+                var translated = labelKey.ToLowerInvariant() switch
+                {
+                    "toolbar.new" => "Mới",
+                    "toolbar.edit" => "Sửa",
+                    "toolbar.delete" => "Xoá",
+                    "toolbar.search" => "Tìm",
+                    "toolbar.view" => "xem",
+                    "toolbar.copy" => "Chép dữ liệu",
+                    _ => ""
+                };
+                return (Command: command, Label: First(translated, caption, Attribute(item, "id"),
+                    Attribute(item, "command"), Attribute(item, "name"), Attribute(item, "value")));
+            })
+            .Where(item => item.Label != "" || item.Command != "").ToArray();
+        return new(isDir ? "dir" : "grid", Caption(Child(grid, "title")), Caption(Child(grid, "subtitle")),
+            toolbar.Select(item => item.Label).ToArray(), views, toolbar.Select(item => item.Command).ToArray());
     }
 
     private static DirPreviewDetail ReadDetail(string controller, string? path, IReadOnlyDictionary<string, string>? buffers)
@@ -114,9 +135,15 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
         var categoryTracks = categories.ToLookup(category => Attribute(category, "index"), Names);
         var rows = new Dictionary<string, List<DirPreviewCell[]>>(Names) { [""] = [] };
         var tracks = new Dictionary<string, List<DirPreviewTracks>>(Names) { [""] = [] };
-        foreach (var item in Children(view, "item").Where(item => !Hidden(item)))
+        foreach (var item in view.Elements().Where(item => (Is(item, "item") || Break(item)) && !Hidden(item)))
         {
             var value = Attribute(item, "value");
+            if (Break(item) || item.Elements().Any(Break) || BreakMarkup(value))
+            {
+                rows[""].Add([new DirPreviewCell("", "", false, 1, 1, FullWidth: true, IsBreak: true)]);
+                tracks[""].Add(new(currentWidths, -1));
+                continue;
+            }
             var mask = XmlViewWidths.LayoutMask.Match(value);
             if (!mask.Success)
             {
@@ -126,14 +153,18 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
             }
             var slots = mask.Groups["slots"].Value;
             var references = value[mask.Length..].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var category = references.Take(slots.Count(slot => slot == '1')).Select(token => DirReference.Match(token))
+            var index = references.Take(slots.Count(slot => slot == '1')).Select(token => DirReference.Match(token))
                 .Where(reference => reference.Success)
                 .Select(reference => fields[XmlViewWidths.FieldName(reference.Groups["name"].Value)].FirstOrDefault())
-                .OfType<XElement>().Select(field => Attribute(field, "categoryIndex")).FirstOrDefault(categoryTracks.Contains) ?? "";
+                .OfType<XElement>().Select(field => Attribute(field, "categoryIndex"))
+                .FirstOrDefault() ?? "";
+            var category = index == "-1" || categoryTracks.Contains(index) ? index : "";
             var cells = XmlViewWidths.Spans(slots).Zip(references, (span, token) => (span, token))
                 .Select(entry =>
                 {
                     var reference = DirReference.Match(entry.token);
+                    if (BreakMarkup(entry.token))
+                        return new DirPreviewCell("", "", false, entry.span.Start + 1, entry.span.Length, IsBreak: true);
                     if (!reference.Success)
                         return new DirPreviewCell(entry.token, entry.token, false, entry.span.Start + 1, entry.span.Length, entry.token);
                     var name = XmlViewWidths.FieldName(reference.Groups["name"].Value);
@@ -152,10 +183,14 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
                     var span = detail is not null && items is not null && int.TryParse(Attribute(items, "row"), out var row) && row > 0
                         ? Math.Min(row, Math.Max(1, Math.Max(categoryWidthCount, slots.Length) - entry.span.Start)) : entry.span.Length;
                     var label = DirLabel(field, name);
+                    var description = part.Length > 0 && !isLabel ? First(Caption(Child(field, "footer")), label) : null;
+                    if (description is not null && BreakMarkup(description))
+                        return new DirPreviewCell(name, "", false, entry.span.Start + 1, entry.span.Length, IsBreak: true);
+                    var columnCaption = description is null ? null : DirColumnCaption(description);
                     return new DirPreviewCell(name, label, isLabel, entry.span.Start + 1, span,
-                        part.Length > 0 && !isLabel ? First(Caption(Child(field, "footer")), label) : null,
+                        columnCaption ?? description,
                         detail, part.Length == 0 && detail is null ? Control(field) : null,
-                        FullWidth: detail is not null && references.Length == 1);
+                        FullWidth: detail is not null && references.Length == 1, IsColumnCaption: columnCaption is not null);
                 }).OfType<DirPreviewCell>().ToArray();
             if (!rows.TryGetValue(category, out var group))
             {
@@ -167,11 +202,10 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
             var configured = categoryNode is null ? currentWidths : ReadWidths(Attribute(categoryNode, "columns"));
             tracks[category].Add(Tracks(configured, slots.Length, cells, categoryNode ?? view));
         }
-        return new(tracks[""].FirstOrDefault()?.Widths ?? currentWidths, rows[""], categories.Select(category =>
+        DirPreviewCategory Group(string index, XElement? category)
         {
-            var index = Attribute(category, "index");
-            var configured = ReadWidths(Attribute(category, "columns"));
-            var label = First(Caption(Child(category, "header")), index);
+            var configured = category is null ? currentWidths : ReadWidths(Attribute(category, "columns"));
+            var label = category is null || index == "-1" ? "" : First(Caption(Child(category, "header")), index);
             if (rows.TryGetValue(index, out var group))
                 return new DirPreviewCategory(label, tracks[index][0].Widths, group, tracks[index]);
             var fallback = fields.SelectMany(field => field).Where(field => !Hidden(field) &&
@@ -184,9 +218,29 @@ public sealed record XmlControllerPreview(string Kind, string Title, string Subt
                         new DirPreviewCell(name, caption, false, 2, 1, Control: Control(field)) };
                 }).ToArray();
             int[] fallbackWidths = configured.Length >= 2 ? configured : [120, 160];
-            var fallbackTracks = fallback.Select(row => Tracks(fallbackWidths, 2, row, category)).ToArray();
+            var fallbackTracks = fallback.Select(row => Tracks(fallbackWidths, 2, row, category ?? view)).ToArray();
             return new DirPreviewCategory(label, fallbackWidths, fallback, fallbackTracks);
-        }).ToArray(), tracks[""]);
+        }
+        var bottom = rows.ContainsKey("-1") || categoryTracks.Contains("-1") ? Group("-1", categoryTracks["-1"].FirstOrDefault()) : null;
+        return new(tracks[""].FirstOrDefault()?.Widths ?? currentWidths, rows[""],
+            categories.Where(category => Attribute(category, "index") != "-1")
+                .Select(category => Group(Attribute(category, "index"), category)).ToArray(),
+            tracks[""], bottom?.Rows.Count > 0 ? bottom : null);
+    }
+
+    private static bool Break(XElement node) => Is(node, "div") &&
+        Attribute(node, "class").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("Break", Names);
+
+    private static bool BreakMarkup(string value) =>
+        Regex.IsMatch(value, """^\s*<div\b[^>]*\bclass\s*=\s*(['"])[^'"]*\bBreak\b[^'"]*\1[^>]*(?:/>|>\s*</div>)\s*$""",
+            RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
+
+    private static string? DirColumnCaption(string value)
+    {
+        var match = Regex.Match(value,
+            """^\s*<div\b[^>]*\sclass\s*=\s*(['"])[^'"]*\bLabelDescription\b[^'"]*\1[^>]*>(?<text>[^<]*)</div>\s*$""",
+            RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
+        return match.Success ? System.Net.WebUtility.HtmlDecode(match.Groups["text"].Value).Trim() : null;
     }
 
     private static DirPreviewTracks Tracks(int[] configured, int slots, DirPreviewCell[] cells, XElement source)

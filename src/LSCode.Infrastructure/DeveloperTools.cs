@@ -301,7 +301,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                         ProjectFileActions.RecordHistory(actionProject, S("path"));
                         return true;
                     }
-                    if (method == "project.refreshConfig") return await ProjectFileActions.RefreshConfigAsync(actionProject, ct);
+                    if (method == "project.refreshConfig") return await ProjectFileActions.RefreshConfigAsync(actionProject, ct, S("path"));
                     var structureFolder = ProjectFileActions.StructureFolder(actionProject);
                     if (method == "project.structure.preview")
                         return new { path = structureFolder, count = ProjectFileActions.StructureFiles(structureFolder).Count() };

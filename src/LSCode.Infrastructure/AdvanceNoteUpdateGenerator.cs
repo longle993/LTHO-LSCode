@@ -45,7 +45,7 @@ public static class AdvanceNoteUpdateGenerator
         var token = Guid.NewGuid().ToString("N")[..12];
         var name = SafeName(item.Title);
         if (name.Length > 60) name = name[..60].TrimEnd('.', ' ');
-        var package = Path.Combine(updatePath, $"Update-{DateTime.Now:yyyyMMdd-HHmmss}-{name}-{token}");
+        var package = Path.Combine(updatePath, $"{SafeName(Environment.MachineName)}-Update-{DateTime.Now:yyyyMMdd-HHmmss}-{name}-{token}");
         var staging = Path.Combine(updatePath, ".lscode-update-" + token);
         var scriptFiles = new List<string>();
         Directory.CreateDirectory(staging);

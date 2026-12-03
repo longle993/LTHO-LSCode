@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { Search } from "lucide-react";
+import { Copy, Download, Eye, FileOutput, Lock, Pencil, Plus, Printer, Save, Search, Trash2, Upload } from "lucide-react";
 import { request } from "../bridge";
 import { Modal, Select } from "../ui";
 import { xmlIncludeBuffers } from "../editor";
@@ -9,17 +9,20 @@ type DirControl = { kind: "text" | "boolean" | "date" | "number" | "multiline" |
   required: boolean; readOnly: boolean; rows: number; option?: string | null };
 type DirCell = { name: string; label: string; isLabel: boolean; column: number; span: number;
   description?: string | null; detail?: { controller: string; columns: Column[]; error?: string | null } | null;
-  control?: DirControl | null; fullWidth?: boolean };
+  control?: DirControl | null; fullWidth?: boolean; isBreak?: boolean; isColumnCaption?: boolean };
 type DirTracks = { widths: number[]; anchor: number };
 type DirRows = { widths: number[]; rows: DirCell[][]; rowTracks?: DirTracks[] };
-type DirLayout = DirRows & { categories?: (DirRows & { label: string })[] };
+type DirLayout = DirRows & { categories?: (DirRows & { label: string })[]; bottom?: DirRows | null };
 type Preview = {
   kind: "grid" | "dir";
   title: string;
   subtitle: string;
   toolbar: (string | null)[];
+  toolbarCommands?: string[];
   views: { name: string; columns: Column[]; layout: DirLayout | null }[];
 };
+const toolbarIcons = { new: Plus, edit: Pencil, delete: Trash2, search: Search, view: Eye, copy: Copy, clone: Copy,
+  importdata: Upload, download: Download, export: FileOutput, freeze: Lock, print: Printer, save: Save };
 
 function PreviewTable({ columns, label }: { columns: Column[]; label: string }) {
   return <table aria-label={label} style={{ width: columns.reduce((sum, column) => sum + column.width, 30) }}>
@@ -53,16 +56,20 @@ function PreviewDirControl({ cell }: { cell: DirCell }) {
 
 function PreviewDirRows({ widths, rows, rowTracks }: DirRows) {
   return rows.map((row, index) => {
+    if (row.length === 1 && row[0].isBreak) return <hr className="erp-preview-break" key={index} />;
     const geometry = rowTracks?.[index] ?? { widths, anchor: -1 };
     const full = row.length === 1 && row[0].fullWidth;
     const gridTemplateColumns = full ? "minmax(0, 1fr)" : geometry.widths
       .map((width, column) => column === geometry.anchor ? "minmax(40px, 1fr)" : width + "px").join(" ");
     const minWidth = full ? 0 : geometry.widths.reduce((sum, width, column) => sum + (column === geometry.anchor ? 40 : width), 0);
-    return <div key={index} className={"dir-preview-row" + (full ? " dir-preview-row-full" : "")}
+    const captionsOnly = row.length > 0 && row.every(cell => cell.isColumnCaption);
+    return <div key={index} className={"dir-preview-row" + (full ? " dir-preview-row-full" : "") +
+      (captionsOnly ? " dir-preview-caption-row" : "")}
       style={{ gridTemplateColumns, minWidth }}>
       {row.map((cell) => <div key={cell.column} className={cell.isLabel ? "dir-preview-label" : "dir-preview-field"}
         style={{ gridColumn: full ? "1" : cell.column + " / span " + cell.span }} title={cell.description ?? cell.label}>
-        {cell.description != null ? <span className="dir-preview-description">{cell.description}</span> :
+        {cell.isBreak ? <hr className="erp-preview-break" /> :
+          cell.description != null ? <span className={cell.isColumnCaption ? "dir-preview-column-caption" : "dir-preview-description"}>{cell.description}</span> :
           cell.isLabel ? cell.label : cell.detail ? <div className="dir-preview-detail">
             <strong>{cell.label}</strong>
             {cell.detail.columns.length ? <div className="grid-preview-scroll" tabIndex={0}
@@ -105,6 +112,9 @@ function PreviewDirLayout({ layout }: { layout: DirLayout }) {
           <p className="grid-preview-empty">Nhóm này chưa khai báo dòng hoặc trường để xem trước.</p>}
       </div>
     </div>}
+  {layout.bottom && <div className="grid-preview-scroll dir-preview-bottom" tabIndex={0} role="region" aria-label="Phần dưới cùng của Dir">
+      <div className="dir-preview-layout"><PreviewDirRows {...layout.bottom} /></div>
+    </div>}
   </>;
 }
 
@@ -139,9 +149,18 @@ export function ControllerPreview({ text, path, onClose }: { text: string; path:
                 {preview.subtitle && <p>{preview.subtitle}</p>}
               </header>}
               {preview.toolbar.length > 0 && <div className="grid-preview-toolbar" aria-label="Thanh công cụ">
-                {preview.toolbar.map((label, index) => label === null ?
-                  <span className="grid-preview-separator" key={index} aria-hidden="true" /> :
-                  <span key={index}>{label}</span>)}
+                {preview.toolbar.map((label, index) => {
+                  const command = preview.toolbarCommands?.[index]?.toLowerCase();
+                  if (command === "break") return <hr className="erp-preview-break" key={index} />;
+                  if (command === "separate") return <span key={index} aria-hidden="true">|</span>;
+                  if (label === null) return <span className="grid-preview-separator" key={index} aria-hidden="true" />;
+                  const Icon = command ? toolbarIcons[command as keyof typeof toolbarIcons] : undefined;
+                  const iconOnly = command === "importdata" || command === "download" || command === "export" || command === "freeze";
+                  return <span className="erp-preview-toolbar-item" key={index} title={label}
+                    aria-label={iconOnly ? label : undefined}>
+                    {Icon && <Icon size={15} aria-hidden="true" />}{!iconOnly && label}
+                  </span>;
+                })}
               </div>}
               {layout ? <PreviewDirLayout key={selected} layout={layout} /> : columns.length ? <div className="grid-preview-scroll" tabIndex={0} role="region" aria-label="Bố cục cột Grid">
                 <PreviewTable columns={columns} label={preview.title || "Bố cục Grid"} />

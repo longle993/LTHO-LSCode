@@ -3,12 +3,14 @@ import logo from "../../../assets/logo2.png";
 import { request, native, subscribe, notifyWindowReady } from "./bridge";
 import type { Bootstrap } from "./bridge";
 import { ProjectDialog } from "./features/ProjectDialog";
+import { WelcomeFlow } from "./features/WelcomeFlow";
 const load = () => import("./App");
 const App = lazy(load);
 
 function StartupSplash({ label }: { label: string }) {
   return (
     <div className="startup-splash before:animate-studio-layer after:animate-studio-layer motion-reduce:before:animate-none motion-reduce:after:animate-none" role="status">
+      <WelcomeFlow startup />
       <div className="startup-lockup animate-studio-enter motion-reduce:animate-none">
         <div className="startup-brand">
           <img className="app-logo" src={logo} alt="" />

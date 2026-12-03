@@ -24,6 +24,7 @@ await page.addInitScript(()=>{
   const fixtureProject={id:'fixture',name:'Dự án thử UI',code:'Dự án thử UI',title:'Dự án thử UI',active:true,server:'.',database:'Fixture_App',sourcePath:projectRoot};
   const otherProject={id:'other',name:'Dự án lịch sử',code:'Dự án lịch sử',title:'Dự án lịch sử',active:true,server:'.',database:'Other_App',sourcePath:'C:\\Other'};
   const requestFixture=new URLSearchParams(location.search).has('requestFixture');
+  const gotoFixture=new URLSearchParams(location.search).has('gotoFixture');
   if(requestFixture){
     localStorage.setItem('lscode.qlyc.roster',[
       'ma_bp\tma_nv\tten_nv','LTHO\tDEV01\tNhân viên A','LTHO\tDEV02\tNhân viên B','FSD\tDEV03\tNhân viên C',
@@ -66,6 +67,10 @@ await page.addInitScript(()=>{
         const {id,path}=request.payload;
         history.set(id,[...new Set([path,...(history.get(id)??[])])]);result=true;break;
       }
+      case 'advanceNote.load':result={projectId:request.payload.projectId,items:[],filePath:''};break;
+      case 'advanceNote.save':result={...request.payload,filePath:''};break;
+      case 'advanceNote.generateUpdate':result={outputPath:projectRoot+'\\TEST-PC-Update-Fixture',
+        fileCount:request.payload.item.sourceFiles.length,scriptFiles:[]};break;
       case 'project.refreshConfig':result=projectRoot+'\\web.config';break;
       case 'project.structure.preview':result={path:projectRoot+'\\Controller\\Structure\\App',count:2};break;
       case 'project.structure.clear':result=2;break;
@@ -197,7 +202,8 @@ await page.addInitScript(()=>{
           ? Array.from({length:window.__bulkOpenCount},(_,index)=>doc('open-'+(++serial),'<root>bulk-'+index+'</root>','bulk-'+index+'.xml',projectRoot+'\\bulk-'+index+'.xml'))
           : entityFixture
             ? [doc('open-'+(++serial),entityMainText,'entity-main.xml',entityMainPath)]
-            : [doc('open-'+(++serial),'<root>Tiếng Việt</root>')];break;
+            : [doc('open-'+(++serial),'<root>Tiếng Việt</root>','fixture.xml',
+              gotoFixture ? projectRoot+'\\App_Data\\Controllers\\Dir\\fixture.xml' : undefined)];break;
       }
       case 'document.open':{
         const requested=request.payload.path;
@@ -286,9 +292,10 @@ await page.addInitScript(()=>{
             [{line:2,column:2,message:"Field 'missing' đã khai báo nhưng chưa có trong <views>."}]:[]};
         break;
       }
+      case 'xml.controllerInfo':result={kind:'Dir',type:'',table:'fixture_table',key:'code',order:'code',procedures:[]};break;
       case 'xml.controllerPreview':
         if (window.__typedPreview) {
-          result={kind:'dir',title:'Bố cục Dir mẫu',toolbar:[],views:[{name:'Dir',columns:[],layout:{
+          result={kind:'dir',title:'Bố cục Dir mẫu',toolbar:['Mới',null,'Kết xuất'],toolbarCommands:['New','break','Export'],views:[{name:'Dir',columns:[],layout:{
             widths:[130,200],rows:[
               [{name:'active',label:'Đang dùng',isLabel:true,column:1,span:1},
                 {name:'active',label:'Đang dùng',column:2,span:1,control:{kind:'boolean'}}],
@@ -296,8 +303,12 @@ await page.addInitScript(()=>{
                 {name:'start',label:'Ngày hiệu lực',column:2,span:1,control:{kind:'date',required:true}}],
               [{name:'note',label:'Ghi chú',isLabel:true,column:1,span:1},
                 {name:'note',label:'Ghi chú',column:2,span:1,control:{kind:'multiline',rows:3}}],
+              [{name:'divider',label:'',column:1,span:2,isBreak:true}],
+              [{name:'foreign',label:'',column:1,span:1,description:'Ngoại tệ',isColumnCaption:true},
+                {name:'base',label:'',column:2,span:1,description:'Hạch toán',isColumnCaption:true}],
             ],rowTracks:[{widths:[130,200],anchor:-1},{widths:[110,240],anchor:-1},{widths:[110,240],anchor:-1}],
-            categories:[],
+            categories:[{label:'Nhóm mẫu',widths:[130,200],rows:[[{name:'sample',label:'Trường mẫu',isLabel:true,column:1,span:1}]]}],
+            bottom:{widths:[130,200],rows:[[{name:'last',label:'Dòng cuối',isLabel:true,column:1,span:1}]]},
           }}]};
           break;
         }
@@ -315,7 +326,9 @@ await page.addInitScript(()=>{
           [{name:'allowance',label:'Mức phụ cấp',column:1,span:1}]
         ]}]}}]
       } : {kind:'grid',title:'Cập nhật thông tin lương nhân viên',subtitle:'Cập nhật thông tin lương, tài khoản ngân hàng…',
-        toolbar:['Sửa','Tìm','Xem'],views:[{name:'Grid',columns:[{name:'ma_nv',label:'Mã nhân viên',width:110},
+        toolbar:['Mới','Sửa','Xoá',null,'Tìm','xem','Chép dữ liệu'],
+        toolbarCommands:['New','Edit','Delete','Separate','Search','View','Copy'],
+        views:[{name:'Grid',columns:[{name:'ma_nv',label:'Mã nhân viên',width:110},
           {name:'ten',label:'Họ và tên',width:160},{name:'ma_bp',label:'Bộ phận',width:240}]}]};break;
       case 'schema.objects':result={columns:['Schema','Name','Type','Id'],rows:[['dbo','DanhMuc','USER_TABLE','1']]};break;
       case 'table.names':result={columns:['Schema','Name'],rows:[['dbo','DanhMuc']]};break;
@@ -388,7 +401,9 @@ await page.addInitScript(()=>{
       default:error={code:'fixture',message:'Fixture không hỗ trợ '+request.method};
     }
     const reply=()=>listeners.forEach(fn=>fn({data:{protocolVersion:1,requestId:request.requestId,result,error}}));
-    if (request.method==='workspace.search'&&window.__holdSearchResults) {
+    if (request.method==='studio.bootstrap'&&new URLSearchParams(location.search).has('startupFlowFixture')&&request.payload.deferSnippets) {
+      window.__releaseStartupFlow=reply;
+    } else if (request.method==='workspace.search'&&window.__holdSearchResults) {
       window.__releaseSearchResults=reply;
       setTimeout(()=>listeners.forEach(fn=>fn({data:{type:'workspace.search.progress',requestId:request.requestId,hits:result}})),10);
     } else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
@@ -876,8 +891,89 @@ try{
   if(process.argv.includes('--request-tracking-regression'))testUrl.searchParams.set('requestFixture','1');
   if(process.argv.includes('--ghost-text-regression'))testUrl.searchParams.set('ghostFixture','1');
   if(process.argv.includes('--studio-kinds-regression'))testUrl.searchParams.set('studioKindsFixture','1');
-  await page.goto(testUrl.toString());await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
-  if(process.argv.includes('--editor-scroll-regression')){
+  if(process.argv.includes('--editor-goto-regression'))testUrl.searchParams.set('gotoFixture','1');
+  const flowRegression=process.argv.includes('--welcome-flow-regression');
+  if(flowRegression)testUrl.searchParams.set('startupFlowFixture','1');
+  await page.goto(testUrl.toString());
+  if(flowRegression){
+    const startup=page.locator('.startup-splash .welcome-flow');
+    await startup.waitFor();
+    await page.waitForFunction(()=>typeof window.__releaseStartupFlow==='function');
+    const initial=await startup.evaluate(element=>element.toDataURL());
+    await page.mouse.move(520,400);
+    await page.mouse.move(1030,650,{steps:20});
+    await page.waitForFunction(initial=>document.querySelector('.startup-splash canvas').toDataURL()!==initial,initial);
+    await page.screenshot({path:out+'/startup-flow.png'});
+    await page.evaluate(()=>window.__releaseStartupFlow());
+    await startup.waitFor({state:'detached'});
+    check(true,'Startup particles respond before the project picker and unmount after bootstrap');
+  }
+  await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
+  if(flowRegression){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    const canvas=page.locator('.welcome-flow');
+    const welcome=page.locator('.welcome');
+    await canvas.waitFor();
+    const pixels=()=>canvas.evaluate(element=>element.toDataURL());
+    const start=await pixels();
+    const area=await welcome.boundingBox();
+    const move=()=>page.mouse.move(area.x+area.width*.81,area.y+area.height*.65,{steps:10});
+    await page.mouse.move(area.x+area.width*.6,area.y+area.height*.35);
+    await move();
+    await page.waitForFunction(start=>document.querySelector('.welcome-flow').toDataURL()!==start,start);
+    await page.screenshot({path:out+'/welcome-flow.png'});
+    await page.waitForFunction(start=>document.querySelector('.welcome-flow').toDataURL()===start,start);
+    check(true,'Welcome particles react to movement and settle back to the idle field');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.mouse.move(area.x+area.width*.6,area.y+area.height*.35);
+    await move();
+    check(await pixels()===start,'Reduced motion keeps welcome particles still');
+    await page.setViewportSize({width:375,height:800});
+    await page.getByRole('button',{name:'Ẩn không gian dự án',exact:true}).click();
+    check(await canvas.evaluate(el=>el.getBoundingClientRect().right<=innerWidth),'Welcome flow fits at 375px');
+    await page.screenshot({path:out+'/welcome-flow-narrow.png'});
+    await page.setViewportSize({width:1440,height:1000});
+    await welcome.getByRole('button',{name:'SQL mới',exact:true}).click();
+    await canvas.waitFor({state:'detached'});
+    check(errors.length===0,'Opening an editor removes the welcome effect without browser errors');
+  } else if(process.argv.includes('--editor-goto-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Mở file',exact:true}).first().click();
+    await page.getByRole('tab',{name:'fixture.xml',exact:true}).waitFor();
+    const info=page.getByRole('button',{name:'Thông tin source',exact:true});
+    await info.click();
+    await page.getByRole('region',{name:'Thông tin source'}).getByText('fixture_table',{exact:true}).waitFor();
+    await info.click();
+    await page.getByRole('region',{name:'Thông tin source'}).waitFor({state:'detached'});
+    check(true,'The same information icon opens and closes source info');
+    const editor=page.locator('.editor-group.focused .monaco-editor').first();
+    await editor.click({position:{x:110,y:24}});
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('<!DOCTYPE dir [<!ENTITY demo SYSTEM "fixture.ent">]>\n<dir>\n<toolbar>\n<button id="New"/>\n</toolbar>\n<fields>\n<field name="code"/>\n</fields>\n<queries><query id="Load"/></queries>\n</dir>');
+    await page.keyboard.press('Control+g');
+    const goto=page.getByRole('dialog',{name:'Go to'});
+    const tags=goto.getByRole('listbox',{name:'Tag',exact:true});
+    const details=goto.getByRole('listbox',{name:'Detail',exact:true});
+    check(await tags.getByRole('option',{selected:true}).textContent()==='fields','GoTo prioritizes fields ahead of toolbar');
+    await tags.press('t');
+    await tags.press('ArrowRight');
+    await details.press('ArrowDown');
+    check(await details.getByRole('option',{selected:true}).textContent()==='End','GoTo selects a detail with the keyboard');
+    await details.press('Enter');
+    await goto.waitFor({state:'detached'});
+    await page.waitForFunction(()=>!!document.querySelector('.monaco-editor .selected-text'));
+    await page.keyboard.press('Control+g');
+    check(await details.getByRole('option',{selected:true}).textContent()==='End','GoTo restores the last successful selection');
+    await tags.press('e');
+    await details.getByRole('option',{name:'demo',exact:true}).waitFor();
+    await tags.press('q');
+    await details.getByRole('option',{name:'Load',exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await goto.waitFor({state:'detached'});
+    check(true,'GoTo exposes entity declarations and Escape closes the dialog');
+  } else if(process.argv.includes('--editor-scroll-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
     await page.getByRole('button',{name:'SQL mới',exact:true}).click();
@@ -935,6 +1031,62 @@ try{
     check(await speed.evaluate(element=>element.getBoundingClientRect().right<=innerWidth),
       'Wheel speed control fits at 375 px');
     await page.screenshot({path:out+'/editor-wheel-settings-375.png',animations:'disabled'});
+  } else if(process.argv.includes('--advance-note-regression')){
+  await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+  await page.locator('dialog').waitFor({state:'detached'});
+  await page.getByRole('button',{name:'Lệnh',exact:true}).click();
+  await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill('Generate Update');
+  await page.getByRole('dialog').getByRole('button',{name:/^Generate Update/}).click();
+  const panel=page.getByRole('tabpanel',{name:'Generate Update'});
+  await panel.getByRole('button',{name:'Thêm',exact:true}).click();
+  const filePath=panel.getByRole('textbox',{name:'File Path',exact:true});
+  const firstPath='C:\\Fixture\\fixture.xml',secondPath='C:\\Fixture\\long.sql';
+  await filePath.fill(firstPath);
+  await filePath.press('End');
+  await filePath.press('Enter');
+  check(await filePath.inputValue()===firstPath+'\n','Generate Update preserves a trailing newline while typing');
+  await page.keyboard.insertText(secondPath);
+  check(await filePath.inputValue()===firstPath+'\n'+secondPath,'Generate Update accepts the next source path on its own line');
+  await panel.getByRole('button',{name:'Sửa tiêu đề',exact:true}).click();
+  const title=panel.getByRole('textbox',{name:'Tiêu đề yêu cầu',exact:true});
+  await title.fill('Fixture blur');
+  await title.press('Tab');
+  await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='advanceNote.save'&&
+    call.payload.items[0].title==='Fixture blur'&&call.payload.items[0].sourceFiles.length===2));
+  check(true,'Blurring the Generate Update title saves the full request');
+  await panel.getByRole('button',{name:'Sửa tiêu đề',exact:true}).click();
+  await title.fill('Fixture Ctrl+S');
+  await title.press('Control+s');
+  await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='advanceNote.save'&&
+    call.payload.items[0].title==='Fixture Ctrl+S'));
+  check(true,'Ctrl+S saves Generate Update while its title has focus');
+  await title.fill('Fixture generated');
+  await panel.getByRole('button',{name:'Generate Update',exact:true}).click();
+  await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='advanceNote.generateUpdate'&&
+    call.payload.item.title==='Fixture generated'&&call.payload.item.sourceFiles.length===2));
+  const output=panel.getByRole('textbox',{name:'Đường dẫn gói update',exact:true});
+  await output.waitFor();
+  check((await output.inputValue()).endsWith('TEST-PC-Update-Fixture'),'Generating while editing uses the saved title and shows the package path');
+  await panel.getByRole('button',{name:'Mở thư mục',exact:true}).click();
+  const outputPath=await output.inputValue();
+  await page.waitForFunction(path=>window.__nativeCalls.some(call=>call.method==='workspace.reveal'&&call.payload.path===path),outputPath);
+  await panel.getByRole('button',{name:'Xóa',exact:true}).click();
+  await page.getByRole('dialog',{name:'Xóa yêu cầu?',exact:true}).getByRole('button',{name:'Hủy',exact:true}).click();
+  check(await panel.getByRole('heading',{name:'Fixture generated',exact:true}).isVisible(),'Canceling the themed delete confirmation preserves the request');
+  const positions=await panel.locator('.advance-note').evaluate(element=>
+    [...element.children].filter(child=>child.matches('.advance-note-list, .advance-note-detail, .advance-note-source')).map(child=>child.getBoundingClientRect().left));
+  check(positions.length===3&&positions[0]<positions[1]&&positions[1]<positions[2],'Source ERP occupies the rightmost column');
+  await page.screenshot({path:out+'/generate-update-layout.png',animations:'disabled'});
+  await page.getByRole('button',{name:'Đóng thông báo',exact:true}).click();
+  await page.getByRole('button',{name:'Ẩn không gian dự án',exact:true}).click();
+  await page.setViewportSize({width:375,height:700});
+  check(await panel.locator('.advance-note').evaluate(element=>element.scrollWidth<=element.clientWidth+1),
+    'Generate Update fits inside the workspace at 375 px');
+  check(await panel.locator('.advance-note-detail').evaluate(element=>
+    element.querySelector('.advance-note-actions').getBoundingClientRect().bottom<=
+      element.querySelector('.advance-note-output').getBoundingClientRect().top),
+    'Generate Update actions stay above the output path at 375 px');
+  await page.screenshot({path:out+'/generate-update-layout-375.png',animations:'disabled'});
   } else if(process.argv.includes('--erp-menu-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.getByRole('button',{name:'Chức năng',exact:true}).click();
@@ -1561,6 +1713,9 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     const grid=page.getByRole('dialog',{name:'Xem trước Grid',exact:true});
     const columns=grid.getByRole('columnheader');
     await columns.first().waitFor();
+    check((await grid.locator('.grid-preview-toolbar > *').allTextContents()).join(',')===
+      'Mới,Sửa,Xoá,|,Tìm,xem,Chép dữ liệu',
+      'Grid preview shows the Vietnamese toolbar captions and the pipe separator in order');
     check((await columns.allTextContents()).filter(Boolean).join('|')==='Mã nhân viên|Họ và tên|Bộ phận'&&
       await columns.first().evaluate(cell=>cell.getAttribute('aria-label')==='Số thứ tự'),
       'Grid preview keeps the declared column order after the row number');
@@ -1579,6 +1734,15 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
       'Dir preview uses date and multiline controls');
     check(await dir.locator('.dir-preview-row').nth(1).evaluate(row=>row.style.gridTemplateColumns.includes('240px')),
       'Dir preview applies widths from the active width declaration');
+    check(await dir.locator('.grid-preview-toolbar .erp-preview-break').count()===1 &&
+      await dir.locator('.erp-preview-toolbar-item svg').count()===2,
+      'Green toolbar shows icons and a full-width horizontal Break');
+    check(await dir.locator('.dir-preview-layout hr').count()===1 &&
+      (await dir.locator('.dir-preview-caption-row .dir-preview-column-caption').allTextContents()).join('|')==='Ngoại tệ|Hạch toán',
+      'Dir footer uses a rule and displays plain currency captions');
+    check(await dir.getByText('Dòng cuối',{exact:true}).evaluate(element=>
+      element.getBoundingClientRect().top>document.querySelector('.dir-preview-tabs').getBoundingClientRect().bottom),
+      'Dir category -1 displays below the category tabs');
     await dir.screenshot({path:out+'/dir-preview-controls.png',animations:'disabled'});
     await page.setViewportSize({width:375,height:800});
     await dir.screenshot({path:out+'/dir-preview-controls-narrow.png',animations:'disabled'});

@@ -1,5 +1,4 @@
-import { BadgeInfo, Database, KeyRound, ListOrdered, PanelTopClose, Table2 } from "lucide-react";
-import { IconButton } from "../ui";
+import { BadgeInfo, Database, KeyRound, ListOrdered, Table2 } from "lucide-react";
 
 export type ControllerSourceInfo = {
   kind: string;
@@ -10,11 +9,10 @@ export type ControllerSourceInfo = {
   procedures: string[];
 };
 
-export function ControllerInfoPanel({ info, menuType, onCopy, onCollapse }: {
+export function ControllerInfoPanel({ info, menuType, onCopy }: {
   info: ControllerSourceInfo;
   menuType?: string;
   onCopy: (value: string) => void;
-  onCollapse: () => void;
 }) {
   const fields = [
     { label: "Bảng", value: info.table, icon: <Table2 size={14} /> },
@@ -44,6 +42,5 @@ export function ControllerInfoPanel({ info, menuType, onCopy, onCollapse }: {
       {fields.length === 0 && procedures.length === 0 &&
         <span className="controller-info-empty">Chưa nhận diện được bảng, khóa, sắp xếp{showProcedures ? " hoặc store" : ""}.</span>}
     </div>
-    <IconButton label="Thu nhỏ thông tin source" onClick={onCollapse}><PanelTopClose size={16} /></IconButton>
   </section>;
 }

@@ -1,5 +1,29 @@
 # Kế hoạch và nghiệm thu
 
+## Hiệu ứng nền màn chào — 03/12/2026
+
+- [x] Đối chiếu clip, thêm trường hạt Canvas 2D theo con trỏ và giữ nút thao tác tại màn chào.
+- [x] Playwright đạt kiểm tra vệt chuyển động, giảm chuyển động, bố cục 375 px và mở editor. Build, kiểm thử .NET và smoke WebView2 đạt. Publish Windows x64 vào `artifacts/publish-webview/welcome-flow`.
+- [x] Nội suy luồng theo khung hình và thêm hiệu ứng ở màn khởi động WPF lẫn màn tải WebView.
+- [x] Kiểm thử lớp hạt WPF với điểm chuột giả lập, kiểm thử Playwright cho màn tải và màn chào, chạy bộ .NET và smoke WebView2. Publish Windows x64 vào `artifacts/publish-webview/startup-flow`.
+
+## Giao diện thành phố 3D — lịch sử ngày 03/12/2026 (đã gỡ)
+
+- [x] Chốt ô bật/tắt và lựa chọn thành phố trong Cài đặt. Đặt cảnh ở màn chào để vùng soạn thảo và công cụ vẫn dành cho công việc.
+- [x] Hoàn thiện hai cảnh Three.js, chuyển động xe, giảm chuyển động và xử lý vòng đời WebGL.
+- [x] Đối soát lưu cài đặt native, 168 kiểm tra WebView và 169 kiểm tra Core. Smoke WebView2 đạt.
+- [x] Playwright đạt 11 kiểm tra, gồm chuyển động trong cả hai cảnh, giảm chuyển động, xử lý mất WebGL và bố cục 375 px. Đối chiếu ảnh chụp và chạy lại smoke từ EXE Windows x64 trong `artifacts/publish-webview/city-theme` với cấu hình mẫu bật cảnh Đà Lạt.
+
+## Generate Update và xem source ERP — 03/12/2026
+
+- [x] So sánh mở rộng form hiện có với dựng lại màn hình. Giữ control LSCode, tách ba cột ở màn rộng và xếp dọc ở màn hẹp.
+- [x] Chỉnh luồng soạn, lưu, sinh gói và thông báo Generate Update.
+- [x] Đối chiếu FcodeViewer, chỉnh Làm mới web.config, GoTo Tag/Detail và nút thông tin source.
+- [x] Đối chiếu HTML/CSS mẫu, chỉnh Break, toolbar Green và thứ tự nhóm Dir.
+- [x] Cập nhật sáu nhãn toolbar Grid/Dir và dấu phân cách riêng cho lệnh Separate.
+- [x] Đối chiếu bố cục Dir với XML và ảnh FAST, xử lý footer Break, nhãn cột tiền và đường phân cách nhóm tổng.
+- [x] Đối soát độc lập, sửa nhóm query trong GoTo và cập nhật smoke theo tiêu đề sửa tại chỗ. Bộ Core/WebView, Playwright cho GoTo, preview và Generate Update đạt. Đo lại bố cục 375 px sau khi sửa hàng nút. Build và 13 kiểm tra smoke WebView2 trên bản publish tại `artifacts/publish-webview/erp-source-update` đạt.
+
 ## Cải thiện ghost text SQL và XML — 01/12/2026
 
 - [x] Tái hiện `selECT` bằng fixture cũ. Xác định mã ghép đuôi từ khóa, việc chỉ trả ứng viên đầu tiên và lượt đọc snippet thừa.

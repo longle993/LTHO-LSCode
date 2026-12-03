@@ -24,4 +24,6 @@ Triển khai mới: [tối ưu menu và tích hợp Mobile](docs/specifications/
 
 [Phân loại nút và tùy chỉnh màu](docs/specifications/BUTTON-THEME.vi.md) ghi quy tắc dùng nút và lộ trình áp dụng theme WebView/WPF.
 
+[Hiệu ứng nền màn chào và khởi động](contexte/kien-truc.md#hiệu-ứng-nền-màn-chào-và-khởi-động) liên kết cách vẽ trường hạt ở WebView và cửa sổ Windows.
+
 [IntelliSense XML theo FcodeViewer](contexte/kien-truc.md#intellisense-xml-theo-fcodeviewer) liên kết khảo sát nguồn với [bộ phân tích ngữ cảnh](src/LSCode.Core/FastXmlCompletion.cs), [bộ nạp danh mục](src/LSCode.Infrastructure/FastEditorCompletion.cs) và danh mục dự phòng [XML](src/LSCode.Shell/Assets/htmlsnippet.xml), [CSS](src/LSCode.Shell/Assets/csssnippet.xml).

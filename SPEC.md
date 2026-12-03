@@ -1,5 +1,19 @@
 # Mục tiêu LSCode
 
+## Hiệu ứng nền màn chào và khởi động
+
+- Khi vùng soạn thảo trống, các hạt nền biến dạng theo đường rê chuột rồi trở về trạng thái tĩnh. Mở tài liệu hoặc công cụ sẽ dừng hiệu ứng. Tùy chọn giảm chuyển động giữ hạt đứng yên và theme tương phản cao ẩn lớp hạt.
+- Màn khởi động Windows hiển thị cùng hiệu ứng trong lúc WebView2 chuẩn bị, và màn tải WebView tiếp tục hiển thị khi cần. Luồng nội suy theo từng khung hình và mờ dần khi dừng chuột. Hệ thống giảm chuyển động hoặc tương phản cao áp dụng cho màn khởi động Windows.
+
+## Generate Update và công cụ xem source ERP
+
+- Generate Update có ba cột Yêu cầu, Nội dung và Source ERP. File Path cho nhập nhiều dòng, SQL Object và SQL Data gọn hơn. Sửa tiêu đề tại chỗ, rời ô hoặc Ctrl+S lưu cả yêu cầu. Đường dẫn gói có nút sao chép và mở thư mục bằng biểu tượng. Gói update bắt đầu bằng tên máy và phản hồi thao tác dùng thông báo LSCode.
+- Editor XML dùng cùng nút thông tin để mở và đóng bảng Thông tin source. Ctrl+G hiển thị Tag/Detail dựa trên cấu trúc FcodeViewer.
+- Làm mới web.config ưu tiên file cấu hình ứng dụng chứa source đang mở, trong phạm vi dự án. Việc ghi lại kích hoạt cơ chế làm mới của ứng dụng web.
+- Preview Grid/Dir hiển thị ngăn cách ngang Break, toolbar theo mẫu Green và nhóm categoryIndex -1 sau các nhóm còn lại.
+- Preview Dir hiển thị footer `Break` thành đường kẻ và footer `LabelDescription` thành nhãn căn theo cột số tiền. Nhóm tổng cuối form có đường phân cách riêng.
+- Toolbar preview Grid/Dir đổi các khóa `Toolbar.New`, `Toolbar.Edit`, `Toolbar.Delete`, `Toolbar.Search`, `Toolbar.View`, `Toolbar.Copy` thành Mới, Sửa, Xoá, Tìm, xem, Chép dữ liệu. Nút XML có `command="Separate"` hiển thị dấu `|`.
+
 ## Tải cây chức năng và mở bảng SQL
 
 - Cây Chức năng Web hiển thị ngay khi dữ liệu Web sẵn sàng. Giữ phân quyền, Startup và cách chọn nguồn của menu Web/Mobile.

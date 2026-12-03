@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Database, FileText, PackageOpen, Plus, Save, Trash2 } from "lucide-react";
+import { Copy, Database, FileText, FolderOpen, PackageOpen, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { request } from "../bridge";
 import ControllerExplorer from "../ControllerExplorer";
-import { Button } from "../ui";
+import { Button, ConfirmDialog, IconButton, WorkbenchNotice } from "../ui";
 
 export type AdvanceNoteMenu = {
   id: string;
@@ -85,8 +85,12 @@ export function AdvanceNote({
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState<{ projectId: string; itemId: string; result: UpdateResult }>();
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [itemToDelete, setItemToDelete] = useState<AdvanceNoteItem>();
   const [database, setDatabase] = useState("App");
-  const saved = useRef("[]");
+  const [saved, setSaved] = useState("[]");
+  const pendingSave = useRef<{ serialized: string; promise: Promise<AdvanceNoteDocument> } | null>(null);
   const handledCapture = useRef(0);
 
   useEffect(() => {
@@ -98,7 +102,7 @@ export function AdvanceNote({
       request<string[]>("workspace.files", { path: root }),
     ]).then(([document, files]) => {
       if (!current) return;
-      saved.current = JSON.stringify(document.items);
+      setSaved(JSON.stringify(document.items));
       setItems(document.items);
       setSelectedId(document.items[0]?.id ?? "");
       setProjectFiles(files);
@@ -108,7 +112,14 @@ export function AdvanceNote({
     return () => { current = false; };
   }, [projectId, root]);
 
-  useEffect(() => onDirtyChange(JSON.stringify(items) !== saved.current), [items]);
+  const snapshot = useMemo(() => items.map(item => ({
+    ...item,
+    sourceFiles: item.sourceFiles.map(path => path.trim()).filter(Boolean),
+  })), [items]);
+  const serialized = JSON.stringify(snapshot);
+  useEffect(() => {
+    if (!loading) onDirtyChange(serialized !== saved);
+  }, [serialized, saved, loading]);
 
   useEffect(() => {
     if (!dataCapture || loading || handledCapture.current === dataCapture.sequence) return;
@@ -162,29 +173,40 @@ export function AdvanceNote({
     setPendingFiles([]);
   }
 
-  function remove() {
-    if (!selected || !window.confirm(`Xóa yêu cầu “${selected.title}”?`)) return;
-    const remaining = items.filter(item => item.id !== selected.id);
+  function remove(item: AdvanceNoteItem) {
+    const remaining = items.filter(entry => entry.id !== item.id);
     setItems(remaining);
     setSelectedId(remaining[0]?.id ?? "");
     setPendingFiles([]);
+    setItemToDelete(undefined);
   }
 
-  async function save() {
-    if (saving) return false;
+  async function save(): Promise<AdvanceNoteDocument | undefined> {
+    if (loading) return;
+    const pending = pendingSave.current;
+    if (pending) {
+      try {
+        const document = await pending.promise;
+        if (pending.serialized === serialized) return document;
+      } catch {
+        if (pending.serialized === serialized) return;
+      }
+      return save();
+    }
+    setNotice("");
     setSaving(true);
     setError("");
     try {
-      const document = await request<AdvanceNoteDocument>("advanceNote.save", { projectId, items });
-      saved.current = JSON.stringify(document.items);
-      setItems(document.items);
-      onDirtyChange(false);
-      onStatus(`Đã lưu ${document.items.length} yêu cầu Generate Update`);
-      return true;
+      const promise = request<AdvanceNoteDocument>("advanceNote.save", { projectId, items: snapshot });
+      pendingSave.current = { serialized, promise };
+      const document = await promise;
+      setSaved(serialized);
+      setNotice(`Đã lưu ${document.items.length} yêu cầu Generate Update`);
+      return document;
     } catch (reason) {
       setError((reason as Error).message);
-      return false;
     } finally {
+      pendingSave.current = null;
       setSaving(false);
     }
   }
@@ -195,14 +217,16 @@ export function AdvanceNote({
     setGenerated(undefined);
     setError("");
     try {
-      if (!await save()) return;
-      const current = items.find(item => item.id === selected.id) ?? selected;
+      const document = await save();
+      if (!document) return;
+      const current = document.items.find(item => item.id === selected.id);
+      if (!current) return;
       const result = await request<UpdateResult>("advanceNote.generateUpdate", {
         projectId, root, item: current,
         appTargetId: databaseTargets.App ?? "",
         sysTargetId: databaseTargets.Sys ?? "",
       });
-      onStatus(`Đã Generate Update: ${result.fileCount} file source, ${result.scriptFiles.length} script SQL`);
+      setNotice(`Đã tạo gói update · ${result.fileCount} file source · ${result.scriptFiles.length} script SQL`);
       setGenerated({ projectId, itemId: selected.id, result });
     } catch (reason) {
       setError((reason as Error).message);
@@ -235,9 +259,11 @@ export function AdvanceNote({
 
   function addPendingFiles() {
     if (!selected || pendingFiles.length === 0) return;
-    const merged = new Map(selected.sourceFiles.map(path => [key(path), path]));
-    pendingFiles.forEach(path => merged.set(key(path), path));
-    update({ sourceFiles: [...merged.values()] });
+    const existing = new Set(selected.sourceFiles.map(path => key(path.trim())));
+    const added = pendingFiles.filter(path => !existing.has(key(path)));
+    const lines = [...selected.sourceFiles];
+    if (lines.at(-1) === "") lines.pop();
+    update({ sourceFiles: [...lines, ...added] });
     setPendingFiles([]);
   }
 
@@ -263,29 +289,85 @@ export function AdvanceNote({
         void save();
       }
     }}>
-    <aside className="advance-note-list">
-      <section className="advance-note-request-pane">
-        <div className="advance-note-list-header">
-          <div><strong>Yêu cầu</strong><small>{projectName}</small></div>
-          <Button onClick={add}><Plus size={14} />Thêm</Button>
-        </div>
-        <input type="search" aria-label="Tìm yêu cầu" placeholder="Tìm tiêu đề hoặc chức năng…"
-          value={query} onChange={event => setQuery(event.target.value)} />
-        <div className="advance-note-items">
-          {loading ? <div className="advance-note-empty">Đang tải yêu cầu…</div> :
-            filtered.length === 0 ? <div className="advance-note-empty">{items.length ? "Không tìm thấy yêu cầu." : "Chưa có yêu cầu. Nhấn Thêm để bắt đầu."}</div> :
-              filtered.map(item => <button key={item.id} type="button" aria-current={item.id === selectedId ? "page" : undefined}
-                onClick={() => { setSelectedId(item.id); setPendingFiles([]); }}>
-                <span className="advance-note-item-title">{item.title}</span>
-                <span className="advance-note-item-meta">
-                  <span>{item.menuCaption || "Chưa liên kết chức năng"}</span>
-                  <span>{item.sourceFiles.length} file</span>
-                </span>
-              </button>)}
-        </div>
-      </section>
+    <WorkbenchNotice error={error} status={notice} onClose={() => { setError(""); setNotice(""); }} />
+    {itemToDelete && <ConfirmDialog title="Xóa yêu cầu?"
+      message={`Xóa yêu cầu “${itemToDelete.title}”?`} confirmLabel="Xóa" danger
+      onConfirm={() => remove(itemToDelete)} onClose={() => setItemToDelete(undefined)} />}
+    <aside className="advance-note-list advance-note-request-pane">
+      <div className="advance-note-list-header">
+        <div><strong>Yêu cầu</strong><small title={projectName}>{projectName}</small></div>
+        <Button disabled={loading} onClick={add}><Plus size={14} />Thêm</Button>
+      </div>
+      <input type="search" aria-label="Tìm yêu cầu" placeholder="Tìm tiêu đề hoặc chức năng…"
+        value={query} onChange={event => setQuery(event.target.value)} />
+      <div className="advance-note-items">
+        {loading ? <div className="advance-note-empty">Đang tải yêu cầu…</div> :
+          filtered.length === 0 ? <div className="advance-note-empty">{items.length ? "Không tìm thấy yêu cầu." : "Chưa có yêu cầu. Nhấn Thêm để bắt đầu."}</div> :
+            filtered.map(item => <button key={item.id} type="button" aria-current={item.id === selectedId ? "page" : undefined}
+              onClick={() => { setSelectedId(item.id); setPendingFiles([]); }}>
+              <span className="advance-note-item-title">{item.title}</span>
+              <span className="advance-note-item-meta">
+                <span>{item.menuCaption || "Chưa liên kết chức năng"}</span>
+                <span>{item.sourceFiles.filter(path => path.trim()).length} file</span>
+              </span>
+            </button>)}
+      </div>
+    </aside>
 
-      <section className="advance-note-source" aria-label="Source ERP">
+    <div className="advance-note-detail">
+      {!selected ? <div className="advance-note-welcome"><FileText size={28} /><p>Chọn một yêu cầu hoặc tạo yêu cầu mới.</p></div> : <>
+        <div className="advance-note-toolbar">
+          <div className="advance-note-heading">
+            {editingTitle ? <input autoFocus aria-label="Tiêu đề yêu cầu" value={selected.title}
+              onFocus={event => event.currentTarget.select()}
+              onChange={event => update({ title: event.target.value })}
+              onBlur={() => { setEditingTitle(false); void save(); }}
+            /> : <>
+              <h2 title={selected.title}>{selected.title || "Yêu cầu chưa đặt tên"}</h2>
+              <IconButton label="Sửa tiêu đề" onClick={() => setEditingTitle(true)}><Pencil size={14} /></IconButton>
+            </>}
+          </div>
+          <div className="advance-note-actions">
+            <Button variant="destructive" onClick={() => setItemToDelete(selected)}><Trash2 size={14} />Xóa</Button>
+            <Button disabled={generating} onClick={() => void generateUpdate()}>
+              <PackageOpen size={14} />{generating ? "Đang tạo…" : "Generate Update"}
+            </Button>
+            <Button variant="primary" aria-busy={saving} onClick={() => void save()}><Save size={14} />Lưu</Button>
+          </div>
+        </div>
+        {generated?.projectId === projectId && generated.itemId === selected.id &&
+          <section className="advance-note-output" aria-label="Kết quả Generate Update">
+            <input aria-label="Đường dẫn gói update" readOnly value={generated.result.outputPath}
+              onFocus={event => event.currentTarget.select()} />
+            <IconButton label="Sao chép đường dẫn" onClick={() => onCopy(generated.result.outputPath)}><Copy size={14} /></IconButton>
+            <IconButton label="Mở thư mục" onClick={() => onReveal(generated.result.outputPath)}><FolderOpen size={14} /></IconButton>
+          </section>}
+        <label className="advance-note-file-path"><span>File Path</span>
+          <textarea value={selected.sourceFiles.join("\n")} onChange={event =>
+            update({ sourceFiles: event.target.value.split("\n") })} />
+        </label>
+        <section className="advance-note-sql">
+          <div className="advance-note-db-tabs" role="tablist" aria-label="SQL Database">
+            {["App", "Sys"].map(value => <button key={value} type="button" role="tab"
+              aria-selected={database === value} onClick={() => setDatabase(value)}>{value}</button>)}
+          </div>
+          <div className="advance-note-sql-pair">
+            <label><span>SQL Object</span><textarea value={sql.objects}
+              placeholder={"dbo.TenBang\ndbo.TenStore\ndbo.TenFunction"}
+              title="Mỗi dòng một table, store hoặc function. Generate Update sẽ sinh DROP và CREATE."
+              onChange={event => updateSql({ objects: event.target.value })} /></label>
+            <label><span>SQL Data</span><textarea value={sql.data}
+              placeholder="zhrdmloaivp: 1=1"
+              title="Mỗi dòng theo dạng tên bảng: điều kiện WHERE. Có thể lưu nhanh từ Cấu trúc và dữ liệu bằng Ctrl+D."
+              onChange={event => updateSql({ data: event.target.value })} /></label>
+          </div>
+          <label className="advance-note-top-script"><span>SQL Top Script</span><textarea value={sql.topScript}
+            onChange={event => updateSql({ topScript: event.target.value })} /></label>
+        </section>
+      </>}
+    </div>
+
+    <section className="advance-note-source" aria-label="Source ERP">
         <div className="advance-note-source-header">
           <div><strong>Source ERP</strong><small>{selected?.menuCaption || "Nhấn đúp menu ERP để nạp cây file"}</small></div>
           {selected?.link && !sourceMatches && <Button variant="ghost" onClick={() => onLoadMenu({
@@ -330,58 +412,6 @@ export function AdvanceNote({
             <Plus size={14} />Thêm vào File Path
           </Button>
         </div>
-      </section>
-    </aside>
-
-    <div className="advance-note-detail">
-      {!selected ? <div className="advance-note-welcome"><FileText size={28} /><p>Chọn một yêu cầu hoặc tạo yêu cầu mới.</p></div> : <>
-        <div className="advance-note-toolbar">
-          <div><h2>{selected.title || "Yêu cầu chưa đặt tên"}</h2><small>Cập nhật {new Date(selected.updatedAt).toLocaleString("vi-VN")}</small></div>
-          <div className="advance-note-actions">
-            <Button variant="destructive" onClick={remove}><Trash2 size={14} />Xóa</Button>
-            <Button disabled={generating || saving} onClick={() => void generateUpdate()}>
-              <PackageOpen size={14} />{generating ? "Đang tạo…" : "Generate Update"}
-            </Button>
-            <Button variant="primary" disabled={saving} onClick={() => void save()}><Save size={14} />{saving ? "Đang lưu…" : "Lưu"}</Button>
-          </div>
-        </div>
-        {error && <div className="advance-note-error" role="alert">{error}</div>}
-        {generated?.projectId === projectId && generated.itemId === selected.id &&
-          <section className="advance-note-title" aria-label="Kết quả Generate Update">
-            <span role="status">Đã tạo gói update · {generated.result.fileCount} file source · {generated.result.scriptFiles.length} script SQL</span>
-            <input aria-label="Đường dẫn gói update" readOnly value={generated.result.outputPath}
-              onFocus={event => event.currentTarget.select()} />
-            <div className="advance-note-actions" style={{ justifyContent: "flex-start", flexWrap: "wrap" }}>
-              <Button onClick={() => onCopy(generated.result.outputPath)}>Sao chép đường dẫn</Button>
-              <Button onClick={() => onReveal(generated.result.outputPath)}>Mở thư mục</Button>
-            </div>
-          </section>}
-        <label className="advance-note-title"><span>Tiêu đề <b>*</b></span>
-          <input value={selected.title} onChange={event => update({ title: event.target.value })} />
-        </label>
-        <label className="advance-note-file-path"><span>File Path</span>
-          <textarea value={selected.sourceFiles.join("\n")} onChange={event =>
-            update({ sourceFiles: event.target.value.split(/\r?\n/).map(path => path.trim()).filter(Boolean) })} />
-        </label>
-        <section className="advance-note-sql">
-          <div className="advance-note-db-tabs" role="tablist" aria-label="SQL Database">
-            {["App", "Sys"].map(value => <button key={value} type="button" role="tab"
-              aria-selected={database === value} onClick={() => setDatabase(value)}>{value}</button>)}
-          </div>
-          <div className="advance-note-sql-pair">
-            <label><span>SQL Object</span><textarea value={sql.objects}
-              placeholder={"dbo.TenBang\ndbo.TenStore\ndbo.TenFunction"}
-              title="Mỗi dòng một table, store hoặc function. Generate Update sẽ sinh DROP và CREATE."
-              onChange={event => updateSql({ objects: event.target.value })} /></label>
-            <label><span>SQL Data</span><textarea value={sql.data}
-              placeholder="zhrdmloaivp: 1=1"
-              title="Mỗi dòng theo dạng tên bảng: điều kiện WHERE. Có thể lưu nhanh từ Cấu trúc và dữ liệu bằng Ctrl+D."
-              onChange={event => updateSql({ data: event.target.value })} /></label>
-          </div>
-          <label className="advance-note-top-script"><span>SQL Top Script</span><textarea value={sql.topScript}
-            onChange={event => updateSql({ topScript: event.target.value })} /></label>
-        </section>
-      </>}
-    </div>
+    </section>
   </section>;
 }

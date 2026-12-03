@@ -8,7 +8,16 @@ Bản chạy trực tiếp đã publish tại `artifacts/publish-webview-advance
 
 Phạm vi kiểm chứng cho SQL Object/SQL Data ngày 17/11/2026: `npm run build` thành công; project Infrastructure và WebView Tests build 0 lỗi/0 cảnh báo; fixture SQL cục bộ đạt 147 kiểm tra, trong đó tạo script DROP + CREATE cho table/store/function và INSERT chỉ từ dòng khớp WHERE. Chưa chạy trên database khách hàng.
 
-## Đặc tả nâng cấp — 17/11/2026
+## Giao diện hiện tại — 03/12/2026
+
+- Generate Update dùng ba cột. Danh sách yêu cầu nằm bên trái, khung chỉnh sửa ở giữa và **Source ERP** bên phải. Khi cửa sổ hẹp, cây Source ERP chuyển xuống dưới.
+- Nhấn biểu tượng bút cạnh tiêu đề để sửa. Rời ô tiêu đề, nhấn **Ctrl+S** hoặc nút **Lưu** sẽ ghi toàn bộ danh sách yêu cầu của dự án vào XML. Hộp thoại xác nhận xóa và thông báo lưu/lỗi dùng giao diện LSCode.
+- Ô **File Path** rộng và cao hơn. Nhấn **Enter** để thêm dòng và nhập mỗi đường dẫn trên một dòng. Khi lưu, LSCode bỏ dòng trống và khoảng trắng đầu/cuối đường dẫn. **SQL Object** và **SQL Data** dùng hai ô ngắn hơn bên trên **SQL Top Script**.
+- Sau khi tạo gói, dùng hai biểu tượng bên cạnh ô đường dẫn để sao chép đường dẫn hoặc mở thư mục. Tên thư mục gói có dạng `<tên máy>-Update-<ngày giờ>-<tiêu đề>-<mã>`, ví dụ `MAY-DEV-Update-20261203-091500-SuaDanhMuc-a1b2c3d4e5f6`.
+
+Đối chiếu theo giao diện React, luồng lưu XML và bộ tạo gói trong mã nguồn. Các phần bên dưới giữ đặc tả và kết quả kiểm chứng từng phiên bản.
+
+## Đặc tả nâng cấp — 17/11/2026 (lịch sử)
 
 Ảnh người dùng gửi là ảnh hiện trạng dùng làm đầu vào thiết kế. Các mục dưới đây vừa mô tả hợp đồng vừa ghi nhận phạm vi đã triển khai.
 
@@ -107,8 +116,8 @@ Các ô SQL Object, SQL Data, SQL Top Script lưu riêng theo database App/Sys t
 XML cũ vẫn đọc được với các ô SQL ban đầu để trống.
 
 1. Mở một dự án ERP có kết nối SYS rồi nhấn **Ctrl+Shift+4**.
-2. Nhấn **Thêm** và nhập tiêu đề.
-3. Mở tab **Chức năng** bên trái rồi nhấp đúp menu ERP. Cây source xuất hiện ở nửa dưới cột yêu cầu.
+2. Nhấn **Thêm**, nhấn biểu tượng bút cạnh tiêu đề rồi nhập tiêu đề. Nhấn **Tab** để rời ô và lưu.
+3. Mở tab **Chức năng** bên trái rồi nhấp đúp menu ERP. Cây source xuất hiện trong cột **Source ERP** bên phải khi cửa sổ đủ rộng.
 4. Nhập từ khóa rồi bấm **Tìm** hoặc Enter để cập nhật cây. Ô vuông ở góc **Source ERP** chọn hoặc bỏ chọn tất cả file trong kết quả hiện tại, kể cả nhánh đang thu gọn. Nhấn **Thêm vào File Path** để đưa các đường dẫn đã chọn vào yêu cầu. Nhập tên object ở SQL Object hoặc chọn nhanh một store trong nhóm **Store đang dùng**; nhóm này chỉ gồm procedure được source menu/báo cáo hiện tại gọi, không phải toàn bộ store của target App/Sys.
 5. Để lấy dữ liệu, mở **Cấu trúc và dữ liệu**, chọn database và bảng, nhập biểu thức trong ô WHERE (để trống sẽ dùng `1=1`), rồi nhấn **Ctrl+D**. LSCode thêm hoặc cập nhật dòng `bảng: điều kiện` trong SQL Data App/Sys của yêu cầu Advance Note đang chọn; cùng một bảng được thay điều kiện thay vì tạo dòng trùng.
 6. Nhấn **Lưu** để giữ XML hoặc **Generate Update** để lưu và tạo gói tại đường dẫn update của profile. Generate cần kết nối App/Sys tương ứng khi có danh sách object hoặc dữ liệu. SQL thô đã lưu từ phiên bản cũ vẫn được xuất nguyên văn để không làm hỏng yêu cầu cũ.

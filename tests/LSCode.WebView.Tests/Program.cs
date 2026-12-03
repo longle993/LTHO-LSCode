@@ -216,6 +216,8 @@ var appScript = generatedUpdate.ScriptFiles.Single(path => path.Contains($"{Path
 var scriptBytes = await File.ReadAllBytesAsync(appScript);
 var scriptText = await File.ReadAllTextAsync(appScript, Encoding.Unicode);
 var updateInfo = await File.ReadAllTextAsync(Path.Combine(generatedUpdate.OutputPath, "Update-info.txt"));
+Check(Path.GetFileName(generatedUpdate.OutputPath).StartsWith(Environment.MachineName + "-Update-", StringComparison.Ordinal),
+    "Generate Update prefixes the package folder with the current machine name");
 Check(generatedUpdate.FileCount == 1 && Path.GetDirectoryName(generatedUpdate.OutputPath) == updateOutput &&
     File.Exists(Path.Combine(generatedUpdate.OutputPath, "App_Data", "Controllers", "Dir", "PNTran.f")) &&
     updateInfo.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase) &&
@@ -377,6 +379,47 @@ Check(dirPreview is { Kind: "dir", Title: "Khai báo nhân viên", Subtitle: "Th
         new DirPreviewCell("nam", "Năm", true, 1, 1), new DirPreviewCell("nam", "Năm", false, 2, 2)
     ]) && dirLayout.Rows[1].SequenceEqual([new DirPreviewCell("ma_nv", "Mã nhân viên", false, 4, 1)]),
     "Dir preview honors label cells, zero spans, skipped columns and hidden-field gaps");
+var bottomPreview = XmlControllerPreview.Read("""
+    <dir><toolbar><button id="New"><title v="Mới"/></button><div class="Break"/><button id="Export"/></toolbar>
+      <fields><field name="total" categoryIndex="-1"/></fields>
+      <views><view id="Dir"><item value="120"/><item value="1: [total]"/></view>
+        <view id="WithBreak"><div class="Break"/><item value="1: [total]"/></view></views>
+    </dir>
+    """);
+Check(bottomPreview.ToolbarCommands?.SequenceEqual(["New", "break", "Export"]) == true &&
+    bottomPreview.Views[0].Layout?.Bottom?.Rows.Single().Single().Name == "total" &&
+    bottomPreview.Views[0].Layout?.Categories.Count == 0 &&
+    bottomPreview.Views[1].Layout?.Rows.Single().Single().IsBreak == true,
+    "Preview keeps ERP toolbar commands, horizontal Break and bottom-only category -1");
+var toolbarPreview = XmlControllerPreview.Read("""
+    <grid><toolbar>
+      <button command="New"><title v="Toolbar.New"/></button>
+      <button command="Edit"><title v="Toolbar.Edit"/></button>
+      <button command="Delete"><title v="Toolbar.Delete"/></button>
+      <button command="Separate"><title v="-" e="-"/></button>
+      <button command="Search"><title v="Toolbar.Search"/></button>
+      <button command="View"><title v="Toolbar.View"/></button>
+      <button command="Toolbar.Copy"/>
+    </toolbar></grid>
+    """);
+Check(toolbarPreview.Toolbar.SequenceEqual(["Mới", "Sửa", "Xoá", null, "Tìm", "xem", "Chép dữ liệu"]) &&
+    toolbarPreview.ToolbarCommands?[3] == "Separate", "Grid preview translates toolbar keys and preserves the separator position");
+var footerLayout = XmlControllerPreview.Read("""
+    <dir><fields>
+      <field name="code"><footer v="&lt;div class=&quot;Break&quot;/&gt;"/></field>
+      <field name="foreign"><footer v="&lt;div class=&quot;LabelDescription&quot;&gt;Ngoại tệ&lt;/div&gt;"/></field>
+      <field name="base"><footer v="&lt;div id=&quot;baseCurrencyID&quot; class=&quot;LabelDescription&quot;&gt;Hạch toán&lt;/div&gt;"/></field>
+      <field name="year" hidden="true"/>
+    </fields><views><view id="Dir">
+      <item value="120, 30, 70, 100, 100, 130"/>
+      <item value="100000: [code].Description"/>
+      <item value="-101-1: [foreign].Description, [base].Description, [year]"/>
+    </view></views></dir>
+    """).Views.Single().Layout!;
+Check(footerLayout.Rows[0].Single() is { IsBreak: true, Span: 6 } &&
+    footerLayout.Rows[1] is [{ IsColumnCaption: true, Description: "Ngoại tệ", Column: 2 },
+        { IsColumnCaption: true, Description: "Hạch toán", Column: 4 }],
+    "Dir preview interprets footer breaks and aligns two currency captions without a hidden field");
 var detailGridDirectory = Directory.CreateDirectory(Path.Combine(controllers, "Grid")).FullName;
 var detailGridFile = Path.Combine(detailGridDirectory, "SalaryDetail.f");
 await File.WriteAllTextAsync(detailGridFile, """
@@ -898,6 +941,20 @@ await using (var projectTools = new DeveloperTools())
     await CallProject("project.refreshConfig", new { id = syncedProject.Id });
     Check((await File.ReadAllBytesAsync(configPath)).SequenceEqual(originalConfig) &&
         File.GetLastWriteTimeUtc(configPath) > oldWriteTime, "Refresh rewrites web.config without changing its bytes");
+    var nestedApp = Directory.CreateDirectory(Path.Combine(syncedProject.SourcePath, "NestedWeb")).FullName;
+    var nestedSource = Directory.CreateDirectory(Path.Combine(nestedApp, "App_Data")).FullName;
+    var nestedConfig = Path.Combine(nestedApp, "web.config");
+    var activeSource = Path.Combine(nestedSource, "fixture.xml");
+    await File.WriteAllTextAsync(activeSource, "<fixture/>");
+    await File.WriteAllTextAsync(nestedConfig, "<configuration/>");
+    File.SetLastWriteTimeUtc(nestedConfig, oldWriteTime);
+    var rootWriteTime = File.GetLastWriteTimeUtc(configPath);
+    Check((string?)await CallProject("project.refreshConfig", new { id = syncedProject.Id, path = activeSource }) == nestedConfig &&
+        File.GetLastWriteTimeUtc(nestedConfig) > oldWriteTime && File.GetLastWriteTimeUtc(configPath) == rootWriteTime,
+        "Refresh follows the active source to its nearest Fcode-style web application");
+    await File.WriteAllTextAsync(nestedConfig, "<configuration>");
+    await Reject<System.Xml.XmlException>(() => CallProject("project.refreshConfig", new { id = syncedProject.Id, path = activeSource }),
+        "Refresh rejects malformed XML before rewriting web.config");
     var structure = Directory.CreateDirectory(Path.Combine(syncedProject.SourcePath, "Controller", "Structure", "App")).FullName;
     var nested = Directory.CreateDirectory(Path.Combine(structure, "child")).FullName;
     var generated = Path.Combine(nested, "cached.xml");

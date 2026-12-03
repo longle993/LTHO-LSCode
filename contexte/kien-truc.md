@@ -22,6 +22,11 @@ Provider Monaco kích hoạt gợi ý SQL khi gõ `@` hoặc `#` và lấy ký h
 Từ 27/11/2026, `sourceCollection.versions` giữ thêm mã phân hệ/sản phẩm của phiên bản. Catalog dùng trực tiếp `Entry.Group`; đường dẫn dự án nằm dưới `SourceCollection` lấy folder mẹ kế tiếp làm phân hệ, còn nguồn ngoài cấu trúc này vào nhóm **Khác**. Dropdown Source Collection sắp phân hệ theo tên, để **Khác** ở cuối, rồi sắp phiên bản giảm dần bằng so sánh số tự nhiên. `Select` dùng ARIA tree khi bật `treeGroups`: phân hệ là nút cha in đậm/có nền và mũi tên đóng/mở, phiên bản là treeitem con thụt vào; nhánh chứa lựa chọn hiện tại tự mở. Ô tìm khớp cả tên phân hệ và tự mở nhánh khớp. Popover phiên bản yêu cầu rộng 420 px nhưng vẫn co theo viewport. `SourceVersionCatalog` và giao diện đều loại phòng vệ folder con bắt đầu bằng `ZZZ`, nên dữ liệu hướng dẫn cũ trong JSON cũng không xuất hiện. Các phân hệ đồng bộ gồm FAP, FastFE, FAW, FBFE, FBO-FBI, FE_TT78, HDDV, QLTB và HRM. Phạm vi kiểm chứng ngày 27/11/2026 gồm 120 WebView checks, TypeScript/Vite production build và 9 kiểm tra Chrome chuyên biệt bằng fixture phân hệ/phiên bản giả; chưa đồng bộ lại toàn bộ thư mục mạng thực tế.
 
 Chi tiết luồng request ở [Clean Architecture và MediatR](../docs/architecture/CLEAN-ARCHITECTURE-MEDIATR.vi.md).
+## Hiệu ứng nền màn chào và khởi động
+
+[WelcomeFlow](../src/LSCode.Web/src/features/WelcomeFlow.tsx) dùng Canvas 2D để biến dạng các hạt theo những vị trí chuột gần đây. Vòng vẽ chỉ chạy khi còn vệt chuyển động. Lớp hạt nằm trong màn chào, dưới nút thao tác, và dùng màu nhấn của theme WebView. Chế độ giảm chuyển động giữ trường hạt đứng yên. Theme tương phản cao ẩn lớp hạt.
+
+[StartupFlow](../src/LSCode.Desktop/StartupFlow.cs) vẽ hiệu ứng lên màn khởi động WPF trước khi WebView2 sẵn sàng. Màn tải React dùng lại Canvas. Hai bộ vẽ nội suy theo thời gian giữa các khung hình và trộn dần ảnh hưởng của những vị trí chuột gần nhau. WPF dừng vòng vẽ khi lớp phủ được đóng hoặc chuyển động kết thúc.
 
 ## Tốc độ cuộn editor WebView
 
@@ -145,6 +150,8 @@ Từ 01/12/2026, bridge xử lý riêng yêu cầu inline SQL để bỏ lượt
 
 Controller Preview dựng bố cục từ buffer XML trong editor qua `xml.controllerPreview`. `XmlControllerPreview` đọc kiểu trường và độ rộng có hiệu lực tại từng dòng Dir. Giao diện dùng thông tin đó để dựng ô xem trước và vẫn cho đối chiếu category và lưới chi tiết. Nguồn đối chiếu ngày 30/11/2026 là hai bản JavaScript `dirpreview.js` và `dirview.js`.
 
+Đối chiếu XML Dir thực tế ngày 03/12/2026 cho thấy tham chiếu `[field].Description` có thể lấy footer chứa `div.Break` hoặc `div.LabelDescription`. Preview nhận diện hai dạng này để vẽ đường phân cách và căn nhãn theo cột. Nhãn tiền hạch toán dùng chữ mặc định trong XML vì mã tiền tệ được FAST gán từ ngữ cảnh phiên lúc chạy. Kiểm thử dùng XML mẫu có cùng cấu trúc bố cục.
+
 Dynamic Template Studio xác định loại từ thư mục. `templates/*.json` là SET và `templates/get/*.json` là GET. Manifest v1 tiếp tục lưu danh sách SET ở `templates` và dùng `getTemplates` cho danh sách GET nếu có. Loại là metadata của Studio. JSON runtime của từng template giữ cùng cấu trúc hiện có. Studio vẫn đọc sample cũ nhưng snapshot dùng để ghi metadata hoặc bản nháp bỏ nội dung sample.
 
 ## Workspace Main, nguồn snippet và điều hướng bảng
@@ -196,3 +203,8 @@ Từ 03/12/2026, `ControllerSourceInfo` trong Core là bộ đọc chung cho Gen
 `project.controller` trả thêm `stores` sau khi quét source controller và các entity/DOCTYPE phụ thuộc. Generate Update hiển thị tập này dưới cây Source ERP và bỏ truy vấn danh sách procedure chung của database. Nút store chỉ thêm vào SQL Object của tab App/Sys đang chọn và không thêm trùng.
 
 Bridge `xml.controllerInfo` dùng buffer editor hiện thời làm nguồn chính, theo các entity ngoài file nằm trong project để hợp nhất store rồi trả metadata cho `ControllerInfoPanel`. `ProjectDatabase.WebCommandsAsync` mang thêm cột `type` của `dbo.wcommand` trong `CommandEntry.MenuType`; WebView truyền giá trị này theo controller đang mở và hiển thị `D` là **Danh mục**, `V` là **Chứng từ**, trống là **Báo cáo**. Loại chức năng không lấy từ `dir/grid.type`. Hai điểm hiển thị store — `ControllerInfoPanel` và Source ERP của Generate Update — cùng loại store khi `MenuType` là `D` hoặc `V`; chỉ báo cáo mới hiện. Panel nằm giữa toolbar và editor, các giá trị bấm để sao chép; trạng thái thu nhỏ được giữ ở WebView và hiện lại bằng icon `BadgeInfo` trên toolbar. Phạm vi kiểm chứng gồm 169 Core checks, 154 WebView checks, production build và Chrome chuyên biệt cho hiển thị/thu nhỏ/mở lại; entity ngoài file đang sửa chưa lưu chỉ được phản ánh sau khi lưu hoặc tải lại.
+## Thao tác source ERP
+
+Đối chiếu ngày 03/12/2026 với `urView.RefreshWebConfig`, `EditorViewer` và `frmGoTo` trong FcodeViewer/fcontrol. LSCode áp dụng dấu mốc `App_Data` khi dò từ file active, giới hạn trong dự án, kiểm tra XML và ghi lại nguyên byte. GoTo dùng cấu trúc Tag/Detail, điều hướng bàn phím và phục hồi lựa chọn gần nhất. Menu phụ chuyên biệt của GoTo trong FcodeViewer nằm ngoài phạm vi triển khai này.
+
+Preview dùng HTML mẫu và CSS/JavaScript đi kèm để đối chiếu nút toolbar Green và quy tắc đặt `categoryIndex="-1"` bên dưới tab. CSS tại thư mục dự án đã được đọc. Không tìm thấy rule riêng cho `div.Break` hoặc sprite Green tại thư mục đó. LSCode vẽ đường ngăn ngang và dùng biểu tượng có sẵn của UI.

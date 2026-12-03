@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 using LSCode.Core;
 using LSCode.Shell.Services;
 
@@ -89,14 +90,30 @@ internal static class ProjectFileActions
         finally { File.Delete(temporary); }
     }
 
-    internal static async Task<string> RefreshConfigAsync(LegacyProject project, CancellationToken ct)
+    internal static async Task<string> RefreshConfigAsync(LegacyProject project, CancellationToken ct, string? activePath = null)
     {
         var root = Root(project);
         var path = Path.Combine(root, "web.config");
+        if (!string.IsNullOrEmpty(activePath) && Path.IsPathFullyQualified(activePath) && IsInside(root, activePath) && File.Exists(activePath))
+        {
+            for (var directory = Path.GetDirectoryName(activePath); directory is not null && IsInside(root, directory);
+                directory = Path.GetDirectoryName(directory))
+            {
+                var candidate = Path.Combine(directory, "web.config");
+                if (!Directory.Exists(Path.Combine(directory, "App_Data")) || !File.Exists(candidate)) continue;
+                path = candidate;
+                break;
+            }
+        }
         if (!IsInside(root, path) || !Path.GetFileName(path).Equals("web.config", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("web.config phải nằm trong thư mục dự án.");
         EnsureOrdinaryPath(root, path);
         await using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 4096, true);
+        using (var xml = XmlReader.Create(file, new XmlReaderSettings { Async = true, DtdProcessing = DtdProcessing.Prohibit }))
+        {
+            while (await xml.ReadAsync()) ct.ThrowIfCancellationRequested();
+        }
+        file.Position = 0;
         var buffer = new byte[8192];
         int read;
         while ((read = await file.ReadAsync(buffer, ct)) > 0)

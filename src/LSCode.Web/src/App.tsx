@@ -13,6 +13,7 @@ import { CodexPanel } from "./features/CodexPanel";
 import { ControllerInfoPanel, type ControllerSourceInfo } from "./features/ControllerInfoPanel";
 import logo from "../../../assets/logo2.png";
 import { LoadingLine } from "./LoadingLine";
+import { WelcomeFlow } from "./features/WelcomeFlow";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   SunMoon,
@@ -352,8 +353,13 @@ export default function App({
   const [advanceDataCapture, setAdvanceDataCapture] = useState<AdvanceNoteDataCapture>();
   const advanceDataSequence = useRef(0);
   const advanceNoteDirty = useRef(false);
+  const [advanceNoteCloseConfirm, setAdvanceNoteCloseConfirm] = useState(false);
   function closeAdvanceNote() {
-    if (advanceNoteDirty.current && !window.confirm("Bỏ thay đổi Generate Update chưa lưu?")) return;
+    if (advanceNoteDirty.current) { setAdvanceNoteCloseConfirm(true); return; }
+    finishCloseAdvanceNote();
+  }
+  function finishCloseAdvanceNote() {
+    setAdvanceNoteCloseConfirm(false);
     advanceNoteDirty.current = false;
     setAdvanceNoteOpen(false);
     setSelectedTool(current => current === "advance-note" ? undefined : current);
@@ -587,7 +593,7 @@ export default function App({
     diagnostics = active ? diagnosticsByDocument[active.id] ?? [] : [];
   const activeController = controllerForPath(active?.path ?? null, controllers, new Set());
   const [controllerSourceInfo, setControllerSourceInfo] = useState<ControllerSourceInfo>();
-  const [controllerInfoVisible, setControllerInfoVisible] = useState(true);
+  const [controllerInfoVisible, setControllerInfoVisible] = useState(false);
   useEffect(() => {
     if (!active?.path || !/(?:^|[\\/])(?:Dir|Filter|Grid)(?:[\\/])/i.test(active.path) ||
       !/\.(?:f|xml)$/i.test(active.path)) {
@@ -1443,7 +1449,7 @@ export default function App({
         setAdvanceNoteOpen(true);
         setSelectedTool("advance-note");
         const advancePanel = await waitFor(() => document.querySelector<HTMLElement>(".advance-note"));
-        await waitFor(() => advancePanel.querySelector<HTMLInputElement>('input[value="Kiểm tra Generate Update"]'));
+        await waitFor(() => advancePanel.querySelector(".advance-note-heading h2")?.textContent === "Kiểm tra Generate Update");
         if (advancePanel.scrollWidth > advancePanel.clientWidth + 1 ||
             !advancePanel.querySelector('.advance-note-source-search') ||
             !advancePanel.querySelector('.advance-note-file-path') ||
@@ -2021,7 +2027,7 @@ export default function App({
           key === "F2" && e.target.closest(".project-file-tree, .table-data-grid") ||
           key === "F8" && e.target.closest(".table-data-grid") ||
           key === "Ctrl+G" && e.target.closest(".table-inspection") ||
-          key === "Ctrl+S" && e.target.closest(".table-inspection"))) return;
+          key === "Ctrl+S" && e.target.closest(".table-inspection, .advance-note"))) return;
       if (key === "Ctrl+G" && tableTab) {
         e.preventDefault();
         document.getElementById(tableTab.id + "-panel")?.querySelector<HTMLElement>(".table-inspection")
@@ -2603,7 +2609,7 @@ export default function App({
         <IconButton label="Làm mới web.config" disabled={!project || projectActionBusy} onClick={() => {
           if (!project) return;
           runProjectAction(async () => {
-            await request("project.refreshConfig", { id: project.id });
+            await request("project.refreshConfig", { id: project.id, path: active?.path });
             setStatus("Đã lưu lại web.config");
           });
         }}><RefreshCw size={15} /></IconButton>
@@ -3272,8 +3278,9 @@ export default function App({
                   "Không gian làm việc"}
               </span>
             </div>
-            {active && !selectedTool && controllerSourceInfo && !controllerInfoVisible &&
-              <IconButton label="Hiện thông tin source" onClick={() => setControllerInfoVisible(true)}>
+            {active && !selectedTool && controllerSourceInfo &&
+              <IconButton label="Thông tin source" aria-expanded={controllerInfoVisible}
+                onClick={() => setControllerInfoVisible(visible => !visible)}>
                 <BadgeInfo size={16} />
               </IconButton>}
             {(checkMailOpen || watchTab || menuEditor || profilerTab || studioOpen || advanceNoteOpen || tableTabs.length > 0) && (
@@ -3454,8 +3461,7 @@ export default function App({
             )}
           </div>
           {active && !selectedTool && controllerSourceInfo && controllerInfoVisible &&
-            <ControllerInfoPanel info={controllerSourceInfo} menuType={activeController?.menuType} onCopy={copyWorkspaceText}
-              onCollapse={() => setControllerInfoVisible(false)} />}
+            <ControllerInfoPanel info={controllerSourceInfo} menuType={activeController?.menuType} onCopy={copyWorkspaceText} />}
           {watchTab && <section id="sql-watch-panel" className="profiler-panel" role="tabpanel" aria-labelledby="sql-watch-tab" hidden={selectedTool !== "sql-watch"}>
             <SqlWatchTool targets={targets} initialTarget={watchTab.target}
               onFromEditor={() => active ? textOf(active) : ""} onBusyChange={value => { watchBusy.current = value; }} />
@@ -3502,7 +3508,7 @@ export default function App({
           </section>}
           {advanceNoteOpen && project && <section id="advance-note-panel" className="profiler-panel" role="tabpanel"
             aria-labelledby="advance-note-tab" hidden={selectedTool !== "advance-note"}>
-            <AdvanceNote projectId={project.id} projectName={project.name} root={workspace}
+            <AdvanceNote key={project.id} projectId={project.id} projectName={project.name} root={workspace}
               databaseTargets={{ App: defaultTarget.current?.id, Sys: projectSysTarget.current?.id }}
               dataCapture={advanceDataCapture}
               activeMenu={advanceMenuPick}
@@ -3636,6 +3642,7 @@ export default function App({
               </>
             ) : (
               <div className="welcome">
+                {!selectedTool && <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />}
                 <span className="welcome-mark">
                   <Code2 size={34} strokeWidth={1.4} />
                 </span>
@@ -4014,15 +4021,25 @@ export default function App({
       {dialog === "editor.controllerPreview" && active && (
         <ControllerPreview key={active.id} text={textOf(active)} path={active.path} onClose={() => setDialog("")} />
       )}
+      {advanceNoteCloseConfirm && <ConfirmDialog title="Bỏ thay đổi Generate Update?"
+        message="Các thay đổi chưa lưu sẽ bị bỏ khi đóng Generate Update."
+        confirmLabel="Bỏ thay đổi" danger onConfirm={finishCloseAdvanceNote}
+        onClose={() => setAdvanceNoteCloseConfirm(false)} />}
       {dialog === "editor.sections" && active && (
         <FileSections name={active.name} text={textOf(active)} onClose={() => setDialog("")}
           onJump={(offset) => {
             const position = modelFor(active).getPositionAt(offset);
             setDialog("");
             requestAnimationFrame(() => {
-              editor.current?.setPosition(position);
-              editor.current?.revealLineInCenter(position.lineNumber);
-              editor.current?.focus();
+              const instance = editor.current;
+              const model = instance?.getModel();
+              if (!instance || !model) return;
+              instance.setSelection({ startLineNumber: position.lineNumber, endLineNumber: position.lineNumber,
+                startColumn: 1, endColumn: model.getLineMaxColumn(position.lineNumber) });
+              instance.revealLine(position.lineNumber);
+              instance.setScrollLeft(0);
+              instance.setScrollTop(instance.getTopForLineNumber(Math.max(1, position.lineNumber - 10)));
+              instance.focus();
             });
           }} />
       )}
