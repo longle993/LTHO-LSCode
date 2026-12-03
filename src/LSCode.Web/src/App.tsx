@@ -3367,6 +3367,7 @@ export default function App({
                         document={doc}
                         theme={settings.theme}
                         fontSize={settings.editorFontSize}
+                        mouseWheelScrollSensitivity={settings.editorMouseWheelScrollSensitivity}
                         target={doc.target ?? (project && ["xml", "sql"].includes(language(doc.name)) &&
                           (doc.project === project.id || !doc.project && doc.path && pathIsWithin(doc.path, workspace))
                           ? defaultTarget.current : undefined)}
@@ -3510,6 +3511,7 @@ export default function App({
                         document={peek.fullFile ? peek.source : peek.snippet}
                         theme={settings.theme}
                         fontSize={settings.editorFontSize}
+                        mouseWheelScrollSensitivity={settings.editorMouseWheelScrollSensitivity}
                         readOnly
                         onChange={() => {}}
                         onCursor={() => {}}

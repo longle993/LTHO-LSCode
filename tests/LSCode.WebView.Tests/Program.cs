@@ -789,6 +789,14 @@ await using (var projectTools = new DeveloperTools())
         settings = new { shortcuts = new Dictionary<string, string[]> { ["file.new"] = ["Ctrl+Alt+Q"] } } });
     await CallProject("settings.save", new { settings = new { theme = "Dark" } });
     var shortcutSettings = JsonSerializer.SerializeToElement(await CallProject("settings.read", new { }), Protocol.Json);
+    Check(shortcutSettings.GetProperty("editorMouseWheelScrollSensitivity").GetDouble() == 1,
+        "Settings without a wheel speed use Monaco's original sensitivity");
+    await CallProject("settings.save", new { settings = new { editorMouseWheelScrollSensitivity = 1.5 } });
+    Check(SettingsStore.Load().EditorMouseWheelScrollSensitivity == 1.5,
+        "Editor wheel speed persists through the native settings bridge");
+    await CallProject("settings.save", new { settings = new { editorMouseWheelScrollSensitivity = -2 } });
+    Check(SettingsStore.Load().EditorMouseWheelScrollSensitivity == 1,
+        "Out-of-list wheel speeds use the default sensitivity");
     Check(shortcutSettings.GetProperty("shortcuts").GetProperty("file.new")[0].GetString() == "Ctrl+Alt+Q" &&
         File.Exists(Path.Combine(root, "shortcuts.dat")) &&
         !File.ReadAllText(Path.Combine(root, "settings.json")).Contains("Ctrl+Alt+Q", StringComparison.Ordinal),

@@ -74,6 +74,11 @@ Khi lưu **Dynamic Template Studio**, lỗi kiểm tra dữ liệu chỉ rõ tem
 - Hiện mẫu có sẵn và giữ mẫu nhập trong phiên để suy luận hoặc thử mapping. Lưu, tự lưu, bản nháp và xuất project không ghi dữ liệu mẫu mới. Giữ nguyên tệp mẫu cũ.
 - Kiểm tra bằng cấu hình giả lập, gồm Grid có cột ẩn, Dir nhiều nhóm độ rộng, hai template cùng mã khác loại và lưu lại khi có mẫu nhập trong phiên.
 
+## Tốc độ cuộn chuột trong editor WebView
+
+- Trong **Cài đặt → Giao diện & công cụ → Tốc độ cuộn chuột**, chọn 0,5×, 1×, 1,5×, 2× hoặc 3×. **Lưu cài đặt** áp dụng ngay cho các editor đang mở và lưu cho lần khởi động sau. Đóng cài đặt mà chưa lưu giữ tốc độ hiện tại.
+- Hồ sơ thiếu thiết lập hoặc có hệ số ngoài danh sách dùng 1×. Hệ số áp dụng cho cuộn dọc và cuộn ngang bằng con lăn trong Monaco, gồm editor chính, editor chia đôi và cửa sổ xem nhanh entity. Cử chỉ Ctrl + con lăn vẫn dùng để đổi cỡ chữ. Phiên bản WPF/AvalonEdit đời trước nằm ngoài phạm vi.
+
 ## Ghost text trong editor XML và SQL
 
 Khi đang gõ một tiền tố có gợi ý phù hợp, Monaco hiển thị phần còn thiếu ngay sau con trỏ bằng màu gợi ý của theme hiện hành. Ghost text dùng nguồn IntelliSense sẵn có trong LSCode. Nội dung chỉ được chèn khi nhấn Tab để nhận. Esc ẩn gợi ý.

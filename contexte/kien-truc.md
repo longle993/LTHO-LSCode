@@ -23,6 +23,12 @@ Từ 27/11/2026, `sourceCollection.versions` giữ thêm mã phân hệ/sản ph
 
 Chi tiết luồng request ở [Clean Architecture và MediatR](../docs/architecture/CLEAN-ARCHITECTURE-MEDIATR.vi.md).
 
+## Tốc độ cuộn editor WebView
+
+`StudioSettings.EditorMouseWheelScrollSensitivity` lưu hệ số cuộn trong thiết lập người dùng, mặc định 1. Cài đặt WebView truyền hệ số qua cả hai chỗ dùng `CodeEditor` trong `App.tsx`. Monaco nhận `mouseWheelScrollSensitivity` khi khởi tạo và nhận hệ số mới qua `updateOptions` sau khi lưu. Cơ chế này dùng xử lý con lăn của Monaco và giữ Ctrl + con lăn để đổi cỡ chữ.
+
+Kiểm chứng ngày 03/12/2026: bộ kiểm thử .NET WebView xác nhận mặc định cho cấu hình cũ, lưu và đọc lại mức 1,5×, và đưa hệ số ngoài danh sách về 1×. Playwright với dữ liệu mẫu đo quãng cuộn dọc ở cả hai khung editor chia đôi, kiểm tra hủy và lưu thiết lập, Ctrl + con lăn và bố cục ở 375 px. Bộ kiểm thử hồi quy F12 hiện có qua 15 kiểm tra. Luồng cuộn ngang của Monaco và luồng truyền hệ số đến cửa sổ xem nhanh entity được đối chiếu trong mã nguồn.
+
 ## Toolbar editor WebView
 
 Từ 22/11/2026, `table.view` phân trang bằng OFFSET/FETCH và giữ snapshot của trang đang xem theo scope. Trên SQL Server 2008, reader đọc tuần tự và bỏ qua các dòng của trang trước. Khi SELECT chỉ gồm các cột và ORDER BY để trống, LSCode ưu tiên khóa chính hoặc chỉ mục duy nhất không lọc. Mỗi trang có tối đa 200 dòng và giới hạn dung lượng ước tính trước khi gửi qua bridge. Lưới React chỉ dựng hàng gần vùng cuộn. Thanh Tìm kiếm gửi `workspace.search` với `firstPerFile` sau 250 ms, hủy request cũ và nhận vị trí khớp đầu tiên của từng tệp.

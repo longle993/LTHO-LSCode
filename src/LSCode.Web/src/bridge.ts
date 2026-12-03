@@ -41,6 +41,7 @@ export type Settings = {
   buttonColors?: import("./buttonTheme").ButtonColors | null;
   explorerFontSize?: number;
   editorFontSize?: number;
+  editorMouseWheelScrollSensitivity?: number;
   explorerWidth?: number;
   workspace: string | null;
   server: string;

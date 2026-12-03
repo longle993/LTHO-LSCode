@@ -21,6 +21,13 @@
 - [x] Agent review đã đối chiếu đặc tả và rà mã sau các bản sửa. Đạt 147 kiểm tra WebView .NET, 30 kiểm tra Chromium bằng bridge mẫu. Đã xem ảnh preview Dir ở chiều rộng 375 px và cửa sổ rộng.
 - [x] Frontend build đạt. Bản Windows publish vào `artifacts/publish-webview/grid-dir-studio` vì có DLL đang được sử dụng ở thư mục cha. Đã kiểm tra `LSCode.WebView.exe`, đối chiếu bundle và chạy 12 kiểm tra smoke thành công trên bản publish.
 
+## Tốc độ cuộn chuột trong editor WebView — 03/12/2026
+
+- [x] So sánh hộp chọn hệ số, thanh trượt và ô số. Dùng hộp chọn sẵn có trong Cài đặt để các mức dễ nhận biết, dùng bàn phím được và luôn có mức mặc định rõ ràng.
+- [x] Lưu hệ số qua cấu hình người dùng và áp dụng bằng tùy chọn Monaco trong editor chính, chia đôi và xem nhanh entity.
+- [x] Kiểm tra cấu hình cũ, lưu và tải lại hệ số, thao tác con lăn, Ctrl + con lăn và bố cục hẹp. Đối soát mã nguồn với đặc tả.
+- [x] Publish Windows vào `artifacts/publish-webview` và kiểm tra tệp `LSCode.WebView.exe`.
+
 ## Ghost text trong editor XML và SQL — 28/11/2026
 
 - [x] Kiểm tra nguồn gợi ý XML và SQL cùng theme Monaco. Chốt tiêu chí trong [SPEC.md](SPEC.md#ghost-text-trong-editor-xml-và-sql).

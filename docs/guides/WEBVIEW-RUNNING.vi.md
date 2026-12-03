@@ -64,6 +64,7 @@ Trong trình soạn thảo XML, khối CDATA dùng màu cú pháp SQL, còn CDAT
 - **Dự án của bạn** xếp dự án đã mở gần nhất lên đầu. Có thể xóa profile sau khi xác nhận. Profile tạo thủ công trùng sẽ được báo lỗi. Trường **Thư mục update** mặc định là `\\172.168.5.14\CustomerUpdate\<Tên dự án>\update\` và có thể sửa trong thông tin profile.
 - Nhấn **Ctrl+Shift+N** để mở cửa sổ LSCode mới và chọn dự án khác. Trong không gian dự án, cuộn ngang để đọc tên file và menu dài. Bấm **×** cạnh nhóm controller để bỏ nhóm khỏi cây File.
 - Cây File làm nổi bật hàng thư mục và đường dẫn của file đang xem. Trong **Cài đặt → Giao diện & công cụ**, chỉnh riêng **Cỡ chữ Không gian dự án** (11–19 px) và **Cỡ chữ editor** (10–24 px), rồi bấm **Lưu cài đặt**.
+- Chỉnh **Tốc độ cuộn chuột** ngay dưới **Cỡ chữ editor**. Chọn **0,5×** để cuộn chậm, **1× (Mặc định)** để trở về tốc độ ban đầu, hoặc **1,5×**, **2×**, **3×** để cuộn nhanh hơn. Bấm **Lưu cài đặt** để áp dụng ngay và giữ mức đã chọn khi mở lại LSCode. Hệ số dùng cho cuộn dọc và cuộn ngang trong Monaco, kể cả editor chia đôi và cửa sổ xem nhanh entity.
 - Trên cửa sổ đủ rộng, kéo vạch ở mép phải **Không gian dự án** để đổi chiều rộng. Có thể đưa focus vào vạch rồi dùng **← / →**. LSCode lưu độ rộng khi thả chuột hoặc chỉnh bằng bàn phím.
 
 Trình duyệt tại `http://127.0.0.1:4173` chỉ dùng xem/kiểm tra giao diện. Không có HTTP backend hoặc kết nối SQL trong bản xem này. Mở EXE để dùng chức năng thật.

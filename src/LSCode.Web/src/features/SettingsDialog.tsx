@@ -180,6 +180,14 @@ export function SettingsDialog({
                 onChange={(value) => setDraft({ ...draft, editorFontSize: Number(value) })} />
             </label>
             <label>
+              Tốc độ cuộn chuột
+              <Select label="Tốc độ cuộn chuột" value={String(draft.editorMouseWheelScrollSensitivity ?? 1)}
+                options={[0.5, 1, 1.5, 2, 3].map(speed => ({
+                  value: String(speed), label: speed === 1 ? "1× (Mặc định)" : String(speed).replace(".", ",") + "×",
+                }))}
+                onChange={(value) => setDraft({ ...draft, editorMouseWheelScrollSensitivity: Number(value) })} />
+            </label>
+            <label>
               Crystal Reports executable
               <input
                 value={draft.crystalPath}

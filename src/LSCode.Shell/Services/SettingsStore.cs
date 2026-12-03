@@ -12,6 +12,12 @@ public sealed class StudioSettings
     public Dictionary<string, Dictionary<string, Dictionary<string, string>>>? ButtonColors { get; set; }
     public int ExplorerFontSize { get; set; } = 12;
     public int EditorFontSize { get; set; } = 14;
+    private double editorMouseWheelScrollSensitivity = 1;
+    public double EditorMouseWheelScrollSensitivity
+    {
+        get => editorMouseWheelScrollSensitivity;
+        set => editorMouseWheelScrollSensitivity = value is 0.5 or 1 or 1.5 or 2 or 3 ? value : 1;
+    }
     public int ExplorerWidth { get; set; } = 264;
     public List<string>? ActivityCommands { get; set; }
     public Dictionary<string, string[]> Shortcuts { get; set; } = [];

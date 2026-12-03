@@ -877,7 +877,65 @@ try{
   if(process.argv.includes('--ghost-text-regression'))testUrl.searchParams.set('ghostFixture','1');
   if(process.argv.includes('--studio-kinds-regression'))testUrl.searchParams.set('studioKindsFixture','1');
   await page.goto(testUrl.toString());await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
-  if(process.argv.includes('--erp-menu-regression')){
+  if(process.argv.includes('--editor-scroll-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'SQL mới',exact:true}).click();
+    const editor=page.locator('.monaco-editor:visible');
+    await editor.click({position:{x:160,y:35}});
+    await page.keyboard.insertText('SELECT 1;\n'.repeat(200));
+    const wheelDistance=async pane=>{
+      await pane.click({position:{x:160,y:35}});
+      const thumb=await pane.locator('.scrollbar.vertical .slider').first().elementHandle();
+      await page.keyboard.press('Control+Home');
+      await page.waitForFunction(element=>parseFloat(element.style.top)===0,thumb);
+      await page.mouse.wheel(0,120);
+      await page.waitForFunction(element=>parseFloat(element.style.top)>0,thumb);
+      await page.waitForTimeout(250); // Monaco smooth scrolling interpolates the slider position.
+      return thumb.evaluate(element=>parseFloat(element.style.top));
+    };
+    const baseline=await wheelDistance(editor);
+    const openSettings=()=>page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    const speed=page.getByRole('button',{name:'Tốc độ cuộn chuột',exact:true});
+    const chooseSpeed=async label=>{
+      await speed.click();
+      await page.getByRole('option',{name:label,exact:true}).click();
+    };
+    await openSettings();
+    check((await speed.textContent()).includes('1× (Mặc định)'), 'Legacy settings show the original 1× wheel speed');
+    await chooseSpeed('0,5×');
+    await page.keyboard.press('Escape');
+    await page.locator('dialog').waitFor({state:'detached'});
+    check(Math.abs(await wheelDistance(editor)-baseline)<=1, 'Closing settings without saving keeps the current wheel distance');
+    const splitToggle=page.getByRole('button',{name:'Chia editor',exact:true});
+    await splitToggle.click();
+    const [left,right]=[editor.nth(0),editor.nth(1)];
+    const splitBaseline=await wheelDistance(right);
+    await openSettings();
+    await chooseSpeed('3×');
+    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    check(await wheelDistance(left)>baseline*2 && await wheelDistance(right)>splitBaseline*2,
+      'Saved wheel speed changes the scroll distance in both open editor panes');
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='settings.save'&&
+      call.payload.settings.editorMouseWheelScrollSensitivity===3)), 'Wheel sensitivity is sent to the native settings store');
+    const editorFontSize=await right.locator('.view-lines').evaluate(lines=>parseFloat(getComputedStyle(lines).fontSize));
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0,-120);
+    await page.keyboard.up('Control');
+    await page.waitForFunction(size=>parseFloat(getComputedStyle(document.querySelector('.monaco-editor .view-lines')).fontSize)>size,editorFontSize);
+    check(true, 'Ctrl+wheel still zooms the editor with a custom scroll speed');
+    await splitToggle.click();
+    await openSettings();
+    check((await speed.textContent()).includes('3×'), 'Reopening settings shows the saved wheel speed');
+    await speed.scrollIntoViewIfNeeded();
+    await page.screenshot({path:out+'/editor-wheel-settings.png',animations:'disabled'});
+    await page.setViewportSize({width:375,height:700});
+    await speed.scrollIntoViewIfNeeded();
+    check(await speed.evaluate(element=>element.getBoundingClientRect().right<=innerWidth),
+      'Wheel speed control fits at 375 px');
+    await page.screenshot({path:out+'/editor-wheel-settings-375.png',animations:'disabled'});
+  } else if(process.argv.includes('--erp-menu-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.getByRole('button',{name:'Chức năng',exact:true}).click();
     const row=page.getByRole('button',{name:'Nhân viên',exact:true});

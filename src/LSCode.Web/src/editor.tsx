@@ -474,6 +474,7 @@ export function CodeEditor({
   theme,
   target,
   fontSize = 14,
+  mouseWheelScrollSensitivity = 1,
   onChange,
   onMount,
   onCursor,
@@ -484,6 +485,7 @@ export function CodeEditor({
   document: DocumentInfo;
   theme: string;
   fontSize?: number;
+  mouseWheelScrollSensitivity?: number;
   target?: Target;
   readOnly?: boolean;
   onDiagnostics?: (
@@ -510,6 +512,7 @@ export function CodeEditor({
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       mouseWheelZoom: true,
+      mouseWheelScrollSensitivity,
       renderLineHighlight: "gutter",
       // Monaco 0.52 word-highlighter leaves a rejected Delayer on model disposal.
       // Keep textual selection highlighting while independent panes switch models.
@@ -632,6 +635,9 @@ export function CodeEditor({
   useEffect(() => {
     instance.current?.updateOptions({ fontSize, lineHeight: Math.round(fontSize * 23 / 14) });
   }, [fontSize]);
+  useEffect(() => {
+    instance.current?.updateOptions({ mouseWheelScrollSensitivity });
+  }, [mouseWheelScrollSensitivity]);
   useEffect(() => {
     const base = theme === "High Contrast" ? "hc-black" : theme === "Dark" ? "vs-dark" : "vs";
     monaco.editor.defineTheme("lscode-" + base, {
