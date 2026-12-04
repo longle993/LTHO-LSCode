@@ -1,25 +1,63 @@
 using System.Data;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using LSCode.Shell.Services;
 using Microsoft.Data.SqlClient;
-using Microsoft.Win32;
 
 namespace LSCode.Infrastructure;
 
 internal static class RequestTracking
 {
-    private const string RegistryPath = @"Software\FCoder";
-    private const string RegistryValue = "Qlcv";
-    private const string RegistryPassword = "QLcv";
-
-    public static bool LegacyConnectionAvailable => TryLegacyTarget(out _);
-
-    public static SqlTarget Resolve(SqlTarget? selected, bool useLegacy)
+    public static SqlTarget Resolve()
     {
-        if (useLegacy && TryLegacyTarget(out var legacy)) return legacy;
-        return selected ?? throw new InvalidOperationException(
-            "Chưa có kết nối QLYC. Hãy mở kết nối SQL hoặc cấu hình Qlcv của FCode.");
+        var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("ConnectionStrings", out var connections) &&
+                connections.ValueKind == JsonValueKind.Object)
+            {
+                var encrypted = connections.TryGetProperty("QLYCEncrypted", out var encryptedValue)
+                    ? encryptedValue.GetString()?.Trim() : null;
+                var raw = !string.IsNullOrEmpty(encrypted)
+                    ? DecryptLegacyConnection(encrypted)
+                    : connections.TryGetProperty("QLYC", out var value) ? value.GetString() ?? "" : "";
+                var builder = new SqlConnectionStringBuilder(raw);
+                if (!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog))
+                {
+                    if (!new System.Data.Common.DbConnectionStringBuilder { ConnectionString = raw }.ContainsKey("Encrypt"))
+                        builder.Encrypt = SqlConnectionEncryptOption.Optional;
+                    builder.ApplicationName = "LS Code";
+                    return new SqlTarget(builder.DataSource, builder.InitialCatalog, builder.ConnectionString);
+                }
+            }
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidOperationException($"Chưa có cấu hình QLYC. Tạo tệp {path} và điền ConnectionStrings.QLYC hoặc ConnectionStrings.QLYCEncrypted.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException
+            or FormatException or CryptographicException or InvalidOperationException)
+        {
+            throw new InvalidOperationException($"Không đọc được cấu hình QLYC: {path}.");
+        }
+        throw new InvalidOperationException($"Điền ConnectionStrings.QLYC hoặc ConnectionStrings.QLYCEncrypted trong {path}.");
+    }
+
+    private static string DecryptLegacyConnection(string encoded)
+    {
+        // FCode Qlcv compatibility. The original derivation is required to read existing strings.
+#pragma warning disable SYSLIB0041
+        using var derive = new PasswordDeriveBytes("QLcv", new byte[33]);
+#pragma warning restore SYSLIB0041
+        using var algorithm = Aes.Create();
+        algorithm.Key = derive.GetBytes(32);
+        algorithm.IV = derive.GetBytes(16);
+        using var decryptor = algorithm.CreateDecryptor();
+        var encrypted = Convert.FromBase64String(encoded);
+        return Encoding.Unicode.GetString(decryptor.TransformFinalBlock(encrypted, 0, encrypted.Length));
     }
 
     public static async Task<DataTable> ReadAsync(
@@ -159,49 +197,4 @@ internal static class RequestTracking
         return await ProjectDatabase.ReadAsync(target, sql, token, new SqlParameter("@year", year));
     }
 
-    private static bool TryLegacyTarget(out SqlTarget target)
-    {
-        target = null!;
-        foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
-        {
-            try
-            {
-                using var root = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view);
-                using var key = root.OpenSubKey(RegistryPath);
-                var encrypted = Convert.ToString(key?.GetValue(RegistryValue))?.Trim();
-                if (string.IsNullOrEmpty(encrypted)) continue;
-                var raw = Decrypt(encrypted, RegistryPassword);
-                var builder = new SqlConnectionStringBuilder(raw);
-                if (string.IsNullOrWhiteSpace(builder.DataSource) || string.IsNullOrWhiteSpace(builder.InitialCatalog)) continue;
-                if (!new System.Data.Common.DbConnectionStringBuilder { ConnectionString = raw }.ContainsKey("Encrypt"))
-                    builder.Encrypt = SqlConnectionEncryptOption.Optional;
-                builder.ApplicationName = "LS Code";
-                target = new SqlTarget(builder.DataSource, builder.InitialCatalog, builder.ConnectionString);
-                return true;
-            }
-            catch (Exception exception) when (exception is FormatException or CryptographicException or ArgumentException
-                or UnauthorizedAccessException or System.Security.SecurityException)
-            {
-                // Continue with the LSCode connection when the optional legacy setting is unreadable or invalid.
-            }
-        }
-        return false;
-    }
-
-#pragma warning disable SYSLIB0041
-    private static string Decrypt(string cipherText, string password)
-    {
-        using var derive = new PasswordDeriveBytes(password, new byte[33]);
-        using var algorithm = Aes.Create();
-        algorithm.Key = derive.GetBytes(32);
-        algorithm.IV = derive.GetBytes(16);
-        using var output = new MemoryStream();
-        using (var crypto = new CryptoStream(output, algorithm.CreateDecryptor(), CryptoStreamMode.Write))
-        {
-            var bytes = Convert.FromBase64String(cipherText);
-            crypto.Write(bytes, 0, bytes.Length);
-        }
-        return Encoding.Unicode.GetString(output.ToArray());
-    }
-#pragma warning restore SYSLIB0041
 }

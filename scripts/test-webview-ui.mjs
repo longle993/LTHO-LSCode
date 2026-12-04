@@ -367,7 +367,7 @@ await page.addInitScript(()=>{
         result={currentUser:settings.standardCatalogUser,summary:{added:0,updated:0,unchanged:2,skipped:0},projects:[fixtureProject,otherProject]};
         break;
       }
-      case 'requestTracking.info':result={legacyAvailable:true,defaultUser:settings.standardCatalogUser??''};break;
+      case 'requestTracking.info':result={defaultUser:settings.standardCatalogUser??''};break;
       case 'requestTracking.list':result={columns:['Khách hàng','Người xử lý','Số yêu cầu'],rows:[
         ['Yêu cầu mẫu A','DEV03','fixture-a'],['Yêu cầu mẫu B','DEV03','fixture-b'],
       ]};break;
@@ -378,7 +378,7 @@ await page.addInitScript(()=>{
           break;
         }
         const columns=['Mã đầu mục','Đầu mục','Chọn','Số lượng','Lập trình','Tester'];
-        const rows=requestId==='fixture-a' ? [['01','Bổ sung chứng từ','1','2','DEV03','QA01']]
+        const rows=requestId==='fixture-a' ? [['01','Bổ sung chứng từ','1','2.3750','DEV03','QA01']]
           : [['02','Thêm báo cáo','0','0','','']];
         result={columns,rows};
         break;
@@ -440,15 +440,14 @@ async function testRequestTracking(){
   const source=requests.getByRole('button',{name:'Kết nối QLYC',exact:true});
   await waitForInputValue(assignee,'DEV02');
   check(true,'QLYC defaults to the latest assignee entered during project sync');
-  await source.click();
-  await page.getByRole('option',{name:'Fixture_App · .',exact:true}).click();
+  check(await source.count()===0,'QLYC has no connection dropdown');
   await assignee.fill('DEV03');
   await page.evaluate(()=>{window.__holdRequestCategories=true;});
   await requests.getByRole('button',{name:'Tải dữ liệu',exact:true}).click();
   await requests.getByRole('cell',{name:'Yêu cầu mẫu A',exact:true}).waitFor();
   check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.list'&&
-    call.payload.targetId==='project-app'&&call.payload.user==='DEV03'&&!call.payload.legacy)),
-    'QLYC list uses the manually edited assignee and chosen connection');
+    !('targetId' in call.payload)&&call.payload.user==='DEV03'&&!('legacy' in call.payload))),
+    'QLYC list uses the edited assignee and its dedicated configuration');
 
   await page.waitForFunction(()=>typeof window.__releaseRequestCategories==='function');
   await requests.getByRole('cell',{name:'Yêu cầu mẫu B',exact:true}).click();
@@ -465,6 +464,10 @@ async function testRequestTracking(){
     await categoryRow.getByRole('cell',{name:'DEV03',exact:true}).isVisible()&&
     await categoryRow.getByRole('cell',{name:'QA01',exact:true}).isVisible(),
     'Category displays the selected flag, quantity, programmer and tester for the current request');
+  const decimals=requests.getByRole('checkbox',{name:'Hiển thị phần thập phân',exact:true});
+  check(!(await decimals.isChecked()),'Decimal display is off by default');
+  await decimals.check();
+  check(await categoryRow.getByRole('cell',{name:'2.3750',exact:true}).isVisible(),'Category shows the original precision when enabled');
   await requests.screenshot({path:out+'/qlyc-category.png',animations:'disabled'});
   await page.setViewportSize({width:375,height:700});
   check(await requests.evaluate(dialog=>dialog.getBoundingClientRect().right<=innerWidth&&
@@ -494,12 +497,15 @@ async function testRequestTracking(){
   await lthoTotal.waitFor();
   check(await source.count()===0,'Statistics hides the connection dropdown');
   check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.statistics'&&
-    call.payload.targetId==='project-app'&&!call.payload.legacy)),'Statistics keeps the connection selected on the request screen');
+    !('targetId' in call.payload)&&!('legacy' in call.payload))),'Statistics uses the same dedicated configuration');
   const numbers=async (row)=>(await row.getByRole('cell').allTextContents())
     .flatMap(value=>/^\s*\d+(?:[.,]\d+)?\s*$/.test(value)?[Number(value.trim().replace(',','.'))]:[]);
   const ltho=await numbers(lthoTotal);
   check(ltho[0]===6&&ltho[1]===3.625&&ltho[2]===1&&ltho[3]===0.5&&ltho[24]===7&&ltho[25]===4.125,
     'Department totals sum request counts and decimal quantities for each month and the year');
+  await decimals.uncheck();
+  check((await numbers(lthoTotal))[1]===3,'Statistics hides the fractional part of the calculated total');
+  await decimals.check();
   await requests.getByRole('button',{name:'Mã bộ phận',exact:true}).click();
   await page.getByRole('option',{name:'Tất cả bộ phận',exact:true}).click();
   const fsdTotal=totalRows.filter({hasText:'Tổng FSD'});
@@ -528,9 +534,9 @@ async function testRequestTracking(){
   await requests.getByLabel('Năm',{exact:true}).fill('2025');
   await requests.getByRole('button',{name:'Xem thống kê',exact:true}).click();
   await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.statistics'&&
-    call.payload.year===2025&&call.payload.targetId==='project-app'&&!call.payload.legacy));
+    call.payload.year===2025&&!('targetId' in call.payload)&&!('legacy' in call.payload)));
   await requests.getByRole('button',{name:'Quay lại QLYC',exact:true}).click();
-  check(await source.isVisible()&&await assignee.inputValue()==='DEV03',
+  check(await source.count()===0&&await assignee.inputValue()==='DEV03'&&await decimals.isChecked(),
     'Returning from statistics restores request controls and retains the manual assignee');
 }
 async function testProfiler(){
@@ -749,6 +755,22 @@ async function testTableRefreshAndNotice(){
   const dataGrid=tablePanel.locator('.table-data-grid');
   const codeCell=dataGrid.locator('td[data-table-cell="0:0"]');
   const labelCell=dataGrid.locator('td[data-table-cell="0:1"]');
+  const deleteDialog=page.getByRole('dialog',{name:'Xóa dữ liệu',exact:true});
+  const deleteCount=()=>page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='table.writeBatch' &&
+    call.payload.rows.some(row=>row.mode==='delete')).length);
+  const beforeDelete=await deleteCount();
+  await codeCell.click();
+  await page.keyboard.press('F8');
+  await deleteDialog.waitFor();
+  await page.keyboard.press('Escape');
+  await deleteDialog.waitFor({state:'detached'});
+  check(await deleteCount()===beforeDelete,'Escape cancels F8 deletion');
+  await codeCell.click();
+  await page.keyboard.press('F8');
+  await deleteDialog.waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByText('Đã xóa 1 dòng.',{exact:true}).waitFor();
+  check(await deleteCount()===beforeDelete+1,'Enter confirms F8 deletion exactly once');
   await dataGrid.evaluate(element=>{
     Object.assign(element.style,{flex:'0 0 260px',maxWidth:'260px'});
     element.querySelector('table').style.width='620px';
@@ -934,6 +956,20 @@ try{
     check(await canvas.evaluate(el=>el.getBoundingClientRect().right<=innerWidth),'Welcome flow fits at 375px');
     await page.screenshot({path:out+'/welcome-flow-narrow.png'});
     await page.setViewportSize({width:1440,height:1000});
+    const openSettings=()=>page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    const particles=page.getByRole('checkbox',{name:'Hiệu ứng hạt'});
+    const saveSettings=()=>page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await openSettings();
+    check(await particles.isChecked(),'Existing settings enable particle effects by default');
+    await particles.uncheck();
+    await saveSettings();
+    await canvas.waitFor({state:'detached'});
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='settings.save' &&
+      call.payload.settings.particleEffectsEnabled===false)),'Turning off particles removes the canvas and saves the preference');
+    await openSettings();
+    await particles.check();
+    await saveSettings();
+    await canvas.waitFor();
     await welcome.getByRole('button',{name:'SQL mới',exact:true}).click();
     await canvas.waitFor({state:'detached'});
     check(errors.length===0,'Opening an editor removes the welcome effect without browser errors');

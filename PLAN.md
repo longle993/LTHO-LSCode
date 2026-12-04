@@ -1,5 +1,23 @@
 # Kế hoạch và nghiệm thu
 
+## Chuỗi QLYC mã hóa
+
+- [x] Hỗ trợ khóa `QLYCEncrypted` trong appsettings và giải mã tương thích FCode trong bộ nhớ.
+- [x] LocalDB xác nhận QLYC ưu tiên chuỗi FCode mã hóa khi cả hai khóa có giá trị. Build, smoke WebView2 và publish Windows x64 vào `artifacts/publish-webview/qlyc-encrypted` đạt.
+
+## Cấu hình và hiển thị số QLYC — 04/12/2026
+
+- [x] Chuyển danh sách, Category và View All sang cấu hình riêng của LSCode, bỏ dropdown kết nối.
+- [x] Thêm tùy chọn hiển thị phần thập phân chung cho Category và View All.
+- [x] Playwright QLYC đạt 23 kiểm tra. LocalDB xác nhận cả ba truy vấn từ tệp cấu hình mẫu. Build, smoke WebView2 và publish Windows x64 vào `artifacts/publish-webview/qlyc-config` đạt.
+- [x] Chuyển cấu hình sang `appsettings.json` cạnh EXE. LocalDB xác nhận cả ba truy vấn. Kiểm tra target publish tạo tệp mẫu khi thiếu và giữ tệp đã điền. Smoke WebView2 đạt và đã kiểm tra cả hai tệp trong bản publish `artifacts/publish-webview/qlyc-appsettings`.
+
+## Bật/tắt hiệu ứng hạt và xác nhận F8 — 04/12/2026
+
+- [x] Lưu tùy chọn hiệu ứng hạt trong cài đặt người dùng và áp dụng lên màn chào, màn tải và màn khởi động Windows.
+- [x] Đặt tiêu điểm vào nút **Xóa dữ liệu** khi mở xác nhận xóa dòng bằng F8.
+- [x] Playwright kiểm tra bật/tắt hiệu ứng, Enter gửi đúng một yêu cầu xóa và Esc hủy. Bộ kiểm thử .NET và smoke WebView2 đạt. Publish Windows x64 vào `artifacts/publish-webview/particle-settings-f8`.
+
 ## Hiệu ứng nền màn chào — 03/12/2026
 
 - [x] Đối chiếu clip, thêm trường hạt Canvas 2D theo con trỏ và giữ nút thao tác tại màn chào.

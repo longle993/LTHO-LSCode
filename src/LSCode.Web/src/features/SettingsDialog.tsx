@@ -126,6 +126,13 @@ export function SettingsDialog({
             </label>
             <div className="inline-checks">
               <label>
+                <input type="checkbox" checked={draft.particleEffectsEnabled ?? true}
+                  onChange={(event) => setDraft({ ...draft, particleEffectsEnabled: event.target.checked })} />
+                Hiệu ứng hạt
+              </label>
+            </div>
+            <div className="inline-checks">
+              <label>
                 Màu nhấn
                 <input type="color" aria-label="Màu nhấn" value={draft.accentColor || (
                   draft.theme === "Light" ? "#2563a6" : draft.theme === "High Contrast" ? "#ffff00" : "#88b9ef"

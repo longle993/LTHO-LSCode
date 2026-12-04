@@ -1878,7 +1878,12 @@ body.entity-peek-scroll-locked {
   border-bottom: 1px solid var(--border);
 }
 .request-tracking-toolbar > label { display: grid; gap: 4px; flex: 0 0 150px; }
-.request-tracking-toolbar > .select { flex: 1 1 250px; min-width: 210px; }
+.request-tracking-toolbar > .request-decimal-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
 .request-tracking-toolbar .button { white-space: nowrap; }
 .request-year { width: 110px; }
 .request-tracking-heading { display: flex; justify-content: space-between; gap: 12px; padding: 9px 16px; }

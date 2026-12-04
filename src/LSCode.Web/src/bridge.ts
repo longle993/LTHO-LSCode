@@ -37,6 +37,7 @@ export type QueryResult = {
 };
 export type Settings = {
   theme: string;
+  particleEffectsEnabled?: boolean;
   accentColor?: string | null;
   buttonColors?: import("./buttonTheme").ButtonColors | null;
   explorerFontSize?: number;

@@ -308,6 +308,7 @@ export function Modal({
   headerActions,
   wide = false,
   className = "",
+  initialFocus,
 }: {
   title: string;
   headerActions?: ReactNode;
@@ -315,14 +316,16 @@ export function Modal({
   onClose: () => void;
   wide?: boolean;
   className?: string;
+  initialFocus?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
+    if (initialFocus) d.querySelector<HTMLElement>(initialFocus)?.focus();
     return () => d.close();
-  }, []);
+  }, [initialFocus]);
   return (
     <dialog
       ref={dialog}

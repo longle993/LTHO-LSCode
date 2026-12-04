@@ -28,6 +28,8 @@ Chi tiết luồng request ở [Clean Architecture và MediatR](../docs/architec
 
 [StartupFlow](../src/LSCode.Desktop/StartupFlow.cs) vẽ hiệu ứng lên màn khởi động WPF trước khi WebView2 sẵn sàng. Màn tải React dùng lại Canvas. Hai bộ vẽ nội suy theo thời gian giữa các khung hình và trộn dần ảnh hưởng của những vị trí chuột gần nhau. WPF dừng vòng vẽ khi lớp phủ được đóng hoặc chuyển động kết thúc.
 
+`StudioSettings.ParticleEffectsEnabled` mặc định bật với cấu hình cũ. Màn khởi động WPF đọc giá trị đã lưu khi tạo cửa sổ. WebView áp dụng giá trị cho màn chào sau khi lưu và cho màn tải editor khi đã có dữ liệu bootstrap.
+
 ## Tốc độ cuộn editor WebView
 
 `StudioSettings.EditorMouseWheelScrollSensitivity` lưu hệ số cuộn trong thiết lập người dùng, mặc định 1. Cài đặt WebView truyền hệ số qua cả hai chỗ dùng `CodeEditor` trong `App.tsx`. Monaco nhận `mouseWheelScrollSensitivity` khi khởi tạo và nhận hệ số mới qua `updateOptions` sau khi lưu. Cơ chế này dùng xử lý con lăn của Monaco và giữ Ctrl + con lăn để đổi cỡ chữ.
@@ -114,7 +116,11 @@ Modal Ctrl+G dùng hai cột TAG và DETAIL theo bố cục tham chiếu FCodeVi
 
 `FileSections.tsx` phân tích buffer editor thành nhóm thẻ và mục con để Ctrl+G nhảy theo offset, không đọc lại file trên đĩa. `Ctrl+Alt+C` là lệnh riêng: `CommandBox` nhận `@@`, sau đó `RequestTracking` gọi các bridge `requestTracking.list` và `requestTracking.statistics` trong `DeveloperTools`.
 
-`RequestTracking.cs` ưu tiên đọc kết nối QLYC tương thích từ `HKCU\\Software\\FCoder\\Qlcv` ở cả Registry 32/64-bit và giải mã theo định dạng FCode cũ. Nếu không có, giao diện dùng một target SQL đã đăng ký trong LSCode. Truy vấn dùng `CommandTimeout = 0` qua `ProjectDatabase`, tham số hóa người dùng/ngày/năm, dùng `RAISERROR + RETURN` để tương thích SQL Server FAST cũ và không chứa dữ liệu nhân viên cụ thể. Phạm vi kiểm chứng ngày 18/11/2026: frontend build, Infrastructure/Desktop build, 155 WebView checks có SQL fixture, 146 Core checks và 12 smoke WebView2; chưa kiểm chứng cơ sở dữ liệu QLYC thật trên máy không có cấu hình Registry.
+Trước thay đổi ngày 04/12/2026, `RequestTracking.cs` ưu tiên đọc kết nối QLYC tương thích từ `HKCU\\Software\\FCoder\\Qlcv` ở cả Registry 32/64-bit và giải mã theo định dạng FCode cũ. Nếu không có, giao diện dùng một target SQL đã đăng ký trong LSCode. Truy vấn dùng `CommandTimeout = 0` qua `ProjectDatabase`, tham số hóa người dùng/ngày/năm, dùng `RAISERROR + RETURN` để tương thích SQL Server FAST cũ và không chứa dữ liệu nhân viên cụ thể. Phạm vi kiểm chứng ngày 18/11/2026: frontend build, Infrastructure/Desktop build, 155 WebView checks có SQL fixture, 146 Core checks và 12 smoke WebView2; chưa kiểm chứng cơ sở dữ liệu QLYC thật trên máy không có cấu hình Registry.
+
+Bản đầu ngày 04/12/2026 lưu chuỗi kết nối QLYC ở `qlyc.json` trong thư mục dữ liệu LSCode. Bản sau cùng ngày chuyển sang [appsettings.json](../docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-qlyc) cạnh tệp thực thi, với khóa `ConnectionStrings.QLYC`. Danh sách, Category và thống kê dùng cùng kết nối. Bridge chỉ trả tên người xử lý mặc định. Category và thống kê ẩn phần lẻ theo mặc định, còn tổng được tính từ số gốc.
+
+Khóa `ConnectionStrings.QLYCEncrypted` nhận nguyên văn chuỗi FCode `Qlcv`, ưu tiên khi có giá trị và được giải mã cục bộ trong bộ nhớ. LSCode lấy chuỗi mã hóa từ tệp cấu hình.
 
 Ngày 27/11/2026, đối chiếu luồng Category trong `fcontrol/frmQLCV.cs`, lớp được `FcodeViewer` gọi khi mở QLYC. Fcode tải danh mục từ `dbo.nbdsdaumuclt` và ghép chi tiết `dbo.nbctdaumuc` theo `stt_rec` của yêu cầu và `ma_daumuc` của đầu mục. Cột Chọn phản ánh `chon`, Số lượng phản ánh `so_luong`, Lập trình phản ánh `ma_lt` và Tester phản ánh `ma_tester`. Thao tác ghi của Fcode có điều kiện theo người dùng và máy. LSCode dùng Category để xem dữ liệu của yêu cầu đang chọn.
 

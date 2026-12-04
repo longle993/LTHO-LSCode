@@ -16,6 +16,16 @@
     <Content Include="../Template/*.tdf" Link="Template/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../LSCode.TraceHost/bin/LSCode.TraceHost.exe" Link="LSCode.TraceHost.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="CopyDefaultAppSettingsToOutput" AfterTargets="Build">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/appsettings.json"
+          DestinationFiles="$(TargetDir)appsettings.json"
+          Condition="!Exists('$(TargetDir)appsettings.json')" />
+  </Target>
+  <Target Name="CopyDefaultAppSettingsToPublish" AfterTargets="Publish">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/appsettings.json"
+          DestinationFiles="$(PublishDir)appsettings.json"
+          Condition="!Exists('$(PublishDir)appsettings.json')" />
+  </Target>
   <Target Name="BuildTraceHost" BeforeTargets="PrepareForBuild">
     <MakeDir Directories="$(MSBuildProjectDirectory)/../LSCode.TraceHost/bin" />
     <Exec Command="&quot;$(WINDIR)\Microsoft.NET\Framework\v4.0.30319\csc.exe&quot; /nologo /target:exe /platform:x86 /reference:System.Data.dll /reference:System.Web.Extensions.dll /out:&quot;$(MSBuildProjectDirectory)\..\LSCode.TraceHost\bin\LSCode.TraceHost.exe&quot; &quot;$(MSBuildProjectDirectory)\..\LSCode.TraceHost\Program.cs&quot; &quot;$(MSBuildProjectDirectory)\..\LSCode.Core\ProfilerDatabaseFilter.cs&quot;" />

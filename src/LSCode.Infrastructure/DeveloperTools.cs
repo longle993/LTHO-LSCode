@@ -491,27 +491,22 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 var jsSnippets = CompletionSnippets.Read(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "jssnippet.xml"), ct));
                 return CompletionSnippets.Get(jsSnippets, S("beforeCaret")).ToArray();
             case "requestTracking.info":
-                return new { legacyAvailable = RequestTracking.LegacyConnectionAvailable, defaultUser = SettingsStore.Load().StandardCatalogUser };
+                return new { defaultUser = SettingsStore.Load().StandardCatalogUser };
             case "requestTracking.list":
             {
-                var useLegacy = B("legacy");
-                var selected = S("targetId").Length > 0 ? Target(p) : null;
-                var requestTarget = RequestTracking.Resolve(selected, useLegacy);
+                var requestTarget = RequestTracking.Resolve();
                 if (!DateTime.TryParse(S("from"), out var from) || !DateTime.TryParse(S("to"), out var to))
                     throw new ArgumentException("Khoảng ngày QLYC không hợp lệ.");
                 return Table(await RequestTracking.ReadAsync(requestTarget, S("user"), from, to, ct));
             }
             case "requestTracking.categories":
             {
-                var selected = S("targetId").Length > 0 ? Target(p) : null;
-                var requestTarget = RequestTracking.Resolve(selected, B("legacy"));
+                var requestTarget = RequestTracking.Resolve();
                 return Table(await RequestTracking.ReadCategoriesAsync(requestTarget, S("requestId"), ct));
             }
             case "requestTracking.statistics":
             {
-                var useLegacy = B("legacy");
-                var selected = S("targetId").Length > 0 ? Target(p) : null;
-                var requestTarget = RequestTracking.Resolve(selected, useLegacy);
+                var requestTarget = RequestTracking.Resolve();
                 var year = I("year", DateTime.Today.Year);
                 if (year is < 2000 or > 9999) throw new ArgumentException("Năm thống kê không hợp lệ.");
                 return Table(await RequestTracking.StatisticsAsync(requestTarget, year, ct));

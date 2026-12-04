@@ -1077,7 +1077,7 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
           </div>
         </Modal>
       )}
-      {deleteRequest && <Modal title="Xóa dữ liệu" className="table-delete-modal" onClose={() => {
+      {deleteRequest && <Modal title="Xóa dữ liệu" className="table-delete-modal" initialFocus="[data-confirm-delete]" onClose={() => {
         const pending = deleteRequest;
         setDeleteRequest(undefined);
         pending.resolve(false);
@@ -1094,7 +1094,7 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
               setDeleteRequest(undefined);
               pending.resolve(false);
             }}>Hủy</Button>
-            <Button variant="destructive" onClick={() => {
+            <Button variant="destructive" data-confirm-delete onClick={() => {
               const pending = deleteRequest;
               setDeleteRequest(undefined);
               pending.resolve(true);

@@ -8,6 +8,7 @@ namespace LSCode.Shell.Services;
 public sealed class StudioSettings
 {
     public string Theme { get; set; } = "Dark";
+    public bool ParticleEffectsEnabled { get; set; } = true;
     public string? AccentColor { get; set; }
     public Dictionary<string, Dictionary<string, Dictionary<string, string>>>? ButtonColors { get; set; }
     public int ExplorerFontSize { get; set; } = 12;

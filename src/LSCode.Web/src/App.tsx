@@ -3642,7 +3642,8 @@ export default function App({
               </>
             ) : (
               <div className="welcome">
-                {!selectedTool && <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />}
+                {!selectedTool && settings.particleEffectsEnabled !== false &&
+                  <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />}
                 <span className="welcome-mark">
                   <Code2 size={34} strokeWidth={1.4} />
                 </span>
@@ -4045,7 +4046,7 @@ export default function App({
       )}
       {dialog === "request.command" && <CommandBox onClose={() => setDialog("")}
         onOpenRequestTracking={() => setDialog("request.tracking")} />}
-      {dialog === "request.tracking" && <RequestTracking targets={targets} defaultTargetId={target?.id}
+      {dialog === "request.tracking" && <RequestTracking
         onClose={() => setDialog("")} />}
       {dialog === "codex" && <CodexPanel
         workspace={workspace}

@@ -11,6 +11,7 @@ using LSCode.Application;
 using LSCode.Application.Commands;
 using LSCode.Contracts;
 using LSCode.Infrastructure;
+using LSCode.Shell.Services;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
@@ -75,9 +76,12 @@ public sealed class StudioWindow : Window
             Fill = new LinearGradientBrush(Color.FromRgb(113, 225, 223), Color.FromRgb(0, 172, 174), 65)
         });
         splash.Children.Add(new Viewbox { Child = artwork, Stretch = Stretch.Fill });
-        var startupFlow = new StartupFlow();
-        splash.Children.Add(startupFlow);
-        splash.MouseMove += (_, e) => startupFlow.Follow(e.GetPosition(startupFlow));
+        if (SettingsStore.Load().ParticleEffectsEnabled)
+        {
+            var startupFlow = new StartupFlow();
+            splash.Children.Add(startupFlow);
+            splash.MouseMove += (_, e) => startupFlow.Follow(e.GetPosition(startupFlow));
+        }
         splash.Children.Add(brand);
         Content = splash;
         startupTimeout.Tick += (_, _) => ShowStartupError("WebView2 chưa sẵn sàng sau 45 giây. Đóng và mở lại ứng dụng.");

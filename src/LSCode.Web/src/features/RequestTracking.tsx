@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
-import type { Table, Target } from "../bridge";
+import type { Table } from "../bridge";
 import { request, writeClipboard } from "../bridge";
 import { Button, DataGrid, IconButton, Modal, Select } from "../ui";
 
@@ -8,6 +8,11 @@ const emptyTable: Table = { columns: [], rows: [] };
 const rosterKey = "lscode.qlyc.roster";
 type Employee = { department: string; code: string; name: string };
 const employeeKey = (code: string) => code.trim().toUpperCase();
+function displayNumber(value: string, showDecimals: boolean) {
+  if (showDecimals) return value;
+  const whole = value.split(".", 1)[0];
+  return whole === "-0" ? "0" : whole;
+}
 const periods = [...Array.from({ length: 12 }, (_, index) => ({
   label: `T${index + 1}`, requests: `T${index + 1}`, quantity: `SL T${index + 1}`,
 })), { label: "Tổng", requests: "Tổng YC", quantity: "Tổng SL" },
@@ -80,7 +85,7 @@ async function exportRosterTemplate() {
   await request("requestTracking.exportTemplate", { base64 });
 }
 
-function StatisticsGrid({ table }: { table: Table }) {
+function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: boolean }) {
   const [roster, setRoster] = useState<Employee[]>(() => {
     try { return parseRoster(localStorage.getItem(rosterKey) ?? ""); }
     catch { return []; }
@@ -256,7 +261,7 @@ function StatisticsGrid({ table }: { table: Table }) {
               <th className="request-identity request-name" scope="row" {...cell(offset + index, 1)}>{row.name}</th>
               {metrics.map((metric, column) => <td key={metric.column}
                 {...cell(offset + index, column + 2)}
-                className={metric.quantity ? "request-quantity" : undefined}>{value(row.data, metric.column)}</td>)}
+                className={metric.quantity ? "request-quantity" : undefined}>{displayNumber(value(row.data, metric.column), showDecimals)}</td>)}
             </tr>)}
             <tr className="request-department-total">
               <th className="request-identity request-code" scope="row" {...cell(offset + rows.length, 0)}>Tổng {key}</th>
@@ -264,7 +269,7 @@ function StatisticsGrid({ table }: { table: Table }) {
               {metrics.map((metric, column) => {
                 const decimals = metric.column.startsWith("TB ") ? 2 : metric.quantity ? 4 : 0;
                 return <td key={metric.column} {...cell(offset + rows.length, column + 2)}>
-                  {subtotal(rows.map(row => value(row.data, metric.column)), decimals)}
+                  {displayNumber(subtotal(rows.map(row => value(row.data, metric.column)), decimals), showDecimals)}
                 </td>;
               })}
             </tr>
@@ -280,17 +285,17 @@ const isoDate = (date: Date) => {
   return local.toISOString().slice(0, 10);
 };
 
-function RequestCategories({ requestId, targetId, legacy }: { requestId: string; targetId: string; legacy: boolean }) {
+function RequestCategories({ requestId, showDecimals }: { requestId: string; showDecimals: boolean }) {
   const [result, setResult] = useState<Table | Error>();
   useEffect(() => {
     if (!requestId) return;
     let active = true;
-    void request<Table>("requestTracking.categories", { targetId, legacy, requestId }).then(
+    void request<Table>("requestTracking.categories", { requestId }).then(
       table => { if (active) setResult(table); },
       error => { if (active) setResult(new Error((error as Error).message)); },
     );
     return () => { active = false; };
-  }, [requestId, targetId, legacy]);
+  }, [requestId]);
 
   return <section className="request-category" aria-labelledby="request-category-title">
     <div className="request-tracking-heading">
@@ -310,7 +315,7 @@ function RequestCategories({ requestId, targetId, legacy }: { requestId: string;
           <tbody>{result.rows.map(([code, name, selected, quantity, developer, tester]) => <tr key={code}>
             <td><input type="checkbox" aria-label={name ?? code ?? "Đầu mục"} checked={selected === "1"} disabled /></td>
             <th scope="row">{name || "—"}</th>
-            <td>{quantity || "0"}</td>
+            <td>{displayNumber(quantity || "0", showDecimals)}</td>
             <td>{developer || "—"}</td>
             <td>{tester || "—"}</td>
           </tr>)}</tbody>
@@ -319,16 +324,11 @@ function RequestCategories({ requestId, targetId, legacy }: { requestId: string;
   </section>;
 }
 
-export function RequestTracking({ targets, defaultTargetId, onClose }: {
-  targets: Target[];
-  defaultTargetId?: string;
-  onClose: () => void;
-}) {
+export function RequestTracking({ onClose }: { onClose: () => void }) {
   const today = useMemo(() => new Date(), []);
   const first = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today]);
   const [ready, setReady] = useState(false);
-  const [legacyAvailable, setLegacyAvailable] = useState(false);
-  const [source, setSource] = useState(defaultTargetId ?? targets[0]?.id ?? "");
+  const [showDecimals, setShowDecimals] = useState(false);
   const [user, setUser] = useState("");
   const userEdited = useRef(false);
   const [from, setFrom] = useState(isoDate(first));
@@ -344,11 +344,9 @@ export function RequestTracking({ targets, defaultTargetId, onClose }: {
 
   useEffect(() => {
     let active = true;
-    void request<{ legacyAvailable: boolean; defaultUser?: string }>("requestTracking.info")
+    void request<{ defaultUser?: string }>("requestTracking.info")
       .then((info) => {
         if (!active) return;
-        setLegacyAvailable(info.legacyAvailable);
-        if (info.legacyAvailable) setSource("legacy");
         if (!userEdited.current) setUser(info.defaultUser?.trim() ?? "");
       })
       .catch(() => {})
@@ -356,15 +354,10 @@ export function RequestTracking({ targets, defaultTargetId, onClose }: {
     return () => { active = false; };
   }, []);
 
-  const options = [
-    ...(legacyAvailable ? [{ value: "legacy", label: "QLYC" }] : []),
-    ...targets.map((target) => ({ value: target.id, label: `${target.database} · ${target.server}` })),
-  ];
-  const payload = { targetId: source === "legacy" ? "" : source, legacy: source === "legacy" };
   async function loadRequests() {
     setBusy(true); setError("");
     try {
-      const requests = await request<Table>("requestTracking.list", { ...payload, user, from, to });
+      const requests = await request<Table>("requestTracking.list", { user, from, to });
       setTable(requests);
       setRequestId(requests.rows[0]?.[requests.columns.indexOf("Số yêu cầu")]?.trim() ?? "");
       setRequestRevision(previous => previous + 1);
@@ -376,7 +369,7 @@ export function RequestTracking({ targets, defaultTargetId, onClose }: {
   async function loadStatistics(selectedYear = Number(year)) {
     setBusy(true); setError("");
     try {
-      setTable(await request<Table>("requestTracking.statistics", { ...payload, year: selectedYear }));
+      setTable(await request<Table>("requestTracking.statistics", { year: selectedYear }));
       setMode("statistics");
     } catch (exception) {
       setError((exception as Error).message);
@@ -388,17 +381,14 @@ export function RequestTracking({ targets, defaultTargetId, onClose }: {
       <div className="request-tracking-body">
         <div className="request-tracking-toolbar">
           {mode === "requests" ? <>
-            <Select label="Kết nối QLYC" value={source} options={options} disabled={busy || !ready} onChange={(value) => {
-              setSource(value); setTable(emptyTable); setRequestId(""); setError("");
-            }} floating searchOptions="Tìm kết nối" />
             <label><span>Người xử lý</span><input value={user} onChange={(event) => {
               userEdited.current = true;
               setUser(event.target.value);
             }} placeholder="Tất cả" /></label>
             <label><span>Từ ngày</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
             <label><span>Đến ngày</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-            <Button variant="primary" disabled={busy || !ready || !source} onClick={() => void loadRequests()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
-            <Button disabled={busy || !ready || !source} onClick={() => {
+            <Button variant="primary" disabled={busy || !ready} onClick={() => void loadRequests()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
+            <Button disabled={busy || !ready} onClick={() => {
               const selectedYear = Number(to.slice(0, 4)) || today.getFullYear();
               setYear(String(selectedYear));
               void loadStatistics(selectedYear);
@@ -406,9 +396,11 @@ export function RequestTracking({ targets, defaultTargetId, onClose }: {
           </> : <>
             <label><span>Năm</span><input className="request-year" type="number" min="2000" max="9999" value={year}
               onChange={(event) => setYear(event.target.value)} /></label>
-            <Button variant="primary" disabled={busy || !source} onClick={() => void loadStatistics()}>{busy ? "Đang tải…" : "Xem thống kê"}</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void loadStatistics()}>{busy ? "Đang tải…" : "Xem thống kê"}</Button>
             <Button disabled={busy} onClick={() => { setMode("requests"); setTable(emptyTable); setRequestId(""); setError(""); }}>Quay lại QLYC</Button>
           </>}
+          <label className="request-decimal-toggle"><input type="checkbox" checked={showDecimals}
+            onChange={event => setShowDecimals(event.target.checked)} /> Hiển thị phần thập phân</label>
         </div>
         <div className="request-tracking-heading">
           <strong>{mode === "statistics" ? "Request Processing Statistics" : "Danh sách yêu cầu"}</strong>
@@ -416,14 +408,13 @@ export function RequestTracking({ targets, defaultTargetId, onClose }: {
         </div>
         {error && <p className="request-tracking-error" role="alert">{error}</p>}
         {!ready ? <div className="empty" role="status">Đang kiểm tra kết nối QLYC…</div>
-          : !options.length ? <div className="empty">Chưa có kết nối QLYC. Hãy kết nối SQL trước.</div>
-          : mode === "statistics" ? table.columns.length ? <StatisticsGrid table={table} /> : <div className="empty">Chưa có dữ liệu thống kê.</div>
+          : mode === "statistics" ? table.columns.length ? <StatisticsGrid table={table} showDecimals={showDecimals} /> : <div className="empty">Chưa có dữ liệu thống kê.</div>
           : <div className="request-tracking-content">
             {table.columns.length ? <DataGrid table={table} rangeSelection
               onRow={row => setRequestId(row[requestIdIndex]?.trim() ?? "")}
               rowClassName={row => requestId && row[requestIdIndex]?.trim() === requestId ? "request-selected" : undefined} />
               : <div className="empty">{busy ? "Đang tải dữ liệu…" : "Chọn điều kiện rồi tải dữ liệu."}</div>}
-            <RequestCategories key={JSON.stringify([source, requestRevision, requestId])} requestId={requestId} {...payload} />
+            <RequestCategories key={JSON.stringify([requestRevision, requestId])} requestId={requestId} showDecimals={showDecimals} />
           </div>}
       </div>
     </Modal>

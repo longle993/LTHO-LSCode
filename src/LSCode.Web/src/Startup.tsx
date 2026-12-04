@@ -7,10 +7,10 @@ import { WelcomeFlow } from "./features/WelcomeFlow";
 const load = () => import("./App");
 const App = lazy(load);
 
-function StartupSplash({ label }: { label: string }) {
+function StartupSplash({ label, particles = true }: { label: string; particles?: boolean }) {
   return (
     <div className="startup-splash before:animate-studio-layer after:animate-studio-layer motion-reduce:before:animate-none motion-reduce:after:animate-none" role="status">
-      <WelcomeFlow startup />
+      {particles && <WelcomeFlow startup />}
       <div className="startup-lockup animate-studio-enter motion-reduce:animate-none">
         <div className="startup-brand">
           <img className="app-logo" src={logo} alt="" />
@@ -73,7 +73,8 @@ export default function Startup() {
   if (entered)
     return (
       <Suspense
-        fallback={<StartupSplash label={projectId ? "Đang mở dự án…" : "Đang mở trình soạn thảo…"} />}
+        fallback={<StartupSplash label={projectId ? "Đang mở dự án…" : "Đang mở trình soạn thảo…"}
+          particles={bootstrap?.settings.particleEffectsEnabled} />}
       >
         <App bootstrap={bootstrap} initialProjectId={projectId} />
       </Suspense>

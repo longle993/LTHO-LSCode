@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
 using LSCode.Core;
 using LSCode.Domain;
 using LSCode.Infrastructure;
@@ -894,6 +895,9 @@ await using (var projectTools = new DeveloperTools())
         settings = new { shortcuts = new Dictionary<string, string[]> { ["file.new"] = ["Ctrl+Alt+Q"] } } });
     await CallProject("settings.save", new { settings = new { theme = "Dark" } });
     var shortcutSettings = JsonSerializer.SerializeToElement(await CallProject("settings.read", new { }), Protocol.Json);
+    Check(shortcutSettings.GetProperty("particleEffectsEnabled").GetBoolean(), "Legacy settings enable particles by default");
+    await CallProject("settings.save", new { settings = new { particleEffectsEnabled = false } });
+    Check(!SettingsStore.Load().ParticleEffectsEnabled, "Particle effects preference persists in native settings");
     Check(shortcutSettings.GetProperty("editorMouseWheelScrollSensitivity").GetDouble() == 1,
         "Settings without a wheel speed use Monaco's original sensitivity");
     await CallProject("settings.save", new { settings = new { editorMouseWheelScrollSensitivity = 1.5 } });
@@ -915,6 +919,8 @@ await using (var projectTools = new DeveloperTools())
     var trackingInfo = JsonSerializer.SerializeToElement(await CallProject("requestTracking.info", new { }), Protocol.Json);
     Check(trackingInfo.GetProperty("defaultUser").GetString() == "DEV02",
         "QLYC reads the latest project sync user after a save with stale preferences");
+    await Reject<InvalidOperationException>(() => CallProject("requestTracking.list", new { from = "2026-11-01", to = "2026-11-30" }),
+        "QLYC requires its local configuration");
     await CallProject("sourceCollection.default.save", new { version = "" });
     Check((string?)await CallProject("sourceCollection.default.read", new { }) == "",
         "Source Collection default version can be cleared");
@@ -1054,10 +1060,21 @@ if (args.Contains("--sql"))
     if (!Regex.IsMatch(database, "^LSCodeWebViewTest_[a-f0-9]{32}$")) throw new Exception("Unsafe fixture database name");
     var menuAppDatabase = database + "_App";
     var menuAppCreated = false;
+    var qlycSettingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+    var qlycSettingsCreated = false;
     await Call("sql.execute", new { targetId = admin.Id, sql = "CREATE DATABASE [" + database + "]" });
     try
     {
         var target = (TargetInfo)(await Call("sql.connect", new { server, database, integratedSecurity = true, trustCertificate = true }))!;
+        var qlycConnection = new SqlConnectionStringBuilder
+        {
+            DataSource = server, InitialCatalog = database, IntegratedSecurity = true, TrustServerCertificate = true,
+        };
+        await using (var configuration = new FileStream(qlycSettingsPath, FileMode.CreateNew))
+        {
+            qlycSettingsCreated = true;
+            await JsonSerializer.SerializeAsync(configuration, new { ConnectionStrings = new { QLYC = qlycConnection.ConnectionString } });
+        }
         await Call("sql.execute", new { targetId = target.Id, sql = """
             CREATE TABLE dbo.nbphyc (stt_rec varchar(20), ma_da varchar(20), ngay_ht datetime,
                 ma_lt1 varchar(20), trang_thai varchar(2), noi_dung nvarchar(200));
@@ -1075,28 +1092,42 @@ if (args.Contains("--sql"))
             """ });
         var requestRows = (ResultSet)(await Call("requestTracking.list", new
         {
-            targetId = target.Id, legacy = false, user = "DEV01", from = "2026-11-01", to = "2026-11-30"
+            user = "DEV01", from = "2026-11-01", to = "2026-11-30"
         }))!;
         Check(requestRows.Rows.Length == 2 && requestRows.Rows.All(row => row[3] == "DEV01"),
-            "QLYC filters requests by user and date through the selected LSCode connection");
+            "QLYC filters requests by user and date through its own configuration");
         var requestStatistics = (ResultSet)(await Call("requestTracking.statistics", new
         {
-            targetId = target.Id, legacy = false, year = 2026
+            year = 2026
         }))!;
         var devStatistics = requestStatistics.Rows.Single(row => row[1] == "DEV01");
         Check(decimal.Parse(devStatistics[14]!, System.Globalization.CultureInfo.InvariantCulture) == 2m &&
             decimal.Parse(devStatistics[28]!, System.Globalization.CultureInfo.InvariantCulture) == 5m,
             "QLYC View All returns request and quantity totals without hard-coded employee groups");
+        // Encode a fixture with the same FCode format as Qlcv.
+#pragma warning disable SYSLIB0041
+        using var qlycDerivation = new PasswordDeriveBytes("QLcv", new byte[33]);
+#pragma warning restore SYSLIB0041
+        using var qlycCipher = Aes.Create();
+        qlycCipher.Key = qlycDerivation.GetBytes(32);
+        qlycCipher.IV = qlycDerivation.GetBytes(16);
+        using var qlycEncryptor = qlycCipher.CreateEncryptor();
+        var qlycBytes = Encoding.Unicode.GetBytes(qlycConnection.ConnectionString);
+        var encodedQlyc = Convert.ToBase64String(qlycEncryptor.TransformFinalBlock(qlycBytes, 0, qlycBytes.Length));
+        await File.WriteAllTextAsync(qlycSettingsPath, JsonSerializer.Serialize(new
+        {
+            ConnectionStrings = new { QLYC = "invalid fixture", QLYCEncrypted = encodedQlyc }
+        }));
         var requestCategories = (ResultSet)(await Call("requestTracking.categories", new
         {
-            targetId = target.Id, legacy = false, requestId = "YC01"
+            requestId = "YC01"
         }))!;
         var pickedCategory = requestCategories.Rows.Single(row => row[0] == "01");
         var remainingCategory = requestCategories.Rows.Single(row => row[0] == "02");
         Check(pickedCategory[1] == "Bổ sung chứng từ" && pickedCategory[2] == "1" &&
             decimal.Parse(pickedCategory[3]!, System.Globalization.CultureInfo.InvariantCulture) == 2m &&
             pickedCategory[4] == "DEV01" && pickedCategory[5] == "QA01",
-            "QLYC categories show assigned details for the selected request");
+            "QLYC categories use the preferred FCode encrypted configuration");
         Check(remainingCategory[1] == "Thêm báo cáo" && remainingCategory[2] == "0" &&
             decimal.Parse(remainingCategory[3]!, System.Globalization.CultureInfo.InvariantCulture) == 0m &&
             string.IsNullOrEmpty(remainingCategory[4]) && string.IsNullOrEmpty(remainingCategory[5]),
@@ -1638,6 +1669,7 @@ if (args.Contains("--sql"))
     finally
     {
         // This exact database was created above in this test, never a user-selected database.
+        if (qlycSettingsCreated) File.Delete(qlycSettingsPath);
         if (menuAppCreated)
             await Call("sql.execute", new { targetId = admin.Id, sql = $"ALTER DATABASE [{menuAppDatabase}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{menuAppDatabase}]" });
         await Call("sql.execute", new { targetId = admin.Id, sql = "ALTER DATABASE [" + database + "] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [" + database + "]" });

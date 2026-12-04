@@ -126,6 +126,22 @@ Một số adapter thuần .NET vẫn dùng `Compile Link` tới file dịch v�
 
 ## Bao phủ tính năng
 
+### Cấu hình QLYC
+
+Mở `appsettings.json` cạnh `LSCode.WebView.exe` và điền `ConnectionStrings.QLYC`. Dự án Desktop cung cấp tệp mẫu trống. Nếu đang dùng `qlyc.json` của bản trước, chuyển giá trị `connectionString` sang khóa mới.
+
+```json
+{
+  "ConnectionStrings": {
+    "QLYC": "Server=MAYCHU-MAU;Database=QLYC_MAU;Integrated Security=True"
+  }
+}
+```
+
+QLYC đọc tệp khi tải danh sách, đầu mục hoặc thống kê. Ô **Hiển thị phần thập phân** bật phần lẻ trong Category và View All.
+
+Để dùng nguyên văn giá trị mã hóa `Qlcv` của FCode, dán giá trị đó vào `ConnectionStrings.QLYCEncrypted` và để trống `QLYC`. Nếu cả hai có giá trị, LSCode ưu tiên `QLYCEncrypted` và chỉ giải mã trong bộ nhớ khi kết nối. Định dạng mã hóa cũ dùng khóa cố định để tương thích, vì vậy hãy giữ tệp đã điền trên máy.
+
 Đối chiếu các ID với [ma trận chuyển đổi](../specifications/WEBVIEW-MIGRATION.vi.md). “Có source/UI” và “đã kiểm chứng trên dự án thật” là hai trạng thái khác nhau.
 
 | Nhóm | Đã chuyển trong bản mới | Bằng chứng và phạm vi |
