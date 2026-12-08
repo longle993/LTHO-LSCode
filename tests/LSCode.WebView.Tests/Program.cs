@@ -902,6 +902,10 @@ await using (var projectTools = new DeveloperTools())
     await CallProject("settings.save", new { settings = new { editorMouseWheelScrollSensitivity = -2 } });
     Check(SettingsStore.Load().EditorMouseWheelScrollSensitivity == 1,
         "Out-of-list wheel speeds use the default sensitivity");
+    await CallProject("settings.save", new { settings = new { profilerDebugPreference = true, sqlReadUncommitted = true } });
+    var sqlToolSettings = SettingsStore.Load();
+    Check(sqlToolSettings.ProfilerDebugPreference == true && sqlToolSettings.SqlReadUncommitted,
+        "Profiler debug and read-uncommitted SQL options persist per user");
     Check(shortcutSettings.GetProperty("shortcuts").GetProperty("file.new")[0].GetString() == "Ctrl+Alt+Q" &&
         File.Exists(Path.Combine(root, "shortcuts.dat")) &&
         !File.ReadAllText(Path.Combine(root, "settings.json")).Contains("Ctrl+Alt+Q", StringComparison.Ordinal),
@@ -1338,6 +1342,35 @@ if (args.Contains("--sql"))
             "A later failed batch does not roll back the earlier table change");
         Check((await CompleteAsync("SELECT added_fixt", "SELECT added_fixt FROM dbo.viewer_fixture")).Any(item => item.Text == "added_fixture"),
             "SQL completion refreshes cached columns after the partially applied script");
+        await Call("sql.execute", new { targetId = target.Id, sql = "CREATE TABLE dbo.debug_replay_fixture(id int NOT NULL);" });
+        const string debugReplayScript = "INSERT dbo.debug_replay_fixture VALUES (1);\nGO\nSELECT * FROM dbo.missing_debug_fixture;";
+        SqlExecutionException? initialDebugError = null;
+        try { await Call("sql.execute", new { targetId = target.Id, sql = debugReplayScript }); }
+        catch (SqlExecutionException ex) { initialDebugError = ex; }
+        Check(initialDebugError?.Errors.FirstOrDefault() is { BatchStartLine: 3, Number: 208 },
+            "Failed SQL reports the start line of the exact batch for debug replay");
+        await Reject<SqlExecutionException>(() => Call("sql.debug.execute", new
+        {
+            targetId = target.Id,
+            sql = debugReplayScript,
+            batchStartLine = initialDebugError!.Errors[0].BatchStartLine
+        }), "SQL debug reruns the failed batch");
+        var debugReplayCount = (ExecutionResult)(await Call("sql.execute", new
+        {
+            targetId = target.Id,
+            sql = "SELECT COUNT(*) FROM dbo.debug_replay_fixture;"
+        }))!;
+        Check(debugReplayCount.Tables[0].Rows[0][0] == "1",
+            "SQL debug does not replay successful batches that may already have committed");
+        var isolationResult = (ExecutionResult)(await Call("sql.execute", new
+        {
+            targetId = target.Id,
+            sql = "DBCC USEROPTIONS;",
+            readUncommitted = true
+        }))!;
+        Check(isolationResult.Tables.SelectMany(table => table.Rows).Any(row =>
+                row.Length >= 2 && row[0] == "isolation level" && row[1] == "read uncommitted"),
+            "SQL debug enables READ UNCOMMITTED for its connection without rewriting source SQL");
         var tableCatalog = (ResultSet)(await Call("table.catalog", new { targetId = target.Id }))!;
         Check(tableCatalog.Rows.Any(row => row.SequenceEqual(new[] { "dbo", "viewer_fixture" })), "Table catalog returns the new table and its schema");
         var expressionPreview = JsonSerializer.SerializeToElement(await Call("table.view", new

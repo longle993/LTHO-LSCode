@@ -2555,6 +2555,58 @@ body.entity-peek-scroll-locked {
   color: var(--muted);
   font-size: 12px;
 }
+.trace-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.profiler-debug-toggle {
+  border: 1px solid var(--border);
+  color: var(--muted);
+  opacity: .72;
+}
+.profiler-debug-toggle.active {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-color: var(--primary);
+  opacity: 1;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.profiler-debug-menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 210px;
+}
+.profiler-debug-menu .button {
+  gap: 8px;
+}
+.trace-debug-sql {
+  margin: 0;
+  white-space: pre;
+}
+.trace-debug-line {
+  display: block;
+  min-width: max-content;
+}
+.trace-debug-line.error {
+  color: var(--error-text);
+  background: color-mix(in srgb, var(--error-text) 18%, transparent);
+  box-shadow: inset 3px 0 var(--error-text);
+}
+.trace-debug-line-number {
+  display: inline-block;
+  width: 42px;
+  margin-right: 10px;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+.trace-debug-errors {
+  max-height: 72px;
+  overflow: auto;
+  color: var(--error-text);
+  font-size: 12px;
+}
 .trace-detail .trace-sql {
   width: 100%;
   box-sizing: border-box;

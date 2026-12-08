@@ -33,6 +33,8 @@ Khi mở source của một menu ERP, cây source đọc cả các entity nội 
 
 Khi tab SQL Profiler đang được chọn, nút tải lại trên đầu sidebar đổi thành **Reset SQL Profiler**. Thao tác này bỏ phiên trace hiện tại kể cả khi reader đã lỗi hoặc server không còn trace, xóa dữ liệu/lỗi cũ và tự bắt một phiên mới bằng target, tài khoản, bộ lọc và đường dẫn Profiler hiện tại. Trong lúc reset không được tạo hai phiên song song.
 
+Khi đóng ứng dụng, phiên Profiler được dọn theo chế độ best-effort trong lúc dispose DI container. Nếu SQL Server đã tự xóa trace hoặc kết nối hết hạn sau khi máy khóa lâu, lỗi cleanup không được hiện thành hộp thoại và không được chặn đóng ứng dụng. Nút **Dừng** Profiler khi ứng dụng còn hoạt động vẫn báo lỗi cleanup để người dùng biết trạng thái thật.
+
 Khi nhấp đúp table, view, stored procedure hoặc function trong tab DB, source sinh ra bắt đầu bằng kiểm tra `sysobjects` và `OBJECTPROPERTY(id, 'IsEncrypted') = 0`, tiếp theo là lệnh `DROP` đúng loại object và `GO`. Hai dòng `--SET QUOTED_IDENTIFIER OFF`/`--GO` được giữ dạng comment trước định nghĩa `CREATE`; tên schema/object được quote và script chỉ có một `GO` kết thúc mỗi batch.
 
 Thanh file nhóm các tab đang mở theo controller ERP. Nhóm thu gọn chỉ hiện một tab có nền riêng, tên controller và số file; bấm tab nhóm sẽ mở ngang các file, bấm lại hoặc bấm nhóm khác sẽ thu nhóm hiện tại. Mở file từ cây controller tự mở đúng nhóm và cuộn thanh tab tới file vừa chọn. Nút **Bỏ nhóm** hoặc menu chuột phải trên tab file trả các file về tab thông thường mà không đóng hoặc thay đổi nội dung; tab đã bỏ nhóm có menu chuột phải để nhóm lại theo controller.
@@ -223,3 +225,11 @@ Khi người dùng bấm trực tiếp một chức năng ERP, LSCode mở cây 
 Khi mở file lỗi, editor hiển thị một thanh đỏ cố định phía trên nội dung, gồm thông báo, dòng, cột và đường dẫn file. Kết quả phải theo từng document nên hai pane editor không ghi đè cảnh báo của nhau. Việc sửa source dùng buffer chưa lưu; thanh đỏ, marker và màu đỏ của file chỉ biến mất sau khi parser xác nhận khai báo đã hợp lệ, rồi xuất hiện lại nếu lỗi được tạo lại.
 
 Phạm vi hiện tại phát hiện lỗi XML/DTD, đặc biệt entity chưa khai báo như `&zHRMListCreate;`. Các entity này có thể chứa đoạn hàm JavaScript/SQL nhúng theo cấu trúc FAST. Phân tích tĩnh mọi lời gọi hàm JavaScript toàn cục không thuộc tiêu chí của đợt này vì cần mô hình riêng cho runtime FAST và các thư viện ngoài.
+
+## Debug SQL trong Profiler — 07/12/2026
+
+- SQL Profiler có icon bật/tắt Debug SQL. Lần đầu mở ứng dụng và khi chưa tùy chỉnh, Debug luôn tắt; nhấp trái icon chỉ đổi tạm trong phiên. Nhấp phải icon hoặc dùng Cài đặt để lưu rõ một trong ba lựa chọn **Luôn bật**, **Luôn tắt**, **Mặc định (Tắt)**; chỉ lựa chọn này mới được giữ cho lần mở sau.
+- Khi Debug SQL đang bật, một lượt F5 bị lỗi cú pháp/biên dịch phải tự chạy lại đúng batch lỗi một lần; không chạy lại những batch trước đã có thể commit. Lỗi runtime hoặc lỗi phát sinh bên trong procedure không tự replay để tránh lặp thao tác ghi. Khi tắt, F5 chỉ chạy một lần, editor không gắn marker debug và Profiler không dùng màu debug cho cặp source/lỗi.
+- Lượt debug dùng `READ UNCOMMITTED` ở cấp session, không sửa chuỗi SQL bằng cách chèn `WITH (NOLOCK)`. Dòng lỗi thuộc batch được tô đỏ; lỗi nằm trong procedure phải hiện tên procedure và số dòng do server trả về.
+- SQL đang chọn trực tiếp trong Profiler vẫn có nút **Chạy lại để debug** riêng vì thao tác này có thể gọi lại `EXEC` hoặc DML có side effect.
+- Tùy chọn riêng cho phép các lượt `sql.execute` của editor và công cụ SQL dùng `READ UNCOMMITTED`. Giao diện phải cảnh báo chế độ này có thể đọc dữ liệu chưa commit; thao tác ghi vẫn chịu khóa ghi của SQL Server.

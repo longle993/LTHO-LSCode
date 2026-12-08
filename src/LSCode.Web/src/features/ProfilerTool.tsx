@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Play, Square } from "lucide-react";
-import { Button, DataGrid, WorkbenchNotice } from "../ui";
+import { Bug, BugOff, Check, Play, Square } from "lucide-react";
+import { Button, DataGrid, IconButton, WorkbenchNotice } from "../ui";
 import { request, writeClipboard } from "../bridge";
-import type { Target } from "../bridge";
+import type { QueryResult, Target } from "../bridge";
 import { useTask } from "./useTask";
 type ProfilerEngine = "ssms18" | "sqlTrace" | "extendedEvents";
-export function ProfilerTool({ target, visible, closing, resetVersion, onBusyChange }: {
+export function ProfilerTool({ target, visible, closing, resetVersion, onBusyChange, debugEnabled, debugPreference,
+  onDebugEnabledChange, onDebugPreferenceChange }: {
   target?: Target;
   visible: boolean;
   closing: boolean;
   resetVersion: number;
   onBusyChange: (busy: boolean) => void;
+  debugEnabled: boolean;
+  debugPreference: boolean | null;
+  onDebugEnabledChange: (enabled: boolean) => void;
+  onDebugPreferenceChange: (preference: boolean | null) => Promise<void>;
 }) {
   const [user, setUser] = useState(""),
     [password, setPassword] = useState(""),
@@ -27,9 +32,25 @@ export function ProfilerTool({ target, visible, closing, resetVersion, onBusyCha
     [selected, setSelected] = useState(""),
     [dropped, setDropped] = useState(0),
     [layout, setLayout] = useState(false),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [debugErrors, setDebugErrors] = useState<SqlDebugError[]>([]),
+    [debugMenu, setDebugMenu] = useState<{ x: number; y: number }>();
   const task = useTask();
+  const debugMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => onBusyChange(task.busy), [task.busy, onBusyChange]);
+  useEffect(() => {
+    if (!debugMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!debugMenuRef.current?.contains(event.target as Node)) setDebugMenu(undefined);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setDebugMenu(undefined); };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [debugMenu]);
   const autoStarted = useRef(false);
   const canStart = useRef(true);
   useEffect(() => {
@@ -118,6 +139,30 @@ export function ProfilerTool({ target, visible, closing, resetVersion, onBusyCha
     setBuffer({ rows: events, offset: 0 });
     setGridVersion((old) => old + 1);
     setSelected("");
+    setDebugErrors([]);
+  }
+  async function debugSql() {
+    if (!currentTarget || !sqlText.trim()) return;
+    setDebugErrors([]);
+    try {
+      const result = await request<QueryResult>("sql.execute", {
+        targetId: currentTarget.id,
+        sql: sqlText,
+        readUncommitted: true,
+      });
+      setNotice(`Đã chạy lại để debug trong ${result.durationMs.toFixed(0)} ms; không phát hiện lỗi.`);
+    } catch (failure) {
+      const error = failure as Error & { details?: SqlDebugError[] };
+      setDebugErrors(error.details ?? [{ line: 0, message: error.message, procedure: "" }]);
+    }
+  }
+  async function saveDebugPreference(preference: boolean | null) {
+    await onDebugPreferenceChange(preference);
+    setDebugMenu(undefined);
+    setNotice(preference === true
+      ? "Đã lưu Luôn bật Debug SQL."
+      : preference === false ? "Đã lưu Luôn tắt Debug SQL."
+      : "Đã khôi phục mặc định: Debug SQL tắt khi mở ứng dụng.");
   }
   async function copySql(text: string) {
     await writeClipboard(text.replaceAll("\0", ""));
@@ -144,6 +189,7 @@ export function ProfilerTool({ target, visible, closing, resetVersion, onBusyCha
   }), [displayRows]);
   const sqlColumnIndex = table.columns.length - 1;
   const sqlText = (followLatest ? displayRows.at(-1)?.event.text : selected) ?? "";
+  useEffect(() => setDebugErrors([]), [sqlText, debugEnabled]);
   return (
     <div className="tool-body profiler-body" ref={(element) => { if (element) element.inert = closing; }}>
       <p className="muted" role="status">
@@ -228,7 +274,42 @@ export function ProfilerTool({ target, visible, closing, resetVersion, onBusyCha
           Theo dõi cuối lưới
         </Button>
         <Button onClick={() => setLayout(!layout)}>Đổi bố cục</Button>
+        <IconButton
+          className={debugEnabled ? "profiler-debug-toggle active" : "profiler-debug-toggle"}
+          label={debugEnabled ? "Tắt Debug SQL" : "Bật Debug SQL"}
+          aria-pressed={debugEnabled}
+          disabled={task.busy}
+          onClick={() => {
+            const enabled = !debugEnabled;
+            onDebugEnabledChange(enabled);
+            setNotice(enabled ? "Đã bật Debug SQL tạm thời trong phiên này." : "Đã tắt Debug SQL tạm thời trong phiên này.");
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setDebugMenu({
+              x: Math.max(8, Math.min(event.clientX, window.innerWidth - 230)),
+              y: Math.max(8, Math.min(event.clientY, window.innerHeight - 96)),
+            });
+          }}
+        >
+          {debugEnabled ? <Bug size={16} /> : <BugOff size={16} />}
+        </IconButton>
       </div>
+      {debugMenu && <div ref={debugMenuRef} className="table-action-menu profiler-debug-menu"
+        style={{ left: debugMenu.x, top: debugMenu.y }} aria-label="Cài đặt Debug SQL">
+        <Button variant="ghost" aria-pressed={debugPreference === true}
+          onClick={() => void task.run(() => saveDebugPreference(true))}>
+          {debugPreference === true && <Check size={14} />}Luôn bật khi mở ứng dụng
+        </Button>
+        <Button variant="ghost" aria-pressed={debugPreference === false}
+          onClick={() => void task.run(() => saveDebugPreference(false))}>
+          {debugPreference === false && <Check size={14} />}Luôn tắt khi mở ứng dụng
+        </Button>
+        <Button variant="ghost" aria-pressed={debugPreference === null}
+          onClick={() => void task.run(() => saveDebugPreference(null))}>
+          {debugPreference === null && <Check size={14} />}Mặc định (Tắt)
+        </Button>
+      </div>}
       <div
         className={layout ? "profiler-results tool-columns" : "profiler-results"}
         style={{
@@ -256,20 +337,25 @@ export function ProfilerTool({ target, visible, closing, resetVersion, onBusyCha
             setFollowLatest(false);
             void task.run(() => copySql(sql));
           }}
-          rowClassName={(_, index) => displayRows[index]?.errorKind === "source"
+          rowClassName={(_, index) => !debugEnabled ? undefined : displayRows[index]?.errorKind === "source"
             ? "profiler-error-source-row"
             : displayRows[index]?.errorKind === "message" ? "profiler-error-message-row" : undefined}
         />
         <div className="trace-detail" style={layout ? { flex: 1, maxHeight: "none" } : undefined}>
           <div className="trace-detail-toolbar">
             <span>SQL đang chọn</span>
-            <Button
-              variant="ghost"
-              disabled={!sqlText || task.busy}
-              onClick={() => void task.run(() => copySql(sqlText))}
-            >Sao chép SQL</Button>
+            <div className="trace-detail-actions">
+              {debugEnabled && <Button variant="ghost" disabled={!sqlText || !currentTarget || task.busy}
+                title="Câu SQL sẽ được thực thi lại một lần trong phiên READ UNCOMMITTED."
+                onClick={() => void task.run(debugSql)}><Bug size={14} />Chạy lại để debug</Button>}
+              <Button
+                variant="ghost"
+                disabled={!sqlText || task.busy}
+                onClick={() => void task.run(() => copySql(sqlText))}
+              >Sao chép SQL</Button>
+            </div>
           </div>
-          <textarea
+          {debugErrors.length ? <SqlDebugView sql={sqlText} errors={debugErrors} /> : <textarea
             className="trace-sql"
             aria-label="Nội dung SQL Profiler"
             readOnly
@@ -301,7 +387,12 @@ export function ProfilerTool({ target, visible, closing, resetVersion, onBusyCha
                 void task.run(() => copySql(text));
               }
             }}
-          />
+          />}
+          {debugErrors.length > 0 && <div className="trace-debug-errors" role="alert">
+            {debugErrors.map((error, index) => <div key={`${error.procedure}:${error.line}:${index}`}>
+              {error.procedure ? `${error.procedure} · ` : ""}{error.line > 0 ? `Dòng ${error.line}: ` : ""}{error.message}
+            </div>)}
+          </div>}
         </div>
       </div>
       <WorkbenchNotice status={notice} onClose={() => setNotice("")} />
@@ -327,6 +418,17 @@ type TraceEvent = {
 };
 
 type DisplayTraceEvent = { event: TraceEvent; errorKind?: "source" | "message" };
+type SqlDebugError = { line: number; message: string; procedure: string };
+
+function SqlDebugView({ sql, errors }: { sql: string; errors: SqlDebugError[] }) {
+  const errorLines = new Set(errors.filter(error => !error.procedure && error.line > 0).map(error => error.line));
+  return <pre className="trace-sql trace-debug-sql" aria-label="Nội dung SQL Profiler có dòng lỗi">
+    {sql.split(/\r\n|\r|\n/).map((line, index) => <span key={index}
+      className={errorLines.has(index + 1) ? "trace-debug-line error" : "trace-debug-line"}>
+      <span className="trace-debug-line-number">{index + 1}</span>{line || " "}{"\n"}
+    </span>)}
+  </pre>;
+}
 
 function eventKind(event: TraceEvent) {
   const name = event.event.toLowerCase().replaceAll(/[^a-z0-9]+/g, "");

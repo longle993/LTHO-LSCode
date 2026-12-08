@@ -1,5 +1,17 @@
 # Kế hoạch và nghiệm thu
 
+## Đóng ứng dụng khi SQL trace hết hạn — 08/12/2026
+
+- [x] Dọn Profiler theo chế độ best-effort khi dispose ứng dụng; trace đã bị server xóa sau thời gian khóa máy không hiện hộp lỗi và không chặn đóng cửa sổ.
+- [x] Giữ nguyên chế độ báo lỗi cho nút **Dừng** Profiler trong phiên làm việc để không che mất lỗi vận hành.
+- [x] TypeScript/Vite production build và 166 WebView checks đạt; publish đè Windows x64 self-contained vào `artifacts/publish-webview`, smoke trực tiếp trên EXE đạt 13/13.
+
+## Giữ DI hoạt động khi dọn Profiler lỗi — 04/12/2026
+
+- [x] Xác định lỗi do `ServiceProvider.DisposeAsync` bắt đầu dispose trước khi `DeveloperTools` báo lỗi dọn trace, sau đó cửa sổ bị giữ lại với provider đã hủy.
+- [x] Dọn Profiler qua command hiện có khi provider còn hoạt động; chỉ dispose provider sau khi dọn thành công.
+- [x] Merge `origin/main`, build giao diện production, đạt 169 Core checks, 165 WebView checks và 13/13 smoke checks; publish đè bản Windows vào `artifacts/publish-webview`.
+
 ## Hiệu ứng nền màn chào — 03/12/2026
 
 - [x] Đối chiếu clip, thêm trường hạt Canvas 2D theo con trỏ và giữ nút thao tác tại màn chào.
@@ -443,3 +455,14 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 - [x] Thêm fixture native cho file hợp lệ, entity thiếu, buffer đã sửa, file ngoài dự án, file không hỗ trợ và cancellation.
 - [x] Chạy regression trình duyệt cho chu trình file đỏ → mở banner → thêm khai báo → tự xóa; TypeScript/Vite build đạt, 111 WebView checks và 156 Core checks đạt, 12 smoke native đạt; đã publish `artifacts/publish-webview/LSCode.WebView.exe`.
 - [ ] Nghiệm thu trên controller FAST ERP thật có DTD/include nhiều tầng; phân tích hàm JavaScript ngoài entity sẽ được đặc tả riêng nếu cần.
+
+## Debug SQL trong Profiler — 07/12/2026
+
+- [x] Debug SQL lần đầu luôn tắt; nhấp trái chỉ đổi tạm trong phiên. Chỉ khi người dùng chọn **Luôn bật**, **Luôn tắt** hoặc **Mặc định (Tắt)** từ menu chuột phải/Cài đặt mới lưu lựa chọn cá nhân. Tùy chọn `READ UNCOMMITTED` cho SQL tools vẫn lưu riêng.
+- [x] Thêm icon bật/tắt có trạng thái màu rõ ràng; bật thì F5 lỗi cú pháp/biên dịch an toàn tự chạy lại đúng batch lỗi một lần, tắt thì không replay.
+- [x] Nhấp phải icon Debug mở menu **Luôn bật**, **Luôn tắt**, **Mặc định (Tắt)**; lựa chọn dùng chung cấu hình cá nhân với Cài đặt.
+- [x] Giữ nút chạy lại thủ công cho câu SQL được chọn trực tiếp trong Profiler.
+- [x] Hiển thị source theo dòng, tô đỏ lỗi batch; giữ tên procedure và số dòng cho lỗi bên trong store.
+- [x] Ghi `BatchStartLine`, chỉ replay batch lỗi và áp dụng isolation ở cấp kết nối trong `SqlRunner`, không chèn `WITH (NOLOCK)` vào source SQL.
+- [x] Kiểm chứng TypeScript/Vite production build, 169 Core checks và 166 WebView checks.
+- [ ] Nghiệm thu với stored procedure ERP thật có thời gian chạy dài; đo blocking trước/sau và xác nhận chấp nhận dirty read trước khi bật tùy chọn toàn cục.

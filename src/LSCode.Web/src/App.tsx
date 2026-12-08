@@ -97,6 +97,7 @@ import {
 
 type Tab = DocumentInfo & { saved: string; target?: Target; project?: string };
 type SqlRunResult = QueryResult & { failed?: true };
+const safeSqlDebugReplayErrors = new Set([102, 105, 137, 156, 195, 207, 208, 319, 4104]);
 type TableTab = { id: string; number: number; target?: Target; table?: string; projectConnection?: "pending" | "ready" };
 type ControllerProblem = EditorDiagnostic & { path: string };
 type ControllerGroup = {
@@ -289,6 +290,8 @@ const initialSettings: Settings = {
   trustCertificate: false,
   crystalPath: "",
   profiler18Path: "",
+  profilerDebugPreference: null,
+  sqlReadUncommitted: false,
   shortcuts: {},
 };
 
@@ -301,6 +304,7 @@ export default function App({
   const [settings, setSettings] = useState<Settings>(initialSettings),
     [projects, setProjects] = useState<Project[]>([]),
     [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [profilerDebugActive, setProfilerDebugActive] = useState(bootstrap?.settings.profilerDebugPreference ?? false);
   const [paneIds, setPaneIds] = useState(["", ""]),
     [focusedPane, setFocusedPane] = useState(0);
   const paneRef = useRef(0);
@@ -558,7 +562,7 @@ export default function App({
   }, [peeks.length > 0]);
   const scriptToFocus = useRef<string>();
   const editor = useRef<EditorHandle>(),
-    latest = useRef({ tabs, activeId, settings, projectId: project?.id }),
+    latest = useRef({ tabs, activeId, settings, profilerDebugActive, projectId: project?.id }),
     runRef = useRef<ReturnType<typeof operation<QueryResult>>>(),
     menuLast = useRef("");
   const toolDirty = useRef(false),
@@ -587,7 +591,7 @@ export default function App({
     projectSysTarget = useRef<Target>(),
     projectTargetIds = useRef<string[]>([]),
     pendingOpens = useRef(new Map<string, Promise<void>>());
-  latest.current = { tabs, activeId, settings, projectId: project?.id };
+  latest.current = { tabs, activeId, settings, profilerDebugActive, projectId: project?.id };
   const active = tabs.find((t) => t.id === activeId),
     target = active?.target ?? defaultTarget.current,
     diagnostics = active ? diagnosticsByDocument[active.id] ?? [] : [];
@@ -1193,7 +1197,9 @@ export default function App({
     if (!native) return;
     void guard(async () => {
       const b = bootstrap ?? (await request<Bootstrap>("studio.bootstrap"));
-      setSettings(migratePreferences(b.settings));
+      const preferences = migratePreferences(b.settings);
+      setSettings(preferences);
+      setProfilerDebugActive(preferences.profilerDebugPreference ?? false);
       setProjects(b.projects);
       setWorkspace(b.settings.workspace ?? "");
       if (bootstrap) {
@@ -1552,27 +1558,49 @@ export default function App({
     } catch (e) {
       const failure = e as Error & {
         code?: string;
-        details?: { line: number; message: string; procedure: string }[];
+        details?: { line: number; message: string; procedure: string; batchStartLine?: number; number?: number }[];
       };
+      let diagnosticFailure = failure;
+      let debugReran = false;
+      const firstFailureDetail = failure.details?.[0];
+      const replayable = failure.details?.some(detail =>
+        !detail.procedure && safeSqlDebugReplayErrors.has(detail.number ?? 0));
+      if (failure.code !== "cancelled" && latest.current.profilerDebugActive && replayable && firstFailureDetail) {
+        const debugOp = operation<QueryResult>("sql.debug.execute", {
+          targetId,
+          sql,
+          batchStartLine: firstFailureDetail.batchStartLine ?? 1,
+        });
+        runRef.current = debugOp;
+        setStatus("Đang chạy lại batch lỗi để debug…");
+        debugReran = true;
+        try {
+          await debugOp.promise;
+        } catch (debugError) {
+          const debugFailure = debugError as typeof failure;
+          if (debugFailure.code !== "cancelled") diagnosticFailure = debugFailure;
+        }
+      }
       const elapsed = performance.now() - startedAt;
       queryDurationByTab.current.set(queryDocument.id, elapsed);
       if (failure.code === "cancelled") setStatus("Đã dừng query");
       else {
+        const details = diagnosticFailure.details?.length ? diagnosticFailure.details : failure.details;
         const failedResult: SqlRunResult = {
           failed: true,
           tables: [],
-          messages: failure.details?.length
-            ? failure.details.map((detail) => detail.message)
-            : [failure.message],
+          messages: details?.length
+            ? details.map((detail) => detail.message)
+            : [diagnosticFailure.message || failure.message],
           durationMs: elapsed,
           truncated: false,
         };
         resultsByTab.current.set(queryDocument.id, failedResult);
-        setStatus("SQL gặp lỗi");
-        if (failure.details)
+        setStatus(debugReran ? "SQL gặp lỗi · đã chạy lại batch lỗi để debug" : "SQL gặp lỗi");
+        if (details && latest.current.profilerDebugActive)
           markSqlErrors(
             queryDocument,
-            failure.details,
+            details,
             selected ? selection?.startLineNumber : 1,
             selected ? selection?.startColumn : 1,
           );
@@ -3524,7 +3552,16 @@ export default function App({
           {profilerTab && (
             <section id="profiler-panel" className="profiler-panel" role="tabpanel" aria-labelledby="profiler-tab" hidden={!profilerSelected}>
               <ProfilerTool target={profilerTab.target ?? target} visible={profilerSelected} closing={closingProfiler}
-                resetVersion={profilerResetVersion} onBusyChange={setProfilerBusy} />
+                resetVersion={profilerResetVersion} onBusyChange={setProfilerBusy}
+                debugEnabled={profilerDebugActive}
+                debugPreference={settings.profilerDebugPreference ?? null}
+                onDebugEnabledChange={setProfilerDebugActive}
+                onDebugPreferenceChange={async (profilerDebugPreference) => {
+                  const next = { ...settings, profilerDebugPreference };
+                  await request("settings.save", { settings: next });
+                  setSettings(next);
+                  setProfilerDebugActive(profilerDebugPreference ?? false);
+                }} />
             </section>
           )}
           {tableTabs.map((tab) => (
@@ -3989,6 +4026,7 @@ export default function App({
           onSave={async (next) => {
             await request("settings.save", { settings: next, saveShortcuts: true });
             setSettings(next);
+            setProfilerDebugActive(next.profilerDebugPreference ?? false);
             setDialog("");
           }}
         />
