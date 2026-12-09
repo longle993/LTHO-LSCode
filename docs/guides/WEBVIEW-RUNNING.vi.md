@@ -331,6 +331,12 @@ Chọn menu trong **Chức năng ERP** chỉ tải cây controller vào File. �
 - Nhấp đúp tên node để dựng cây source và chuyển sang File. Bấm mã menu Web để sửa menu như F3. Khi quay lại Chức năng, nhánh đang mở và dòng vừa chọn được giữ nguyên. Khi Generate Update đang chọn yêu cầu, thao tác menu tiếp tục đưa cây source vào luồng chọn file.
 - F3, F12 và menu chuột phải sửa/xuất INSERT chỉ dành cho Web. Mobile chưa có trình sửa `dvcommand`. Dự án thiếu bảng này chỉ hiện cây Web.
 
+### Cây File theo hai đợt
+
+- Nhấp đúp chức năng ERP để thấy file source chính trên cùng, sau đó là các nhánh **Filter, Grid, Dir, Lookup, Report** có file trực tiếp. Có thể mở ngay file đã hiện. Bấm **Tìm thêm** ở cuối cây để dò include, controller con và mẫu in. Các file mới nằm ở mục **Source tìm thêm** dưới các nhánh chính.
+- Dùng **Tải lại** khi có file thêm hoặc đổi tên từ bên ngoài LSCode. Đổi sang chức năng khác sẽ dừng lượt dò trước và giữ tab đã mở.
+- Mẫu khai báo trong XML báo cáo xuất hiện dưới nhánh **Templates** trong **Source tìm thêm**. Bấm mẫu để mở bằng ứng dụng Windows tương ứng. Nếu chưa có liên kết ứng dụng, LSCode hiện vị trí file trong Explorer. Với yêu cầu liên kết một chức năng, bấm **Tìm thêm** ngay trong Generate Update để dò đủ source trước khi tạo gói.
+
 ### Check Mail
 
 Nhấn Ctrl+Shift+P, tìm **Check Mail** rồi nhập cấu hình SMTP. Cổng mặc định là 587 với STARTTLS. Điền To và tùy chọn Cc/Bcc, ngăn cách nhiều địa chỉ bằng dấu chấm phẩy hoặc xuống dòng. Chọn Text hoặc HTML rồi bấm **Gửi thử**. Máy chủ tiếp nhận thư là kết quả của giao dịch SMTP. Đóng tab để xóa nội dung form và yêu cầu hủy thao tác đang chạy.

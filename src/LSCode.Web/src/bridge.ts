@@ -88,6 +88,7 @@ export type NativeEvent = {
   requestId?: string;
   hits?: { path: string; line: number; column: number; preview: string }[];
 };
+export type ControllerSource = { file: string; files: string[]; stores: string[] };
 const listeners = new Set<(event: NativeEvent) => void>();
 export const native = Boolean(window.chrome?.webview);
 window.chrome?.webview?.addEventListener("message", (event) => {

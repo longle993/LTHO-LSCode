@@ -36,7 +36,10 @@ type AdvanceNoteItem = {
 };
 
 type AdvanceNoteDocument = { projectId: string; items: AdvanceNoteItem[]; filePath: string };
-type SourceGroup = { link: string; sysId?: string; files: string[]; stores: string[]; menuType?: string };
+type SourceGroup = {
+  link: string; sysId?: string; files: string[]; stores: string[]; menuType?: string; primaryFile: string;
+  state: "primary-loading" | "primary" | "loading" | "ready" | "incomplete";
+};
 type UpdateResult = { outputPath: string; fileCount: number; scriptFiles: string[] };
 const emptySql = (): AdvanceNoteSql => ({ objects: "", data: "", topScript: "" });
 const key = (value: string) => value.replaceAll("\\", "/").toLowerCase();
@@ -55,6 +58,7 @@ export function AdvanceNote({
   activeMenu,
   source,
   onLoadMenu,
+  onFindMore,
   onCopy,
   onReveal,
   onDirtyChange,
@@ -68,6 +72,7 @@ export function AdvanceNote({
   activeMenu?: AdvanceNoteMenu;
   source?: SourceGroup;
   onLoadMenu: (menu: AdvanceNoteMenu) => void;
+  onFindMore?: () => void;
   onCopy: (text: string) => void;
   onReveal: (path: string) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -212,7 +217,7 @@ export function AdvanceNote({
   }
 
   async function generateUpdate() {
-    if (!selected || generating) return;
+    if (!selected || generating || sourceIncomplete) return;
     setGenerating(true);
     setGenerated(undefined);
     setError("");
@@ -246,6 +251,7 @@ export function AdvanceNote({
   const sourceMatches = !!selected && !!source &&
     ((selected.sysId && selected.sysId.toLowerCase() === source.sysId?.toLowerCase()) ||
       (selected.link && selected.link.toLowerCase() === source.link.toLowerCase()));
+  const sourceIncomplete = Boolean(selected?.link && (!sourceMatches || source?.state !== "ready"));
   const sourceFiles = sourceMatches ? source!.files : [];
   const sourceStores = sourceMatches && !/^[DV]$/i.test(source!.menuType ?? "") ? source!.stores : [];
   const sourceNeedle = key(appliedSourceQuery.trim());
@@ -329,7 +335,7 @@ export function AdvanceNote({
           </div>
           <div className="advance-note-actions">
             <Button variant="destructive" onClick={() => setItemToDelete(selected)}><Trash2 size={14} />Xóa</Button>
-            <Button disabled={generating} onClick={() => void generateUpdate()}>
+            <Button disabled={generating || sourceIncomplete} onClick={() => void generateUpdate()}>
               <PackageOpen size={14} />{generating ? "Đang tạo…" : "Generate Update"}
             </Button>
             <Button variant="primary" aria-busy={saving} onClick={() => void save()}><Save size={14} />Lưu</Button>
@@ -392,7 +398,11 @@ export function AdvanceNote({
           <Button type="submit">Tìm</Button>
         </form>
         <div className="advance-note-source-tree">
+          {sourceMatches && sourceIncomplete && <p className="tree-message" role="status">{source?.state === "primary-loading"
+            ? "Đang tải source chính…" : source?.state === "loading" ? "Đang tìm thêm source…"
+              : "Bấm Tìm thêm để dò đủ source trước khi tạo gói."}</p>}
           <ControllerExplorer root={root} files={visibleFiles} activePath={null}
+            pinnedFile={sourceMatches ? source?.primaryFile : undefined}
             emptyMessage={sourceNeedle ? "Không tìm thấy file phù hợp." : "Nhấn đúp một menu ERP để hiện cây source."}
             selectedFiles={pendingFiles} onToggleFile={(path, checked) => setPendingFiles(current => checked
               ? [...current.filter(file => key(file) !== key(path)), path]
@@ -411,6 +421,8 @@ export function AdvanceNote({
           <Button variant="primary" disabled={!selected || pendingFiles.length === 0} onClick={addPendingFiles}>
             <Plus size={14} />Thêm vào File Path
           </Button>
+          {sourceMatches && onFindMore && <Button disabled={source?.state === "loading" || source?.state === "primary-loading"}
+            onClick={onFindMore}>{source?.state === "loading" ? "Đang tìm thêm…" : "Tìm thêm"}</Button>}
         </div>
     </section>
   </section>;

@@ -31,13 +31,17 @@ const parentFolder = (path: string) => {
   const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return path.slice(0, separator === 0 || (separator === 2 && path[1] === ":") ? separator + 1 : separator);
 };
-const categories = ["Main", "Dir", "Filter", "Grid", "Report", "Templates"];
+const categories = ["Filter", "Grid", "Dir", "Lookup", "Report", "Main", "Templates"];
+const categoryRank = (name: string) => {
+  const index = categories.findIndex(category => category.toLowerCase() === name.toLowerCase());
+  return index < 0 ? categories.length : index;
+};
 export const folderKind = (name: string) =>
   categories.find((category) => category.toLowerCase() === name.toLowerCase())?.toLowerCase() ?? "folder";
 
 export default function ControllerExplorer({
   root, files, activePath, onOpen, onCopy, onReveal, onDuplicate, onRename, onSourceCollection, onDelete,
-  selectedFiles, onToggleFile, problemsByPath,
+  selectedFiles, onToggleFile, problemsByPath, pinnedFile,
   emptyMessage = "Mở một chức năng ERP để xem file của controller.",
 }: {
   root: string;
@@ -45,6 +49,7 @@ export default function ControllerExplorer({
   onToggleFile?: (path: string, checked: boolean) => void;
   problemsByPath?: ReadonlyMap<string, readonly EditorDiagnostic[]>;
   files?: string[];
+  pinnedFile?: string;
   activePath?: string | null;
   onOpen?: (path: string) => void;
   onCopy: (text: string) => void;
@@ -62,10 +67,11 @@ export default function ControllerExplorer({
     for (const [path, problems] of problemsByPath ?? []) result.set(pathKey(path), problems);
     return result;
   }, [problemsByPath]);
+  const pinnedPath = pinnedFile && files?.find(file => pathKey(file) === pathKey(pinnedFile) && pathIsWithin(file, root));
   const directories = useMemo(() => {
     const result = new Map<string, Map<string, ExplorerItem>>();
     for (const file of files ?? []) {
-      if (!pathIsWithin(file, root)) continue;
+      if (file === pinnedPath || !pathIsWithin(file, root)) continue;
       let path = file;
       let directory = false;
       while (pathKey(path) !== pathKey(root)) {
@@ -80,9 +86,10 @@ export default function ControllerExplorer({
       }
     }
     return new Map([...result].map(([path, entries]) => [
-      path, [...entries.values()].sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name)),
+      path, [...entries.values()].sort((a, b) => Number(b.directory) - Number(a.directory) ||
+        (a.directory && b.directory ? categoryRank(a.name) - categoryRank(b.name) : 0) || a.name.localeCompare(b.name)),
     ]));
-  }, [files, root]);
+  }, [files, root, pinnedPath]);
   const [selected, setSelected] = useState<string>();
   const [menu, setMenu] = useState<{ item: ExplorerItem; x: number; y: number }>();
   const [renaming, setRenaming] = useState<ExplorerItem>();
@@ -138,57 +145,61 @@ export default function ControllerExplorer({
   const closeMenu = () => { setMenu(undefined); menuOwner.current?.focus(); };
 
   function tree(path: string, inheritedKind = "folder"): React.ReactNode {
-    return directories.get(pathKey(path))?.map((item) => {
-      if (!item.directory) {
-        const errors = (normalizedProblems.get(pathKey(item.path)) ?? [])
-          .filter(problem => problem.severity === "error");
-        const firstError = errors[0];
-        return <button
-          key={item.path}
-          className={"tree-row" + (firstError ? " controller-file-error" : "")}
-          aria-current={item.path.toLowerCase() === activePath?.toLowerCase() ? "page" : undefined}
-          aria-invalid={firstError ? true : undefined}
-          data-diagnostic={firstError ? "error" : undefined}
-          data-diagnostic-message={firstError?.message}
-          {...actions(item)}
-          title={item.path}
-          onClick={() => onOpen ? onOpen(item.path) : onToggleFile?.(item.path, !checkedPaths.has(pathKey(item.path)))}
-        >{onToggleFile && <input type="checkbox" aria-label={"Chọn " + item.name}
-          checked={checkedPaths.has(pathKey(item.path))}
-          onClick={event => event.stopPropagation()}
-          onChange={event => onToggleFile(item.path, event.target.checked)} />}
-          <FileIcon path={item.path} /><span className="controller-file-name">{item.name}</span>
-          {firstError && <span className="controller-file-problem-badge" aria-label={`${errors.length} lỗi`}>
-            <CircleAlert size={13} aria-hidden="true" /><span>{errors.length}</span>
-          </span>}
-        </button>;
-      }
-      const category = folderKind(item.name);
-      const kind = category === "folder" ? inheritedKind : category;
-      const open = !collapsed.has(item.path);
-      return <div key={item.path} className={"controller-folder category-" + kind} data-category={kind}>
-        <button
-          className={"tree-row folder-row " + (category !== "folder" ? "category-heading" : "")}
-          aria-expanded={open}
-          data-active={!!activePath && pathIsWithin(activePath, item.path) || undefined}
-          {...actions(item)}
-          onClick={() => {
-            setCollapsed((old) => {
-              const next = new Set(old);
-              open ? next.add(item.path) : next.delete(item.path);
-              return next;
-            });
-          }}
-        >
-          <span className="folder-chevron">{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
-          <Folder size={15} className="folder-icon" /><span>{item.name}</span>
-        </button>
-        {open && <div className="tree-children">{tree(item.path, kind)}</div>}
-      </div>;
-    });
+    return directories.get(pathKey(path))?.map(item => renderItem(item, inheritedKind));
+  }
+  function renderItem(item: ExplorerItem, inheritedKind = "folder"): React.ReactNode {
+    if (!item.directory) {
+      const errors = (normalizedProblems.get(pathKey(item.path)) ?? [])
+        .filter(problem => problem.severity === "error");
+      const firstError = errors[0];
+      return <button
+        key={item.path}
+        className={"tree-row" + (firstError ? " controller-file-error" : "")}
+        aria-current={item.path.toLowerCase() === activePath?.toLowerCase() ? "page" : undefined}
+        aria-invalid={firstError ? true : undefined}
+        data-diagnostic={firstError ? "error" : undefined}
+        data-diagnostic-message={firstError?.message}
+        {...actions(item)}
+        title={item.path}
+        onClick={() => onOpen ? onOpen(item.path) : onToggleFile?.(item.path, !checkedPaths.has(pathKey(item.path)))}
+      >{onToggleFile && <input type="checkbox" aria-label={"Chọn " + item.name}
+        checked={checkedPaths.has(pathKey(item.path))}
+        onClick={event => event.stopPropagation()}
+        onChange={event => onToggleFile(item.path, event.target.checked)} />}
+        <FileIcon path={item.path} /><span className="controller-file-name">{item.name}</span>
+        {firstError && <span className="controller-file-problem-badge" aria-label={`${errors.length} lỗi`}>
+          <CircleAlert size={13} aria-hidden="true" /><span>{errors.length}</span>
+        </span>}
+      </button>;
+    }
+    const category = folderKind(item.name);
+    const kind = category === "folder" ? inheritedKind : category;
+    const open = !collapsed.has(item.path);
+    return <div key={item.path} className={"controller-folder category-" + kind} data-category={kind}>
+      <button
+        className={"tree-row folder-row " + (category !== "folder" ? "category-heading" : "")}
+        aria-expanded={open}
+        data-active={!!activePath && pathIsWithin(activePath, item.path) || undefined}
+        {...actions(item)}
+        onClick={() => {
+          setCollapsed((old) => {
+            const next = new Set(old);
+            open ? next.add(item.path) : next.delete(item.path);
+            return next;
+          });
+        }}
+      >
+        <span className="folder-chevron">{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
+        <Folder size={15} className="folder-icon" /><span>{item.name}</span>
+      </button>
+      {open && <div className="tree-children">{tree(item.path, kind)}</div>}
+    </div>;
   }
   return <>
-    <div className="project-file-tree">{files?.length ? tree(root) :
+    <div className="project-file-tree">{files?.length ? <>
+      {pinnedPath && renderItem({ path: pinnedPath, name: pinnedPath.split(/[\\/]/).at(-1) ?? pinnedPath, directory: false })}
+      {tree(root)}
+    </> :
       <div className="explorer-message">{emptyMessage}</div>}</div>
     {menu && createPortal(
       <div

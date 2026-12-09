@@ -78,6 +78,14 @@ Từ 02/12/2026, nút tải lại sidebar phát `resetVersion` khi tab SQL Profi
 
 ## Tải menu ERP và Mobile
 
+### Cây File và mẫu in của báo cáo
+
+Từ 09/12/2026, [ControllerSourceDiscovery](../src/LSCode.Infrastructure/ControllerSourceDiscovery.cs) trả file chính và các file khớp trực tiếp trong thư mục chuẩn với `project.controller` ở chế độ `primaryOnly`. Nút **Tìm thêm** mới chạy dò đầy đủ, dùng chỉ mục tên file theo thư mục gốc và dùng lại nội dung đã đọc khi lần include hoặc thu thập thông tin source. Thay đổi đường dẫn trong LSCode và lệnh **Tải lại** làm mất hiệu lực chỉ mục. Tab File giữ kết quả của request đang hoạt động. Chẩn đoán nhóm bắt đầu sau khi dò đầy đủ và đợi lượt đọc file editor hiện tại.
+
+Trong XML báo cáo, `templateFile` ưu tiên `Templates/Excel`, `reportFile` ưu tiên `Templates/Rpt` và FastReport dùng đường dẫn `.frx` hoặc khai báo engine tương ứng. Các form dùng chung mẫu chỉ tạo một mục trong cây. Generate Update giữ kiểm tra tệp còn tồn tại trên SMB trước khi ghi gói.
+
+Đo ngày 09/12/2026 ở lớp dịch vụ native trên một báo cáo mẫu SMB, khi giao diện còn tự động dò đủ source. Lần gọi đầu của bản cũ trả 286 đường dẫn sau 4.790 ms. Bản đo so sánh phát nhóm chính sau 500 ms và trả 288 đường dẫn sau 3.295 ms, gồm hai mẫu in được xác nhận. Hai lần gọi kế tiếp trả nhóm chính sau khoảng 2–3 ms. `DocumentStore` đọc file Filter trong 52,5 ms ở lần đầu và dưới 3 ms ở hai lượt sau. Đây là phép đo backend qua SMB. Mốc editor và menu Web/Mobile được kiểm tra riêng bằng fixture WebView, chưa có số đo hai mốc đó trên profile ERP thật.
+
 Từ 01/12/2026, thanh file dùng chính `ControllerGroup.files` đã tải để gắn tab vào controller, ưu tiên controller được mở gần nhất nếu một file dùng chung. Nhóm thu gọn chỉ dựng một tab controller có số file; state chỉ cho một nhóm mở ngang, còn **Bỏ nhóm** loại riêng controller đó khỏi phép nhóm trong phiên hiện tại. Menu chuột phải trên tab file dùng cùng state để bỏ nhóm hoặc xóa ID controller khỏi danh sách loại trừ và nhóm lại. Khi active document đổi, thanh tab mở nhóm sở hữu file và `scrollIntoView` tab đang active; bấm thu nhóm không bị effect mở lại vì document ID không đổi. Tab không có đường dẫn controller, SQL độc lập và tab công cụ giữ luồng cũ. Phạm vi kiểm chứng: TypeScript/Vite production build, 151 kiểm tra WebView và 13 smoke checks trên bản Windows publish đạt; smoke thao tác đủ thu, mở và nhóm/bỏ nhóm bằng menu chuột phải trên hai file giả, không dùng dữ liệu khách hàng.
 
 Bộ dò source WebView lần theo tên cố định ở đối số đầu của `showForm`, `openForm` và `loadForm` trong Main ASPX hoặc controller .f/.xml. Cây File và tài nguyên F3 tra tên file không phân biệt hoa thường, duyệt tiếp form lồng và bỏ qua tên đã duyệt. Tên ghép hoặc truyền qua biến cần được xác định lúc chạy nên không suy ra từ source tĩnh. Luồng tạo danh mục từ mẫu giữ phạm vi file cũ.

@@ -679,6 +679,68 @@ await using (var projectTools = new DeveloperTools())
         .Single(item => item.GetProperty("kind").GetString() == "Filter").GetProperty("paths").EnumerateArray()
         .Select(value => Path.GetFileName(value.GetString())).ToHashSet();
     Check(filterPaths.SetEquals(forms.Append("Fixture.xml")), "Menu editor lists nested form resources in their controller folders");
+    var stagedRoot = Path.Combine(root, "StagedSource");
+    var stagedControllers = Path.Combine(stagedRoot, "App_Data", "Controllers");
+    foreach (var branch in new[] { "Filter", "Grid", "Dir", "Lookup", "Report" })
+    {
+        Directory.CreateDirectory(Path.Combine(stagedControllers, branch));
+        await File.WriteAllTextAsync(Path.Combine(stagedControllers, branch, "FixtureReport.f"),
+            "<!DOCTYPE controller SYSTEM '../Include/shared.ent'><controller/>");
+    }
+    var includes = Path.Combine(stagedControllers, "Include");
+    Directory.CreateDirectory(includes);
+    await File.WriteAllTextAsync(Path.Combine(includes, "shared.ent"), string.Join('\n', Enumerable.Range(0, 128)
+        .Select(index => $"<!ENTITY leaf{index} SYSTEM 'leaf{index}.ent'>")));
+    for (var index = 0; index < 128; index++) await File.WriteAllTextAsync(Path.Combine(includes, $"leaf{index}.ent"), "");
+    await File.WriteAllTextAsync(Path.Combine(stagedControllers, "Report", "FixtureReport.f"), """
+        <!DOCTYPE report SYSTEM '../Include/shared.ent'>
+        <report><forms>
+          <form templateFile='InvoicePrint_01'/><form templateFile='InvoicePrint_01'/>
+          <form reportFile='InvoicePrint_01'/><form reportFile='Fast/InvoicePrint_01.frx'/>
+          <!-- <form templateFile='Unused'/> -->
+          <form templateFile='../Other/Unrelated.xlsx'/>
+        </forms></report>
+        """);
+    var stagedTemplates = Path.Combine(stagedControllers, "Templates");
+    foreach (var sample in new[] { "Excel/InvoicePrint_01.xlsx", "Rpt/InvoicePrint_01.rpt", "Fast/InvoicePrint_01.frx", "Excel/FixtureReport.xlsx", "Excel/Unused.xlsx" })
+    {
+        var template = Path.Combine(stagedTemplates, sample.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(template)!);
+        await File.WriteAllTextAsync(template, "fixture");
+    }
+    var stagedPayload = JsonSerializer.SerializeToElement(new { root = stagedRoot, link = "", sysId = "FixtureReport" }, Protocol.Json);
+    var primaryResult = JsonSerializer.SerializeToElement(await CallProject("project.controller",
+        new { root = stagedRoot, link = "", sysId = "FixtureReport", primaryOnly = true }), Protocol.Json);
+    var stages = new List<JsonElement>();
+    var stagedWatch = System.Diagnostics.Stopwatch.StartNew();
+    double fastMilliseconds = 0;
+    var stagesResult = JsonSerializer.SerializeToElement(await projectTools.ExecuteAsync("project.controller", stagedPayload, default,
+        new ControllerProgress(value => { fastMilliseconds = stagedWatch.Elapsed.TotalMilliseconds; stages.Add(JsonSerializer.SerializeToElement(value, Protocol.Json)); })), Protocol.Json);
+    string[] SourcePaths(JsonElement result) => result.GetProperty("files").EnumerateArray()
+        .Select(item => item.GetString()!).ToArray();
+    var earlyPaths = SourcePaths(stages.Single());
+    var expandedPaths = SourcePaths(stagesResult);
+    Check(SourcePaths(primaryResult).SequenceEqual(earlyPaths) && primaryResult.GetProperty("stores").GetArrayLength() == 0,
+        "Primary-only source excludes include, nested discovery, print templates and procedures");
+    Check(earlyPaths.Select(path => Path.GetFileName(Path.GetDirectoryName(path))).SequenceEqual(["Filter", "Grid", "Dir", "Lookup", "Report"]) &&
+        expandedPaths.Count(path => Path.GetExtension(path) == ".ent") == 129,
+        "Controller source publishes the five direct branches before resolving many shared includes");
+    var printPaths = expandedPaths.Where(path => Path.GetExtension(path) is ".xlsx" or ".rpt" or ".frx").Select(Path.GetFileName).ToArray();
+    Check(printPaths.Length == 3 && printPaths.ToHashSet().SetEquals(["InvoicePrint_01.xlsx", "InvoicePrint_01.rpt", "InvoicePrint_01.frx"]),
+        "Controller source links only declared Excel, Crystal and FastReport templates and deduplicates shared forms");
+    Console.WriteLine($"Controller fixture: partial {fastMilliseconds:F1} ms, complete {stagedWatch.Elapsed.TotalMilliseconds:F1} ms.");
+    var externalFolder = Path.Combine(stagedControllers, "Filter", "Nested");
+    Directory.CreateDirectory(externalFolder);
+    var externalSource = Path.Combine(externalFolder, "FixtureReport.f");
+    await File.WriteAllTextAsync(externalSource, "<filter/>");
+    Check(!SourcePaths(JsonSerializer.SerializeToElement(await projectTools.ExecuteAsync("project.controller", stagedPayload, default), Protocol.Json)).Contains(externalSource),
+        "Controller source reuses the project index within a session");
+    await CallProject("project.controller.invalidate", new { root = stagedRoot });
+    Check(SourcePaths(JsonSerializer.SerializeToElement(await projectTools.ExecuteAsync("project.controller", stagedPayload, default), Protocol.Json)).Contains(externalSource),
+        "Explicit reload rebuilds the source index after an external addition");
+    using (var cancelStage = new CancellationTokenSource())
+        await Reject<OperationCanceledException>(() => projectTools.ExecuteAsync("project.controller", stagedPayload, cancelStage.Token,
+            new ControllerProgress(_ => cancelStage.Cancel())), "Controller source cancels after publishing the first stage");
     var createList = new
     {
         root = resourceRoot, template = "fixture.aspx", controller = "CatalogDemo", titleVi = "Danh mục A & B", titleEn = "Catalog demo",
@@ -1921,3 +1983,8 @@ if (Environment.GetEnvironmentVariable("LSCODE_STUDIO_SAMPLE") is { } studioSamp
         File.Exists(Path.Combine(newFolder, "project.json")), "Studio creates a project in an empty folder");
 }
 Console.WriteLine($"{checks} WebView checks passed. Fixtures: {root}");
+
+sealed class ControllerProgress(Action<object> callback) : IProgress<object>
+{
+    public void Report(object value) => callback(value);
+}

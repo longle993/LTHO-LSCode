@@ -171,8 +171,22 @@ await page.addInitScript(()=>{
         const link=request.payload.link;
         const files=controllerFiles(link==='hrEmployeeInformation.aspx'?'hrPIGeneralInformation':link.replace(/\.aspx$/,''));
         if(link==='hrEmployeeInformation.aspx') files[0]=projectRoot+'\\Main\\hrEmployeeInformation.aspx';
-        result={file:files[0],files};break;
+        result={file:files[0],files};
+        if(new URLSearchParams(location.search).has('stagedSourceFixture')){
+          const primary=files.filter((path,index)=>index===0||path.includes('\\Filter\\')||path.includes('\\Grid\\'));
+          if(request.payload.primaryOnly){
+            result={file:files[0],files:primary,stores:[]};
+            break;
+          }
+          const template=projectRoot+'\\App_Data\\Controllers\\Templates\\Excel\\'+link.replace(/\.aspx$/,'')+'_01.xlsx';
+          const full={file:files[0],files:[...files,template],stores:[]};
+          window.__releaseController??={};
+          window.__releaseController[link]=()=>listeners.forEach(fn=>fn({data:{requestId:request.requestId,result:full}}));
+          return;
+        }
+        break;
       }
+      case 'project.controller.invalidate':case 'workspace.openTemplate':result=true;break;
       case 'project.controllerDiagnostics':{
         const text=request.payload.buffers?.[controllerDiagnosticPath]??'';
         const belongs=(request.payload.files??[]).some(file=>file.toLowerCase()===controllerDiagnosticPath.toLowerCase());
@@ -929,6 +943,7 @@ try{
   const flowRegression=process.argv.includes('--welcome-flow-regression');
   if(flowRegression)testUrl.searchParams.set('startupFlowFixture','1');
   if(process.argv.includes('--christmas-theme-regression'))testUrl.searchParams.set('christmasFixture','1');
+  if(process.argv.includes('--staged-source-regression'))testUrl.searchParams.set('stagedSourceFixture','1');
   await page.goto(testUrl.toString());
   if(flowRegression){
     const startup=page.locator('.startup-splash .welcome-flow');
@@ -1748,6 +1763,69 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     check(await page.locator('#results-panel').evaluate(element=>element.classList.contains('collapsed')),
       'Returning to an existing XML tab collapses the bottom panel again');
     check(errors.length===0,'No uncaught browser errors');
+  } else if(process.argv.includes('--staged-source-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.getByRole('button',{name:'Nhân viên',exact:true}).dblclick();
+    const filename='C:\\Fixture\\App_Data\\Controllers\\Filter\\nhanvien.f';
+    const tree=page.locator('.project-file-tree');
+    const earlyFile=tree.getByTitle(filename,{exact:true});
+    await earlyFile.waitFor();
+    const group=page.locator('.controller-group').filter({has:earlyFile});
+    const findMore=page.getByRole('button',{name:'Tìm thêm',exact:true});
+    check(await group.locator('.project-file-tree .tree-row').first().getAttribute('title')==='C:\\Fixture\\Main\\nhanvien.aspx' &&
+      await group.locator('.tree-children > :last-child').last().getByRole('button',{name:'Tìm thêm',exact:true}).count()===1,
+      'Main source precedes controller folders and Find more is last');
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='project.controller')
+      .every(call=>call.payload.primaryOnly===true)), 'Browsing a menu requests only primary source');
+    await earlyFile.click();
+    await page.getByRole('tab',{name:/nhanvien\.f/}).waitFor();
+    await page.locator('.monaco-editor').first().waitFor();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.controller'&&!call.payload.primaryOnly)),
+      'File can open in Monaco before the full controller scan is requested');
+    await findMore.click();
+    await page.getByRole('button',{name:'Đang tìm thêm…',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.getByRole('button',{name:'Bộ phận',exact:true}).dblclick();
+    await findMore.click();
+    await page.waitForFunction(()=>{
+      const first=window.__nativeCalls.find(call=>call.method==='project.controller'&&call.payload.link==='nhanvien.aspx'&&!call.payload.primaryOnly);
+      return window.__nativeCalls.some(call=>call.method==='operation.cancel'&&call.payload.requestId===first?.requestId)&&
+        typeof window.__releaseController?.['bophan.aspx']==='function';
+    });
+    await page.evaluate(()=>{
+      window.__releaseController['nhanvien.aspx']();
+      window.__releaseController['bophan.aspx']();
+    });
+    const template='C:\\Fixture\\App_Data\\Controllers\\Templates\\Excel\\bophan_01.xlsx';
+    const extra=page.getByRole('region',{name:'Source tìm thêm',exact:true});
+    await extra.getByTitle(template,{exact:true}).click();
+    check(await extra.evaluate(element=>element.previousElementSibling?.classList.contains('project-file-tree') &&
+      element.nextElementSibling?.classList.contains('controller-source-footer')), 'Related files appear below primary folders and above Find more');
+    await page.waitForFunction(path=>window.__nativeCalls.some(call=>call.method==='workspace.openTemplate'&&call.payload.path===path),template);
+    check(await page.getByRole('tab',{name:/nhanvien\.f/}).isVisible() &&
+      await tree.getByTitle(/nhanvien_01\.xlsx$/).count()===0,
+      'Switching functions ignores obsolete full results, preserves open tabs and opens templates externally');
+    await page.keyboard.press('Control+Shift+p');
+    await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill('Generate Update');
+    await page.getByRole('dialog').getByRole('button',{name:/^Generate Update/}).click();
+    const panel=page.getByRole('tabpanel',{name:'Generate Update'});
+    await panel.getByRole('button',{name:'Thêm',exact:true}).click();
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.getByRole('button',{name:'Nhân viên',exact:true}).dblclick();
+    const generate=panel.getByRole('button',{name:'Generate Update',exact:true});
+    await panel.getByRole('button',{name:'Tìm thêm',exact:true}).waitFor();
+    check(await generate.isDisabled(),'Generate Update waits for the complete linked source');
+    await panel.getByRole('button',{name:'Tìm thêm',exact:true}).click();
+    await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor();
+    await page.evaluate(()=>window.__releaseController['nhanvien.aspx']());
+    await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor({state:'hidden'});
+    check(await generate.isEnabled(),'Generate Update becomes available when linked source is complete');
+    const measures=['erp.project.web','erp.project.mobile','erp.controller.first','erp.file.editor','erp.controller.complete'];
+    await page.waitForFunction(names=>names.every(name=>performance.getEntriesByName(name).length>0),measures);
+    check(true,'Web/Mobile, partial tree, editor and complete tree have separate timing marks');
+    check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--controller-diagnostics-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
@@ -1762,6 +1840,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     const fileTree=page.locator('.project-file-tree');
     const diagnosticFile=fileTree.getByTitle(diagnosticPath,{exact:true});
     await diagnosticFile.waitFor();
+    await page.getByRole('button',{name:'Tìm thêm',exact:true}).click();
     await page.waitForFunction(path=>[...document.querySelectorAll('button[title]')]
       .some(button=>button.title===path&&button.getAttribute('aria-invalid')==='true'),diagnosticPath);
     check(await diagnosticFile.getAttribute('data-diagnostic')==='error',
@@ -1770,7 +1849,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await controllerNotice.waitFor();
     check((await controllerNotice.textContent()).includes('MissingEntity')&&
       (await controllerNotice.textContent()).includes(diagnosticPath),
-      'Function click reports the missing declaration and exact file immediately');
+      'Find more reports the missing declaration and exact file');
     await diagnosticFile.click();
     const banner=page.locator('.editor-diagnostic-banner').filter({hasText:'MissingEntity'});
     await banner.waitFor();

@@ -48,7 +48,11 @@ public static class XmlIncludes
         return null;
     }
 
-    public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot)
+    public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot) =>
+        Dependencies(file, text, allowedRoot, File.ReadAllText, default);
+
+    public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot,
+        Func<string, string> read, CancellationToken cancellationToken)
     {
         file = Path.GetFullPath(file);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(allowedRoot)) + Path.DirectorySeparatorChar;
@@ -58,6 +62,7 @@ public static class XmlIncludes
         pending.Enqueue((file, text, 0));
         while (pending.TryDequeue(out var current))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (current.Depth >= 64) continue;
             var content = WithoutComments(current.Text);
             var paths = Declarations.Matches(content).Cast<Match>().Where(match => match.Groups["path"].Success)
@@ -65,10 +70,11 @@ public static class XmlIncludes
                 .Concat(Doctype.Matches(content).Cast<Match>().Select(match => match.Groups["path"].Value));
             foreach (var reference in paths)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var dependency = Resolve(current.Owner, reference, File.Exists);
                 if (dependency is null || !dependency.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !visited.Add(dependency)) continue;
                 string nested;
-                try { nested = File.ReadAllText(dependency); }
+                try { nested = read(dependency); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
                 result.Add(dependency);
                 pending.Enqueue((dependency, nested, current.Depth + 1));

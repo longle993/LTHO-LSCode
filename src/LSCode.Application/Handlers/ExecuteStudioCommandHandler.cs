@@ -49,9 +49,11 @@ internal sealed class ExecuteStudioCommandHandler(
                         : null;
                     path = dialogs.SaveFile(fileName, sqlFilter);
                 }
-                return string.IsNullOrEmpty(path)
-                    ? null
-                    : await documents.SaveAsync(Text("id"), path, Text("text"), payload.GetProperty("version").GetInt64(), cancellationToken, Flag("overwriteReadOnly"));
+                if (string.IsNullOrEmpty(path)) return null;
+                var newPath = Flag("saveAs") || Text("path").Length == 0;
+                var saved = await documents.SaveAsync(Text("id"), path, Text("text"), payload.GetProperty("version").GetInt64(), cancellationToken, Flag("overwriteReadOnly"));
+                if (newPath) tools.InvalidateControllerIndex(path);
+                return saved;
             case "requestTracking.exportTemplate":
                 var templateData = Text("base64");
                 if (templateData.Length > 256_000) throw new ArgumentException("Tệp mẫu vượt giới hạn kích thước.");
@@ -84,9 +86,11 @@ internal sealed class ExecuteStudioCommandHandler(
             case "workspace.folder":
                 return dialogs.OpenFolder();
             case "workspace.rename":
-                return await Task.Run(
+                var renamed = await Task.Run(
                     () => documents.RenameAsync(Text("path"), Text("name"), cancellationToken),
                     cancellationToken);
+                tools.InvalidateControllerIndex(Text("path"));
+                return renamed;
             case "workspace.list":
                 return await documents.ListAsync(Text("path"), cancellationToken);
             case "workspace.files":
@@ -104,7 +108,7 @@ internal sealed class ExecuteStudioCommandHandler(
                 return true;
             default:
                 return await Task.Run(
-                    () => tools.ExecuteAsync(method, payload, cancellationToken),
+                    () => tools.ExecuteAsync(method, payload, cancellationToken, request.Progress),
                     cancellationToken);
         }
     }

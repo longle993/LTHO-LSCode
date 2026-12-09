@@ -1,5 +1,12 @@
 # Kế hoạch và nghiệm thu
 
+## Mở source ERP theo hai đợt
+
+- [x] Đặt file source chính trên các nhánh controller. Chỉ dò include, controller con và mẫu in khi bấm **Tìm thêm** ở cuối cây. Hiện kết quả bổ sung trong mục riêng và cung cấp cùng thao tác trong Generate Update.
+- [x] Kiểm tra bản Windows x64 trong `artifacts/publish-webview/source-tim-them`. Đạt 169 kiểm tra Core, 176 kiểm tra WebView, 13 kiểm tra từ EXE đã publish và bốn bộ Playwright cho cây source, chẩn đoán, Generate Update và menu.
+- [x] Đo đối chiếu lượt dò cũ và mới trên báo cáo mẫu qua SMB. Tách thời gian có nhóm file đầu tiên và thời gian trả cây đầy đủ.
+- [x] Hiển thị nhóm chính sớm, hủy lượt dò cũ, bổ sung mẫu in theo XML và làm mới chỉ mục theo phiên. Thêm fixture có 128 include dùng chung và ba loại mẫu in.
+
 ## Theme Giáng sinh xanh băng theo ảnh mẫu — 09/12/2026
 
 - [x] Đổi bảng màu WebView và Monaco theo nền xanh băng. Thêm dây đèn, bông tuyết, cây thông, người tuyết và mũ Noel.

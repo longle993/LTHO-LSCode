@@ -16,6 +16,7 @@ namespace LSCode.Infrastructure;
 public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
 {
     private readonly TemplateStudioTool templateStudio = new();
+    private readonly ControllerSourceDiscovery controllerSources = new();
     private readonly ConcurrentDictionary<string, (SqlTarget Connection, bool IsProjectSys)> targets = new();
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(25) };
     private TranslationClient? translator;
@@ -82,7 +83,9 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
         ? throw new ArgumentException("Chọn ít nhất một cột.") : names;
     private static ResultSet Table(DataTable t) => new(t.Columns.Cast<DataColumn>().Select(c => c.ColumnName).ToArray(),
         t.Rows.Cast<DataRow>().Select(r => r.ItemArray.Select(x => x is null or DBNull ? null : Convert.ToString(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).ToArray());
-    public async Task<object?> ExecuteAsync(string method, JsonElement p, CancellationToken ct)
+    public void InvalidateControllerIndex(string path) => controllerSources.InvalidateContaining(path);
+
+    public async Task<object?> ExecuteAsync(string method, JsonElement p, CancellationToken ct, IProgress<object>? progress = null)
     {
         if (method == "mail.sendTest")
             return await CheckMail.SendAsync(p.Deserialize<LSCode.Contracts.CheckMailRequest>(Json)
@@ -308,6 +311,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     if (!structureFolder.Equals(S("path"), StringComparison.OrdinalIgnoreCase))
                         throw new IOException("Đường dẫn Structure/App đã thay đổi. Hãy mở lại hộp xác nhận.");
                     var deletedCount = ProjectFileActions.ClearStructure(structureFolder, ct);
+                    InvalidateControllerIndex(structureFolder);
                     ProjectFileActions.RemoveStructureHistory(actionProject, structureFolder);
                     return deletedCount;
                 }
@@ -358,7 +362,9 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 return true;
             case "workspace.duplicate":
-                return await WorkspaceFiles.DuplicateAsync(S("path"), ct);
+                var duplicate = await WorkspaceFiles.DuplicateAsync(S("path"), ct);
+                InvalidateControllerIndex(duplicate);
+                return duplicate;
             case "workspace.deleteFile":
                 var deletePath = S("path");
                 if (!Path.IsPathFullyQualified(deletePath))
@@ -367,6 +373,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 if (!File.Exists(deletePath))
                     throw new FileNotFoundException("Không tìm thấy file cần xóa.", deletePath);
                 File.Delete(deletePath);
+                InvalidateControllerIndex(deletePath);
                 return true;
             case "sourceCollection.versions":
                 return SourceVersions();
@@ -400,7 +407,8 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 return await Task.Run(() => SourceCollection.Find(sourceRoots, sourceSamples, ct), ct);
             case "sourceCollection.copy":
                 var sourceFiles = p.GetProperty("files").Deserialize<SourceCollection.Match[]>(Json) ?? [];
-                return await Task.Run(() => SourceCollection.CopyAsync(S("destination"), sourceFiles, ct), ct);
+                try { return await SourceCollection.CopyAsync(S("destination"), sourceFiles, ct); }
+                finally { InvalidateControllerIndex(S("destination")); }
             case "sourceCollection.content":
                 var contentFiles = p.GetProperty("files").Deserialize<SourceCollection.Match[]>(Json) ?? [];
                 return await SourceCollection.FindContentAsync(contentFiles, S("query"), ct);
@@ -732,64 +740,25 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 return savedMenu;
             case "project.employeeTabs": return await ProjectDatabase.EmployeeFunctionTabsAsync(Target(p), ct);
             case "project.controller":
-                return await Task.Run(async () =>
+                return controllerSources.Find(S("root"), S("link"), S("sysId"), progress, ct, B("primaryOnly"));
+            case "project.controller.invalidate":
+                controllerSources.Invalidate(S("root"));
+                return true;
+            case "workspace.openTemplate":
+                var templatePath = S("path");
+                if (!Path.IsPathFullyQualified(templatePath) || !Path.IsPathFullyQualified(S("root")) ||
+                    !ControllerSourceDiscovery.IsPrintTemplate(templatePath))
+                    throw new ArgumentException("Tệp mẫu không hợp lệ.");
+                var templateRelative = Path.GetRelativePath(S("root"), templatePath);
+                if (Path.IsPathRooted(templateRelative) || templateRelative == ".." ||
+                    templateRelative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                    !File.Exists(templatePath)) throw new FileNotFoundException("Không tìm thấy mẫu trong dự án.");
+                try { Process.Start(new ProcessStartInfo(templatePath) { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 1155 or 31)
                 {
-                    var root = S("root");
-                    var link = S("link");
-                    var file = ProjectConventions.ResolveMenuFile(root, link);
-                    var mainSource = file != null && Path.GetExtension(file).Equals(".aspx", StringComparison.OrdinalIgnoreCase)
-                        ? await File.ReadAllTextAsync(file, ct) : "";
-                    var names = ProjectConventions.Controllers(mainSource);
-                    if (!Directory.Exists(Path.Combine(root, "Main")))
-                    {
-                        var metadataController = ProjectConventions.ControllerFromPageMetadata(root, S("sysId"), link);
-                        if (!string.IsNullOrWhiteSpace(metadataController)) names = [metadataController];
-                    }
-                    if (names.Count == 0 && !string.IsNullOrWhiteSpace(S("sysId"))) names = [S("sysId")];
-                    var controllerRoots = new[] { Path.Combine(root, "App_Data"), Path.Combine(root, "AppData") }
-                        .Where(Directory.Exists).ToArray();
-                    var files = (controllerRoots.Length == 0 ? [root] : controllerRoots)
-                        .SelectMany(folder => WorkspaceFileIndex.Files(folder, ct, false)).Take(100001).ToArray();
-                    if(files.Length>100000)throw new IOException("Project vượt 100000 file; cần thu hẹp thư mục.");
-                    var stem = Path.GetFileNameWithoutExtension(file ?? Uri.UnescapeDataString(link.Split('?', '#')[0]));
-                    var related = new HashSet<string>(names.Count == 0 ? [stem] : names, StringComparer.OrdinalIgnoreCase);
-                    related.UnionWith(ProjectConventions.FormControllers(mainSource));
-                    var procedures = new HashSet<string>(ControllerSourceInfo.Read(mainSource, file).Procedures,
-                        StringComparer.OrdinalIgnoreCase);
-                    var byName = files.ToLookup(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase);
-                    var pending = new Queue<string>(related);
-                    var entityFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    while (pending.TryDequeue(out var name))
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        foreach (var definition in byName[name].Where(f => Path.GetExtension(f).ToLowerInvariant() is ".xml" or ".f"))
-                        {
-                            var source = await File.ReadAllTextAsync(definition, ct);
-                            var sources = new List<string> { source };
-                            foreach (var dependency in XmlIncludes.Dependencies(definition, source, root))
-                            {
-                                entityFiles.Add(dependency);
-                                sources.Add(await File.ReadAllTextAsync(dependency, ct));
-                            }
-                            foreach (var content in sources)
-                            {
-                                procedures.UnionWith(ControllerSourceInfo.Read(content, definition).Procedures);
-                                foreach (var child in ProjectConventions.GridControllers(content).Concat(ProjectConventions.FormControllers(content)))
-                                    if (related.Add(child)) pending.Enqueue(child);
-                            }
-                        }
-                    }
-                    var matches = files.Where(f => related.Contains(Path.GetFileNameWithoutExtension(f)))
-                        .Concat(entityFiles).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                    if (file == null && matches.Length == 0) throw new FileNotFoundException("Không tìm thấy file controller.");
-                    var entry = file ?? matches[0];
-                    return new
-                    {
-                        file = entry,
-                        files = matches.Prepend(entry).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                        stores = procedures.Order(StringComparer.OrdinalIgnoreCase).ToArray()
-                    };
-                }, ct);
+                    return await ExecuteAsync("workspace.reveal", p, ct);
+                }
+                return true;
             case "project.controllerDiagnostics":
                 var controllerDiagnosticFiles = p.TryGetProperty("files", out var diagnosticFileValues) &&
                     diagnosticFileValues.ValueKind == JsonValueKind.Array
@@ -810,9 +779,12 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 var sourceInfo = ControllerSourceInfo.Read(S("text"), S("path"));
                 var infoProcedures = new HashSet<string>(sourceInfo.Procedures, StringComparer.OrdinalIgnoreCase);
                 if (Path.IsPathFullyQualified(S("path")) && Directory.Exists(S("root")))
-                    foreach (var dependency in XmlIncludes.Dependencies(S("path"), S("text"), S("root")))
-                        foreach (var procedure in ControllerSourceInfo.Read(await File.ReadAllTextAsync(dependency, ct), dependency).Procedures)
+                {
+                    var readInclude = ControllerSourceDiscovery.CachedReader(ct);
+                    foreach (var dependency in XmlIncludes.Dependencies(S("path"), S("text"), S("root"), readInclude, ct))
+                        foreach (var procedure in ControllerSourceInfo.Read(readInclude(dependency), dependency).Procedures)
                             infoProcedures.Add(procedure);
+                }
                 return sourceInfo with { Procedures = infoProcedures.Order(StringComparer.OrdinalIgnoreCase).ToArray() };
             case "xml.validate": return S("text").Length > 1000000 ? null : XmlTools.Validate(S("text"));
             case "xml.complete":

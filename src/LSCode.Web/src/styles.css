@@ -2708,6 +2708,19 @@ body.entity-peek-scroll-locked {
 .project-file-tree {
   min-width: 0;
 }
+.controller-related-source,
+.controller-source-footer {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.controller-source-label {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.controller-source-footer {
+  padding: 4px 0;
+}
 .explorer-message {
   padding: 6px 8px;
   color: var(--muted);

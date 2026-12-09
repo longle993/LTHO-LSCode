@@ -64,6 +64,7 @@ import { MenuEditor } from "./features/MenuEditor";
 import { AdvanceNote, type AdvanceNoteDataCapture, type AdvanceNoteMenu } from "./features/AdvanceNote";
 import type {
   Bootstrap,
+  ControllerSource,
   DocumentInfo,
   Target,
   Table,
@@ -104,10 +105,12 @@ type ControllerGroup = {
   link: string;
   file: string;
   files: string[];
+  primaryFiles?: string[];
   stores: string[];
   menuType?: string;
   problems: ControllerProblem[];
   diagnosticsLoading?: boolean;
+  sourceState: "primary-loading" | "primary" | "loading" | "ready" | "incomplete";
   employeeTab?: boolean;
   sysId?: string;
 };
@@ -446,7 +449,6 @@ export default function App({
   const [menuLoadErrors, setMenuLoadErrors] = useState<Record<"web" | "mobile", string>>({ web: "", mobile: "" });
   const menuLoadError = menuLoadErrors[menuKind];
   const [menuIndex, setMenuIndex] = useState(-1),
-    [controllerRequests, setControllerRequests] = useState(0),
     [controllers, setControllers] = useState<ControllerGroup[]>([]),
     [expandedController, setExpandedController] = useState<string>(),
     [expandedTabController, setExpandedTabController] = useState<string>(),
@@ -602,8 +604,8 @@ export default function App({
     dbRequest = useRef<ReturnType<typeof operation<Table>>>(),
     dbTimer = useRef<number>(),
     dbCache = useRef(new Map<string, { table: Table; expires: number }>()),
-    controllerCache = useRef(new Map<string, { file: string; files: string[]; stores: string[] }>()),
-    controllerDiagnosticsGeneration = useRef(new Map<string, number>()),
+    pendingController = useRef<ReturnType<typeof operation<ControllerSource>>>(),
+    pendingControllerDiagnostics = useRef(new Map<string, ReturnType<typeof operation<{ diagnostics: ControllerProblem[] }>>>()),
     controllerDiagnosticsTimers = useRef(new Map<string, number>()),
     defaultTarget = useRef<Target>(),
     projectSysTarget = useRef<Target>(),
@@ -622,12 +624,19 @@ export default function App({
       setControllerSourceInfo(undefined);
       return;
     }
+    setControllerSourceInfo(undefined);
     let current = true;
-    void request<ControllerSourceInfo>("xml.controllerInfo", {
+    const infoRequest = operation<ControllerSourceInfo>("xml.controllerInfo", {
       text: textOf(active), path: active.path, root: workspace,
-    }).then(info => { if (current) setControllerSourceInfo(info); })
-      .catch(() => { if (current) setControllerSourceInfo(undefined); });
-    return () => { current = false; };
+    });
+    let pending = true;
+    void infoRequest.promise.then(info => { if (current) setControllerSourceInfo(info); })
+      .catch(() => { if (current) setControllerSourceInfo(undefined); })
+      .finally(() => { pending = false; });
+    return () => {
+      current = false;
+      if (pending) void infoRequest.cancel().catch(() => {});
+    };
   }, [active?.id, active?.version, active?.path, workspace]);
   useEffect(() => {
     if (!selectedTool && active && language(active.name) === "xml") setPanel(false);
@@ -765,9 +774,7 @@ export default function App({
       setDbBusy(false);
     };
   }, [side, nav, target?.id, objectQuery, contentSearch]);
-  useEffect(() => {
-    controllerCache.current.clear();
-  }, [workspace]);
+  useEffect(() => () => cancelControllerWork(), [workspace]);
   useEffect(() => {
     setHits([]);
     setSearchError("");
@@ -1041,11 +1048,15 @@ export default function App({
       if (existing) setActiveId(existing.id);
       else {
         const work = (async () => {
+          const started = performance.now();
           const d = await request<DocumentInfo | null>("document.open", {
             path,
           });
-          if (d) addDocument({ ...d, project: projectId }, defaultTarget.current ??
-            (projectId || latest.current.projectId ? undefined : targets[0]));
+          if (d) {
+            addDocument({ ...d, project: projectId }, defaultTarget.current ??
+              (projectId || latest.current.projectId ? undefined : targets[0]));
+            requestAnimationFrame(() => requestAnimationFrame(() => performance.measure("erp.file.editor", { start: started })));
+          }
         })();
         pendingOpens.current.set(key, work);
         try {
@@ -1366,7 +1377,7 @@ export default function App({
           addDocument(detail);
           setControllers([{
             id: smokeControllerId, link: "SmokeController.aspx", file: workspace + "\\SmokeController.f",
-            files: [check.path!, detail.path!], stores: [], problems: [],
+            files: [check.path!, detail.path!], stores: [], problems: [], sourceState: "ready",
           }]);
           setSplit(true);
         }
@@ -1905,7 +1916,7 @@ export default function App({
         setStatus("Đã xóa cache gợi ý SQL");
         break;
       case "workspace.refresh":
-        controllerCache.current.clear();
+        await refreshControllerIndex();
         if (controller) await openController(controller.link, controller.employeeTab, controller.sysId, false, false, controller.menuType);
         break;
       case "workspace.files":
@@ -2250,18 +2261,20 @@ export default function App({
     files: string[],
     showLoading = true,
   ) {
-    const generation = (controllerDiagnosticsGeneration.current.get(id) ?? 0) + 1;
-    controllerDiagnosticsGeneration.current.set(id, generation);
     if (showLoading)
       setControllers((current) => current.map((entry) =>
         entry.id === id ? { ...entry, diagnosticsLoading: true } : entry));
-    try {
-      const response = await operation<{ diagnostics: ControllerProblem[] }>(
+    const activeDiagnostics = pendingControllerDiagnostics.current;
+    void activeDiagnostics.get(id)?.cancel().catch(() => {});
+    const task = operation<{ diagnostics: ControllerProblem[] }>(
         "project.controllerDiagnostics",
         { root, files, buffers: xmlIncludeBuffers() },
         20_000,
-      ).promise;
-      if (controllerDiagnosticsGeneration.current.get(id) !== generation ||
+    );
+    activeDiagnostics.set(id, task);
+    try {
+      const response = await task.promise;
+      if (activeDiagnostics.get(id) !== task ||
           root !== latest.current.settings.workspace) return;
       const controllerPaths = new Set(files.map(diagnosticPathKey));
       const problems = (response?.diagnostics ?? []).filter((problem) =>
@@ -2277,10 +2290,13 @@ export default function App({
         ? first ? { id, message } : current?.id === id ? undefined : current
         : current?.id === id ? first ? { id, message } : undefined : current);
     } catch (problem) {
-      if (controllerDiagnosticsGeneration.current.get(id) !== generation) return;
+      if (activeDiagnostics.get(id) !== task) return;
       setControllers((current) => current.map((entry) =>
         entry.id === id ? { ...entry, diagnosticsLoading: false } : entry));
-      setStatus("Không kiểm tra được khai báo controller: " + (problem as Error).message);
+      if ((problem as Error & { code?: string }).code !== "cancelled")
+        setStatus("Không kiểm tra được khai báo controller: " + (problem as Error).message);
+    } finally {
+      if (activeDiagnostics.get(id) === task) activeDiagnostics.delete(id);
     }
   }
   function updateDocumentDiagnostics(doc: Tab, next: EditorDiagnostic[]) {
@@ -2300,61 +2316,97 @@ export default function App({
             ],
           }
         : entry));
-    for (const group of controllers.filter((entry) =>
+    for (const group of controllers.filter((entry) => entry.id === expandedController && entry.sourceState === "ready" &&
       entry.files.some((path) => diagnosticPathKey(path) === fileKey))) {
-      const previous = controllerDiagnosticsTimers.current.get(group.id);
-      if (previous !== undefined) window.clearTimeout(previous);
-      controllerDiagnosticsTimers.current.set(group.id, window.setTimeout(() => {
-        controllerDiagnosticsTimers.current.delete(group.id);
-        void refreshControllerDiagnostics(group.id, latest.current.settings.workspace ?? "", group.files, false);
-      }, 650));
+      queueControllerDiagnostics(group.id, latest.current.settings.workspace ?? "", group.files, 650, false);
     }
   }
+  function queueControllerDiagnostics(id: string, root: string, files: string[], delay = 500, showLoading = true) {
+    const selection = controllerSelection.current;
+    const previous = controllerDiagnosticsTimers.current.get(id);
+    if (previous !== undefined) window.clearTimeout(previous);
+    const timer = window.setTimeout(async () => {
+      await Promise.allSettled([...pendingOpens.current.values()]);
+      if (controllerDiagnosticsTimers.current.get(id) !== timer) return;
+      controllerDiagnosticsTimers.current.delete(id);
+      if (selection === controllerSelection.current && root === latest.current.settings.workspace)
+        void refreshControllerDiagnostics(id, root, files, showLoading);
+    }, delay);
+    controllerDiagnosticsTimers.current.set(id, timer);
+  }
+  function cancelControllerWork() {
+    controllerSelection.current++;
+    void pendingController.current?.cancel().catch(() => {});
+    pendingController.current = undefined;
+    for (const task of pendingControllerDiagnostics.current.values()) void task.cancel().catch(() => {});
+    pendingControllerDiagnostics.current.clear();
+    for (const timer of controllerDiagnosticsTimers.current.values()) window.clearTimeout(timer);
+    controllerDiagnosticsTimers.current.clear();
+  }
+  async function refreshControllerIndex() {
+    cancelControllerWork();
+    if (workspace) await request("project.controller.invalidate", { root: workspace });
+  }
   async function openController(link: string, employeeTab = false, sysId = "", openSource = false,
-    preserveNavigation = false, menuType = "") {
+    preserveNavigation = false, menuType = "", findMore = false) {
     const root = workspace;
+    if (!root) return;
+    cancelControllerWork();
     const generation = controllerRequest.current;
-    const selection = ++controllerSelection.current;
-    const key = JSON.stringify([root, link, sysId]);
-    const cache = controllerCache.current;
-    let found = cache.get(key);
-    if (!found) {
-      setControllerRequests((count) => count + 1);
-      try {
-        found = await operation<{ file: string; files: string[]; stores: string[] }>(
-          "project.controller", { root, link, sysId }, 20_000,
-        ).promise;
-      } finally {
-        setControllerRequests((count) => count - 1);
-      }
-    }
-    if (generation !== controllerRequest.current || root !== latest.current.settings.workspace) return;
-    if (cache.size >= 64) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
-    }
-    cache.set(key, found);
+    const selection = controllerSelection.current;
     const id = JSON.stringify([link, sysId]);
-    setControllers((current) => {
-      const previous = current.find((entry) => entry.id === id);
+    const started = performance.now();
+    const isCurrent = () => selection === controllerSelection.current && generation === controllerRequest.current &&
+      root === latest.current.settings.workspace;
+    setControllers(current => {
+      const previous = current.find(entry => entry.id === id);
       const group: ControllerGroup = {
-        id, link, ...found, stores: found.stores ?? [], menuType: menuType || previous?.menuType,
+        id, link, file: previous?.file ?? "", files: (findMore ? previous?.files : previous?.primaryFiles) ?? [],
+        primaryFiles: previous?.primaryFiles, stores: [], problems: findMore ? previous?.problems ?? [] : [],
+        sourceState: findMore ? "loading" : "primary-loading", menuType: menuType || previous?.menuType,
         employeeTab: employeeTab || previous?.employeeTab, sysId,
-        problems: previous?.problems ?? [], diagnosticsLoading: true,
       };
-      return previous
-        ? current.map((entry) => entry.id === id ? group : entry)
-        : [...current, group];
+      const paused = current.map(entry => ({ ...entry, diagnosticsLoading: false,
+        sourceState: entry.sourceState === "loading" || entry.sourceState === "primary-loading"
+          ? "incomplete" as const : entry.sourceState }));
+      return previous ? paused.map(entry => entry.id === id ? group : entry) : [...paused, group];
     });
-    void refreshControllerDiagnostics(id, root, found.files);
-    if (selection === controllerSelection.current) {
-      setExpandedController(id);
-      if (!preserveNavigation) {
-        setNav("files");
-        setSide(true);
-      }
-      if (openSource && found.file) await open(found.file);
+    setExpandedController(id);
+    if (!preserveNavigation) {
+      setNav("files");
+      setSide(true);
     }
+    const task = operation<ControllerSource>("project.controller", { root, link, sysId, primaryOnly: !findMore }, 45_000);
+    pendingController.current = task;
+    try {
+      const result = await task.promise;
+      if (!isCurrent()) return;
+      setControllers(current => current.map(entry => entry.id === id ? {
+        ...entry, ...result, stores: result.stores ?? [],
+        primaryFiles: findMore ? entry.primaryFiles ?? [] : result.files,
+        sourceState: findMore ? "ready" : "primary",
+      } : entry));
+      if (findMore) {
+        performance.measure("erp.controller.complete", { start: started });
+        queueControllerDiagnostics(id, root, result.files);
+      } else {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (isCurrent()) performance.measure("erp.controller.first", { start: started });
+        }));
+        const firstFile = result.file || result.files[0];
+        if (openSource && firstFile) await guard(() => open(firstFile));
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      setControllers(current => current.map(entry => entry.id === id ? { ...entry, sourceState: "incomplete" } : entry));
+      throw error;
+    } finally {
+      if (pendingController.current === task) pendingController.current = undefined;
+    }
+  }
+  function findMoreController(group: ControllerGroup, preserveNavigation = false) {
+    void guard(() => openController(group.link, group.employeeTab, group.sysId, false,
+      preserveNavigation, group.menuType, true));
   }
   function openFunctionController(node: CommandNode) {
     setSelectedCommand(node.entry.id);
@@ -2422,6 +2474,7 @@ export default function App({
   }
   async function openProject(p: Project, closingTargets: string[] = []) {
     const version = ++projectOpeningVersion.current;
+    const started = performance.now();
     const opened = await operation<{
       project: Project;
       targets: Target[];
@@ -2459,6 +2512,7 @@ export default function App({
     setMenuLoadingByKind({ web: false, mobile: false });
     setObjects(undefined);
     controllerRequest.current++;
+    cancelControllerWork();
     setControllers([]);
     setExpandedController(undefined);
     setDialog("");
@@ -2486,6 +2540,7 @@ export default function App({
             if (version === projectOpeningVersion.current) {
               setCommandsByKind((current) => ({ ...current, web: loaded }));
               setMenuLoaded((current) => ({ ...current, web: true }));
+              requestAnimationFrame(() => performance.measure("erp.project.web", { start: started }));
             }
           })
           .catch((e) => {
@@ -2506,6 +2561,7 @@ export default function App({
               if (version === projectOpeningVersion.current) {
                 setCommandsByKind((current) => ({ ...current, mobile: loaded }));
                 setMenuLoaded((current) => ({ ...current, mobile: true }));
+                requestAnimationFrame(() => performance.measure("erp.project.mobile", { start: started }));
               }
             }).catch(() => {
               // Mobile support is optional.
@@ -2549,11 +2605,11 @@ export default function App({
       ...entry,
       file: moved(entry.file),
       files: entry.files.map(moved),
+      primaryFiles: entry.primaryFiles?.map(moved),
       problems: entry.problems.map((problem) => ({ ...problem, path: moved(problem.path) })),
     })));
     setHits((current) => current.map((hit) => ({ ...hit, path: moved(hit.path) })));
     setExternal((current) => current?.path ? { ...current, path: moved(current.path) } : current);
-    controllerCache.current.clear();
     setStatus("Đã đổi tên thành " + name);
     return destination;
   }
@@ -2569,8 +2625,8 @@ export default function App({
   async function duplicateWorkspaceItem(path: string) {
     const copied = await request<string>("workspace.duplicate", { path });
     setControllers((current) => current.map((entry) => entry.files.includes(path)
-      ? { ...entry, files: [...entry.files, copied] } : entry));
-    controllerCache.current.clear();
+      ? { ...entry, files: [...entry.files, copied],
+        primaryFiles: entry.primaryFiles?.includes(path) ? [...entry.primaryFiles, copied] : entry.primaryFiles } : entry));
     await open(copied);
     setStatus("Đã nhân bản " + copied);
   }
@@ -2583,11 +2639,11 @@ export default function App({
       throw new Error("Đóng tab của file này trước khi xóa để tránh mất nội dung đang chỉnh sửa.");
 
     await request("workspace.deleteFile", { path });
-    controllerCache.current.clear();
     setControllers(current => current.map(entry => ({
       ...entry,
       file: matches(entry.file) ? "" : entry.file,
       files: entry.files.filter(file => !matches(file)),
+      primaryFiles: entry.primaryFiles?.filter(file => !matches(file)),
       problems: entry.problems.filter(problem => !matches(problem.path)),
     })));
     setHits(current => current.filter(hit => !matches(hit.path)));
@@ -2847,7 +2903,7 @@ export default function App({
                       setProfilerResetVersion((current) => current + 1);
                       return;
                     }
-                    controllerCache.current.clear();
+                    if (nav === "files") await refreshControllerIndex();
                     if (nav === "files" && controller) await openController(controller.link, controller.employeeTab,
                       controller.sysId, false, false, controller.menuType);
                     if (nav === "functions") {
@@ -2915,27 +2971,32 @@ export default function App({
                     {controllers.map((group) => {
                       const expanded = expandedController === group.id;
                       const label = controllerLabel(group);
-                      return <div className="controller-group" key={group.id}>
-                        <div className="controller-group-header">
-                        <button className="tree-row folder-row controller-group-title" aria-expanded={expanded} title={group.link}
-                          onClick={() => { controllerSelection.current++; setExpandedController(expanded ? undefined : group.id); }}>
-                          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                          <Folder size={15} className="folder-icon" /><span>{label}</span>
-                        </button>
-                        <IconButton label={"Đóng controller " + label} onClick={() => {
-                          setControllers((current) => current.filter((entry) => entry.id !== group.id));
-                          if (expanded) setExpandedController(undefined);
-                        }}><X size={13} /></IconButton>
-                        </div>
-                        {expanded && <div className="tree-children">
+                      const primary = group.primaryFiles ?? group.files;
+                      const primaryPaths = new Set(primary.map(diagnosticPathKey));
+                      const related = group.primaryFiles
+                        ? group.files.filter(path => !primaryPaths.has(diagnosticPathKey(path))) : [];
+                      const primaryLoading = group.sourceState === "primary-loading";
+                      const finding = group.sourceState === "loading";
+                      const renderTree = (files: string[], pinnedFile?: string) => (
                           <ControllerExplorer
                             root={workspace}
-                            files={group.files}
+                            files={files}
+                            pinnedFile={pinnedFile}
                             problemsByPath={controllerProblemsByPath(group.problems)}
-                            emptyMessage="Controller chưa có file."
+                            emptyMessage={primaryLoading ? "Đang tải source chính…" : "Chưa tìm thấy source chính."}
                             activePath={suppressControllerFileSelection ? null : active?.path}
                             onOpen={(p) => {
+                              if (/\.(xlsx|rpt|frx)$/i.test(p)) {
+                                void guard(() => request("workspace.openTemplate", { path: p, root: workspace }));
+                                return;
+                              }
                               if (!ungroupedTabControllers.has(group.id)) setExpandedTabController(group.id);
+                              const diagnostics = pendingControllerDiagnostics.current.get(group.id);
+                              if (diagnostics) {
+                                pendingControllerDiagnostics.current.delete(group.id);
+                                void diagnostics.cancel().catch(() => {});
+                                queueControllerDiagnostics(group.id, workspace, group.files);
+                              }
                               void guard(() => open(p));
                             }}
                             onCopy={copyWorkspaceText}
@@ -2945,6 +3006,33 @@ export default function App({
                             onRename={renameWorkspaceItem}
                             onSourceCollection={samples => setSourceCollection({ samples, destination: workspace })}
                           />
+                      );
+                      return <div className="controller-group" key={group.id}>
+                        <div className="controller-group-header">
+                          <button className="tree-row folder-row controller-group-title" aria-expanded={expanded} title={group.link}
+                            onClick={() => setExpandedController(expanded ? undefined : group.id)}>
+                            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <Folder size={15} className="folder-icon" /><span>{label}</span>
+                          </button>
+                          <IconButton label={"Đóng controller " + label} onClick={() => {
+                            setControllers((current) => current.filter((entry) => entry.id !== group.id));
+                            if (expanded) setExpandedController(undefined);
+                          }}><X size={13} /></IconButton>
+                        </div>
+                        {expanded && <div className="tree-children">
+                          {renderTree(primary, group.file)}
+                          {related.length > 0 && <section className="controller-related-source" aria-label="Source tìm thêm">
+                            <div className="controller-source-label">Source tìm thêm</div>
+                            {renderTree(related)}
+                          </section>}
+                          <div className="controller-source-footer">
+                            {group.sourceState === "incomplete" && <p className="tree-message" role="status">Dò source chưa hoàn tất.</p>}
+                            {group.sourceState === "ready" && related.length === 0 &&
+                              <p className="tree-message" role="status">Không có source bổ sung.</p>}
+                            <Button variant="ghost" disabled={primaryLoading || finding} onClick={() => findMoreController(group)}>
+                              {finding ? "Đang tìm thêm…" : "Tìm thêm"}
+                            </Button>
+                          </div>
                         </div>}
                       </div>;
                     })}
@@ -3589,7 +3677,9 @@ export default function App({
               dataCapture={advanceDataCapture}
               activeMenu={advanceMenuPick}
               source={controller ? { link: controller.link, sysId: controller.sysId, files: controller.files,
-                stores: controller.stores, menuType: controller.menuType } : undefined}
+                stores: controller.stores, menuType: controller.menuType, state: controller.sourceState,
+                primaryFile: controller.file } : undefined}
+              onFindMore={controller ? () => findMoreController(controller, true) : undefined}
               onLoadMenu={(menu: AdvanceNoteMenu) => {
                 const menuType = menu.menuType ?? commandSearch.find(({ node }) => node.entry.id === menu.id)?.node.entry.menuType ?? "";
                 void guard(() => openController(menu.link, false, menu.sysId, false, true, menuType));
@@ -4094,10 +4184,11 @@ export default function App({
               <Button disabled={projectActionBusy} onClick={() => setStructureClear(undefined)}>Hủy</Button>
               <Button variant="destructive" disabled={projectActionBusy} onClick={() => runProjectAction(async () => {
                 const count = await request<number>("project.structure.clear", { id: structureClear.id, path: structureClear.path });
-                controllerCache.current.clear();
                 setControllers((current) => current.map((entry) => ({
                   ...entry,
+                  file: pathIsWithin(entry.file, structureClear.path) ? "" : entry.file,
                   files: entry.files.filter((file) => !pathIsWithin(file, structureClear.path)),
+                  primaryFiles: entry.primaryFiles?.filter((file) => !pathIsWithin(file, structureClear.path)),
                   problems: entry.problems.filter((problem) => !pathIsWithin(problem.path, structureClear.path)),
                 })));
                 setStructureClear(undefined);
