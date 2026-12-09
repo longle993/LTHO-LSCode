@@ -13,7 +13,9 @@ await page.addInitScript(()=>{
   window.__nativeCalls=[];
   window.__traceBatch=[];
   const doc=(id,text='',name='fixture.xml',filePath='C:\\Fixture\\fixture.xml')=>({id,path:filePath,name,text,encoding:'utf-8',bom:false,newline:'CRLF',version:1});
-  const projectRoot='C:\\Fixture';
+  const projectRoot=new URLSearchParams(location.search).has('workspaceLayoutFixture')
+    ? 'C:\\Fixture\\'+'VeryLongWorkspaceFolder\\'.repeat(6)+'Source'
+    : 'C:\\Fixture';
   const entityMainPath=projectRoot+'\\entity-main.xml';
   const entityDtdPath=projectRoot+'\\graph.dtd';
   const entityBodyPath=projectRoot+'\\Include\\XML\\UnitBeforeInsert.txt';
@@ -42,6 +44,7 @@ await page.addInitScript(()=>{
     projectRoot+'\\App_Data\\Controllers\\Dashboard\\Template\\unused.xml',
     projectRoot+'\\App_Data\\Controllers\\About.xml',...controllerFiles('nhanvien'),...controllerFiles('bophan')];
   const settings={theme:'Light',workspace:'C:\\Fixture',server:'.',database:'Fixture_App',integratedSecurity:true,sqlUser:'',trustCertificate:true,crystalPath:'',profiler18Path:'',shortcuts:{},activityCommands:null,projectLastAccess:{other:'2026-11-12T03:00:00Z'}};
+  if(new URLSearchParams(location.search).has('christmasFixture'))settings.theme='Christmas';
   if(requestFixture){
     settings.standardCatalogUser='DEV01';
     settings.activityCommands=['request.command'];
@@ -406,7 +409,8 @@ await page.addInitScript(()=>{
     } else if (request.method==='workspace.search'&&window.__holdSearchResults) {
       window.__releaseSearchResults=reply;
       setTimeout(()=>listeners.forEach(fn=>fn({data:{type:'workspace.search.progress',requestId:request.requestId,hits:result}})),10);
-    } else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
+    } else if (request.method==='project.refreshConfig'&&window.__holdProjectRefresh) window.__releaseProjectRefresh=reply;
+    else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
     else if (request.method==='project.commands'&&request.payload.kind==='web'&&window.__holdWebMenu) window.__releaseWebMenu=reply;
     else if (request.method==='project.menu.resources'&&window.__holdMenuResources) window.__releaseMenuResources=reply;
     else if (request.method==='table.catalog'&&window.__holdTableCatalog) window.__releaseTableCatalog=reply;
@@ -920,8 +924,11 @@ try{
   if(process.argv.includes('--ghost-text-regression'))testUrl.searchParams.set('ghostFixture','1');
   if(process.argv.includes('--studio-kinds-regression'))testUrl.searchParams.set('studioKindsFixture','1');
   if(process.argv.includes('--editor-goto-regression'))testUrl.searchParams.set('gotoFixture','1');
+  const workspaceLayoutRegression=process.argv.includes('--workspace-layout-regression');
+  if(workspaceLayoutRegression)testUrl.searchParams.set('workspaceLayoutFixture','1');
   const flowRegression=process.argv.includes('--welcome-flow-regression');
   if(flowRegression)testUrl.searchParams.set('startupFlowFixture','1');
+  if(process.argv.includes('--christmas-theme-regression'))testUrl.searchParams.set('christmasFixture','1');
   await page.goto(testUrl.toString());
   if(flowRegression){
     const startup=page.locator('.startup-splash .welcome-flow');
@@ -979,6 +986,198 @@ try{
     await welcome.getByRole('button',{name:'SQL mới',exact:true}).click();
     await canvas.waitFor({state:'detached'});
     check(errors.length===0,'Opening an editor removes the welcome effect without browser errors');
+  } else if(process.argv.includes('--christmas-theme-regression')){
+    check(await page.evaluate(()=>document.documentElement.dataset.theme==='Christmas'),'Project picker uses the saved theme during startup');
+    await page.evaluate(()=>{
+      window.__bootThemes=[];
+      const observer=new MutationObserver(()=>window.__bootThemes.push(document.documentElement.dataset.theme));
+      observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+    });
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('[data-ready=true]').waitFor();
+    const winterWelcome=page.locator('.welcome');
+    const snowfall=winterWelcome.locator('.christmas-snow');
+    const village=page.locator('.statusbar .christmas-status-scene');
+    const sleigh=village.locator('.christmas-sleigh');
+    check(await winterWelcome.locator('.christmas-tree').isVisible() &&
+      await winterWelcome.locator('.christmas-snowman').isVisible() &&
+      await page.locator('.topbar .christmas-lights').isVisible() &&
+      await page.locator('.topbar .christmas-hat').isVisible(),
+    'Christmas shows the tree, snowman, neon lights and Santa hat');
+    check(await snowfall.locator('i').first().evaluate(el=>el.getAnimations().length>0),
+      'Snowflakes animate when effects are enabled');
+    check(await village.locator('.christmas-village svg').count()===4 &&
+      await sleigh.evaluate(el=>el.getAnimations().length>0),
+      'Snow-covered houses and an animated sleigh appear in the status bar');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await snowfall.waitFor({state:'hidden'});
+    check(await winterWelcome.locator('.christmas-snowman').isVisible() &&
+      await sleigh.evaluate(el=>el.getAnimations().length===0),
+      'Reduced motion stops snowfall and the sleigh while preserving the scene');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.screenshot({path:out+'/christmas-winter-welcome.png'});
+    await page.setViewportSize({width:375,height:780});
+    await page.getByRole('button',{name:'Ẩn không gian dự án',exact:true}).click();
+    await winterWelcome.getByRole('button',{name:'SQL mới',exact:true}).click({trial:true});
+    check(await village.evaluate(el=>{
+      const status=el.previousElementSibling.getBoundingClientRect();
+      const cursor=el.nextElementSibling.getBoundingClientRect();
+      const adornment=el.getBoundingClientRect();
+      return status.width>0 && cursor.width>0 && adornment.width>0 &&
+        status.right<=adornment.left && adornment.right<=cursor.left;
+    }),'Status bar keeps the connection and cursor text beside the village at 375 px');
+    check(true,'Welcome actions remain reachable on a narrow window');
+    await page.screenshot({path:out+'/christmas-winter-welcome-375.png'});
+    await page.setViewportSize({width:1440,height:1000});
+    await winterWelcome.getByRole('button',{name:'SQL mới',exact:true}).click();
+    await page.locator('.monaco-editor').first().waitFor();
+    check(await page.evaluate(()=>document.documentElement.dataset.theme==='Christmas' &&
+      window.__bootThemes.every(theme=>theme==='Christmas')),'Workbench keeps the saved theme while opening');
+    const settingsButton=page.getByRole('button',{name:'Cài đặt',exact:true});
+    await settingsButton.click();
+    await page.getByRole('button',{name:'Theme',exact:true}).click();
+    await page.getByRole('option',{name:'High Contrast',exact:true}).click();
+    await page.getByLabel('Màu nhấn',{exact:true}).fill('#ad82ee');
+    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==='High Contrast');
+    check(await page.locator('.christmas-hat,.christmas-lights,.christmas-snow,.christmas-status-scene').count()===0,
+      'High Contrast removes the seasonal decorations');
+    await page.getByRole('button',{name:'Đổi theme',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==='Christmas' &&
+      [...document.querySelectorAll('.monaco-editor-background')].some(el=>getComputedStyle(el).backgroundColor==='rgb(244, 251, 255)'));
+    check(await page.getByLabel('Đổi theme',{exact:true}).evaluate(el=>
+      getComputedStyle(el).getPropertyValue('--primary').trim()==='#ad82ee'),
+      'Quick theme cycle applies Christmas to Monaco and keeps the global accent');
+    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    const paletteDisclosure=page.locator('details:has(.button-theme-row) > summary');
+    if(await paletteDisclosure.count()) await paletteDisclosure.click();
+    await page.getByRole('button',{name:'Màu mặc định',exact:true}).click();
+    check(await page.getByLabel('Màu nhấn',{exact:true}).inputValue()==='#075585','Christmas uses its winter blue default accent');
+    const secondaryForeground=page.getByLabel('Secondary · Chữ / icon',{exact:true});
+    await secondaryForeground.fill('#647581');
+    check(await page.getByRole('alert').filter({hasText:'Giáng sinh · Secondary'}).isVisible(),
+      'Christmas secondary customization checks contrast against the filled button background');
+    await secondaryForeground.locator('..').getByRole('button',{name:'Mặc định',exact:true}).click();
+    const christmasButton=page.getByLabel('Primary · Nền',{exact:true});
+    await christmasButton.fill('#176695');
+    const previewButton=await page.getByLabel('Xem trước màu nút').getByRole('button',{name:'Lưu',exact:true}).elementHandle();
+    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==='rgb(23, 102, 149)',previewButton);
+    check(true,'Christmas button palette previews custom colors');
+    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--button-primary-background')==='#176695' &&
+      !document.documentElement.style.getPropertyValue('--primary'));
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='settings.save' &&
+      call.payload.settings.theme==='Christmas' && call.payload.settings.accentColor===null &&
+      call.payload.settings.buttonColors?.Christmas?.primary?.background==='#176695')),
+      'Christmas theme and palette are sent to native settings after resetting the global accent');
+    await page.screenshot({path:out+'/desktop-code-christmas.png'});
+    await page.getByRole('button',{name:'Đổi theme',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==='Light' &&
+      !document.documentElement.style.getPropertyValue('--button-primary-background'));
+    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Theme',exact:true}).click();
+    await page.getByRole('option',{name:'Giáng sinh',exact:true}).click();
+    if (await paletteDisclosure.count()) await paletteDisclosure.click();
+    check(await christmasButton.inputValue()==='#176695','Settings restores the Christmas palette when reselecting the theme');
+    await page.getByRole('button',{name:'Đặt lại màu của theme',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==='Christmas' &&
+      !document.documentElement.style.getPropertyValue('--button-primary-background'));
+    check(true,'Christmas palette reset restores the default buttons');
+    check(errors.length===0,'No uncaught browser errors');
+  } else if(workspaceLayoutRegression){
+    const projectPicker=page.getByRole('dialog',{name:'Dự án của bạn'});
+    await projectPicker.getByRole('button',{name:'Đóng',exact:true}).click();
+    const maintenance=page.getByRole('button',{name:'Thao tác dự án',exact:true});
+    check(await maintenance.isDisabled(),'Maintenance is disabled without a project');
+    await page.locator('.context-project').click();
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await projectPicker.waitFor({state:'detached'});
+    await page.setViewportSize({width:375,height:800});
+    const search=page.getByRole('button',{name:'Tìm file, lệnh và công cụ',exact:true});
+    const folderPicker=page.locator('.contextbar').getByRole('button',{name:'Mở thư mục',exact:true});
+    const projectName=page.getByRole('button',{name:'Dự án thử UI',exact:true});
+    const fits=locator=>locator.evaluate(node=>{
+      const bounds=node.getBoundingClientRect();
+      return bounds.width>0 && bounds.left>=0 && bounds.right<=innerWidth;
+    });
+    check(await search.count()===1 && await fits(search) && await fits(folderPicker) && await fits(projectName),
+      'Single command search, project name and folder picker fit at 375px');
+    const commandInput=page.getByRole('textbox',{name:'Tìm lệnh hoặc file'});
+    await search.click();
+    await commandInput.waitFor();
+    await page.keyboard.press('Escape');
+    await commandInput.waitFor({state:'detached'});
+    await page.keyboard.press('Control+Shift+p');
+    await commandInput.waitFor();
+    await page.keyboard.press('Escape');
+    await commandInput.waitFor({state:'detached'});
+    check(true,'Command search opens by click and its keyboard shortcut');
+    const workspacePath=page.locator('.workspace-path-action');
+    const longPath=await workspacePath.textContent();
+    check(await workspacePath.evaluate(node=>node.clientWidth>0 && node.scrollWidth>node.clientWidth),
+      'Long workspace path is truncated in the available space');
+    await workspacePath.click();
+    await page.waitForFunction(path=>window.__nativeCalls.some(call=>call.method==='workspace.reveal'&&call.payload.path===path),longPath);
+    await page.getByRole('button',{name:'Sao chép đường dẫn thư mục',exact:true}).press('Enter');
+    await page.waitForFunction(path=>window.__nativeCalls.some(call=>call.method==='clipboard.write'&&call.payload.text===path),longPath);
+    await folderPicker.click();
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='workspace.folder'));
+    check(true,'Narrow workspace can reveal or copy the full path and open the folder picker');
+    await maintenance.press('Enter');
+    await page.keyboard.press('Tab');
+    const refresh=page.getByRole('button',{name:'Làm mới web.config',exact:true});
+    const clear=page.getByRole('button',{name:'Xóa Structure/App',exact:true});
+    check(await refresh.evaluate(node=>node===document.activeElement),'Maintenance buttons are reachable by keyboard');
+    await page.keyboard.press('Escape');
+    await refresh.waitFor({state:'detached'});
+    check(await maintenance.evaluate(node=>node===document.activeElement),'Escape closes maintenance and restores focus');
+    await maintenance.press('Space');
+    await clear.focus();
+    await page.keyboard.press('Tab');
+    await clear.waitFor({state:'detached'});
+    await maintenance.click();
+    await page.locator('.topbar').click({position:{x:2,y:2}});
+    await clear.waitFor({state:'detached'});
+    check(true,'Maintenance closes when focus leaves or the user clicks outside');
+    await page.evaluate(()=>{window.__holdProjectRefresh=true;});
+    await maintenance.click();
+    await refresh.click();
+    await page.waitForFunction(()=>window.__releaseProjectRefresh);
+    check(await maintenance.isDisabled(),'Maintenance is disabled during a request');
+    await page.evaluate(()=>window.__releaseProjectRefresh());
+    await page.getByText('Đã lưu lại web.config',{exact:true}).waitFor();
+    await maintenance.click();
+    await clear.click();
+    const confirmation=page.getByRole('dialog',{name:'Xóa file trong Structure/App'});
+    await confirmation.getByText(/Xóa 2 file/).waitFor();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.structure.clear')),
+      'Cleanup previews the target before deletion');
+    await confirmation.getByRole('button',{name:'Hủy',exact:true}).click();
+    await maintenance.click();
+    await clear.click();
+    await confirmation.getByRole('button',{name:'Xóa file',exact:true}).click();
+    await page.getByText('Đã xóa 2 file trong Structure/App',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    const settingsDialog=page.locator('dialog[open]');
+    const disclosure=settingsDialog.getByText('Màu nút tùy chỉnh',{exact:true});
+    const primaryBackground=settingsDialog.getByLabel('Primary · Nền',{exact:true});
+    const primaryForeground=settingsDialog.getByLabel('Primary · Chữ / icon',{exact:true});
+    check(!await primaryBackground.isVisible() &&
+      await settingsDialog.getByRole('button',{name:'Theme',exact:true}).isVisible() &&
+      await settingsDialog.getByLabel('Màu nhấn',{exact:true}).isVisible() &&
+      await settingsDialog.getByRole('checkbox',{name:'Hiệu ứng hạt'}).isVisible(),
+    'Only the custom button palette starts collapsed');
+    await disclosure.click();
+    await primaryBackground.fill('#123456');
+    await primaryForeground.fill('#123456');
+    await disclosure.click();
+    const warning=settingsDialog.getByRole('alert').filter({hasText:'Cần tăng độ tương phản'});
+    check(await warning.isVisible()&&!await primaryForeground.isVisible(),
+      'Contrast warning remains visible with the custom palette collapsed');
+    check(await settingsDialog.getByRole('button',{name:'Lưu cài đặt',exact:true}).isDisabled(),
+      'Saving still validates button color contrast');
+    check(errors.length===0,'Workspace layout reported no browser errors');
   } else if(process.argv.includes('--editor-goto-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
@@ -1076,7 +1275,7 @@ try{
   } else if(process.argv.includes('--advance-note-regression')){
   await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
   await page.locator('dialog').waitFor({state:'detached'});
-  await page.getByRole('button',{name:'Lệnh',exact:true}).click();
+  await page.getByRole('button',{name:'Tìm file, lệnh và công cụ',exact:true}).click();
   await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill('Generate Update');
   await page.getByRole('dialog').getByRole('button',{name:/^Generate Update/}).click();
   const panel=page.getByRole('tabpanel',{name:'Generate Update'});
@@ -1524,7 +1723,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     for(let index=0;index<'if exists(select 1 where &J'.length;index++)await page.keyboard.press('ArrowRight');
     await page.keyboard.press('F12');
     await page.waitForFunction(()=>document.querySelectorAll('.entity-peek').length===2);
-    await page.getByRole('button',{name:'Lệnh',exact:true}).click();
+    await page.getByRole('button',{name:'Tìm file, lệnh và công cụ',exact:true}).click();
     await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('button',{name:'Đóng',exact:true}).click();
     check(await page.locator('.entity-peek').count()===2,'Toolbar works while entity callouts are open');
     await page.keyboard.press('Escape');
@@ -1676,7 +1875,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   } else if(process.argv.includes('--shortcut-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
-    await page.getByRole('button',{name:'Lệnh',exact:true}).click();
+    await page.getByRole('button',{name:'Tìm file, lệnh và công cụ',exact:true}).click();
     await page.getByRole('button',{name:'Chỉnh sửa phím tắt',exact:true}).click();
     await page.getByRole('searchbox',{name:'Tìm phím tắt'}).fill('Tạo file SQL');
     const shortcutInput=page.getByRole('textbox',{name:'Tạo file SQL phím 1',exact:true});
@@ -1691,7 +1890,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
       call.payload.saveShortcuts && call.payload.settings.shortcuts['file.new']?.[0]==='Ctrl+Alt+Q'),null,{timeout:4000})
       .catch(async err=>{throw new Error((await shortcutError.allTextContents()).join(' ') || err.message);});
     await page.locator('dialog').waitFor({state:'detached'});
-    await page.getByRole('button',{name:'Lệnh',exact:true}).click();
+    await page.getByRole('button',{name:'Tìm file, lệnh và công cụ',exact:true}).click();
     await page.getByRole('dialog',{name:'Bảng lệnh'}).getByText(/Ctrl\+Alt\+Q/).waitFor();
     check(errors.length===0,'Palette opens shortcut editing and shows the saved gesture');
   } else if(process.argv.includes('--menu-regression')){
@@ -2110,8 +2309,10 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   check(await page.locator('.document-tabs [role="tab"]').count()===openTabsBeforeProject &&
     await page.getByRole('button',{name:'SQL mới',exact:true}).isVisible(),'Opening a project starts with an empty editor and creates no query tab');
   check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='project.commands'&&c.payload.targetId==='project-sys')),'Project selection automatically loads SYS functions');
+  await page.getByRole('button',{name:'Thao tác dự án',exact:true}).click();
   await page.getByRole('button',{name:'Làm mới web.config',exact:true}).click();
   await page.getByText('Đã lưu lại web.config',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Thao tác dự án',exact:true}).click();
   await page.getByRole('button',{name:'Xóa Structure/App',exact:true}).click();
   const clearDialog=page.getByRole('dialog',{name:'Xóa file trong Structure/App'});
   await clearDialog.getByText(/Xóa 2 file/).waitFor();

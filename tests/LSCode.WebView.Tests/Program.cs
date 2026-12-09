@@ -893,6 +893,17 @@ await using (var projectTools = new DeveloperTools())
     await CallProject("sourceCollection.default.save", new { version = "sp30" });
     await CallProject("settings.save", new { saveShortcuts = true,
         settings = new { shortcuts = new Dictionary<string, string[]> { ["file.new"] = ["Ctrl+Alt+Q"] } } });
+    await CallProject("settings.save", new { settings = new { theme = "Christmas", buttonColors = new Dictionary<string, object>
+    {
+        ["Christmas"] = new { primary = new { background = "#f0d58a" } },
+        ["Dark"] = new { primary = new { background = "#88b9ef" } }
+    } } });
+    var themedSettings = JsonSerializer.SerializeToElement(await CallProject("settings.read", new { }), Protocol.Json);
+    var themedColors = themedSettings.GetProperty("buttonColors");
+    Check(themedSettings.GetProperty("theme").GetString() == "Christmas" &&
+        themedColors.GetProperty("Christmas").GetProperty("primary").GetProperty("background").GetString() == "#f0d58a" &&
+        themedColors.GetProperty("Dark").GetProperty("primary").GetProperty("background").GetString() == "#88b9ef",
+        "Christmas theme and independent button palettes round-trip through native settings");
     await CallProject("settings.save", new { settings = new { theme = "Dark" } });
     var shortcutSettings = JsonSerializer.SerializeToElement(await CallProject("settings.read", new { }), Protocol.Json);
     Check(shortcutSettings.GetProperty("particleEffectsEnabled").GetBoolean(), "Legacy settings enable particles by default");

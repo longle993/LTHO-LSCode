@@ -11,7 +11,7 @@ import { ProjectHistory } from "./features/ProjectHistory";
 import { EmployeeFunctionTabs } from "./features/EmployeeFunctionTabs";
 import { CodexPanel } from "./features/CodexPanel";
 import { ControllerInfoPanel, type ControllerSourceInfo } from "./features/ControllerInfoPanel";
-import logo from "../../../assets/logo2.png";
+import { ChristmasLights, ChristmasScene, ChristmasSnow, ChristmasStatusScene, StudioLogo } from "./features/ChristmasDecor";
 import { LoadingLine } from "./LoadingLine";
 import { WelcomeFlow } from "./features/WelcomeFlow";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -40,7 +40,6 @@ import {
   PanelBottom,
   PanelLeftClose,
   X,
-  Command,
   RefreshCw,
   Trash2,
   Activity,
@@ -87,7 +86,7 @@ import {
 } from "./editor";
 import type { EditorDiagnostic, EditorHandle } from "./editor";
 import { Button, IconButton, Select, Modal, DataGrid, WorkbenchNotice, ConfirmDialog } from "./ui";
-import { applyButtonTheme } from "./buttonTheme";
+import { applyButtonTheme, themes } from "./buttonTheme";
 import {
   ToolDialog,
   ProjectDialog,
@@ -301,7 +300,7 @@ export default function App({
 }: { initialProjectId?: string; bootstrap?: Bootstrap } = {}) {
   const [diagnosticsByDocument, setDiagnosticsByDocument] = useState<Record<string, EditorDiagnostic[]>>({});
   const [controllerNotice, setControllerNotice] = useState<{ id: string; message: string }>();
-  const [settings, setSettings] = useState<Settings>(initialSettings),
+  const [settings, setSettings] = useState<Settings>(() => bootstrap ? migratePreferences(bootstrap.settings) : initialSettings),
     [projects, setProjects] = useState<Project[]>([]),
     [snippets, setSnippets] = useState<Snippet[]>([]);
   const [profilerDebugActive, setProfilerDebugActive] = useState(bootstrap?.settings.profilerDebugPreference ?? false);
@@ -499,6 +498,25 @@ export default function App({
   const switchingHistoryProject = useRef(false);
   const [projectActionBusy, setProjectActionBusy] = useState(false);
   const [structureClear, setStructureClear] = useState<{ id: string; path: string; count: number }>();
+  const [projectActionsOpen, setProjectActionsOpen] = useState(false);
+  const projectActions = useRef<HTMLDivElement>(null);
+  const restoreProjectActionFocus = useRef(false);
+  useEffect(() => {
+    if (!projectActionsOpen) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (!projectActions.current?.contains(event.target as Node)) setProjectActionsOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [projectActionsOpen]);
+  useEffect(() => {
+    if (dialog || palette) setProjectActionsOpen(false);
+  }, [dialog, palette]);
+  useEffect(() => {
+    if (projectActionBusy || structureClear || !restoreProjectActionFocus.current) return;
+    restoreProjectActionFocus.current = false;
+    if (document.activeElement === document.body) projectActions.current?.querySelector("button")?.focus();
+  }, [projectActionBusy, structureClear]);
   const [searchFolder, setSearchFolder] = useState("");
   const [searchScope, setSearchScope] = useState<{ workspace: string; folders: Entry[] }>();
   useEffect(() => {
@@ -1934,10 +1952,9 @@ export default function App({
         return;
       }
       case "theme.switch": {
-        const themes = ["Light", "Dark", "High Contrast"];
         const next = {
           ...settings,
-          theme: themes[(themes.indexOf(settings.theme) + 1) % 3],
+          theme: themes[(themes.findIndex(theme => theme === settings.theme) + 1) % themes.length],
         };
         await request("settings.save", { settings: next });
         setSettings(next);
@@ -2043,6 +2060,9 @@ export default function App({
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (e.isComposing) return;
+      if (e.key === "Escape" && e.target instanceof Node &&
+        projectActions.current?.contains(e.target) &&
+        projectActions.current.querySelector('[aria-expanded="true"]')) return;
       if (e.key === "Escape" && peeksRef.current.length && !document.querySelector("dialog[open]")) {
         e.preventDefault();
         e.stopPropagation();
@@ -2508,6 +2528,12 @@ export default function App({
       finally { setProjectActionBusy(false); }
     });
   }
+  function copyWorkspacePath() {
+    void guard(async () => {
+      await writeClipboard(workspace);
+      setStatus("Đã sao chép đường dẫn thư mục");
+    });
+  }
   async function renameWorkspaceItem(path: string, name: string) {
     await Promise.all([...pendingOpens.current.values()]);
     const destination = await request<string>("workspace.rename", { path, name });
@@ -2577,12 +2603,18 @@ export default function App({
           void guard(() => deleteWorkspaceFile(fileToDelete));
         }} />}
       <header className="topbar">
+        {settings.theme === "Christmas" && <>
+          <ChristmasLights />
+          {settings.particleEffectsEnabled !== false && <ChristmasSnow compact />}
+        </>}
         <div className="brand">
-          <img className="brand-mark app-logo" src={logo} alt="" />
+          <StudioLogo christmas={settings.theme === "Christmas"} compact />
           <strong>Studio Code</strong>
         </div>
         <button
           className="command-search"
+          aria-label="Tìm file, lệnh và công cụ"
+          aria-keyshortcuts="Control+Shift+P"
           onClick={() => setPalette("commands")}
         >
           <Search size={15} />
@@ -2593,6 +2625,8 @@ export default function App({
           <Button
             variant="ghost"
             className="program-button"
+            aria-label="Mở chương trình"
+            title="Mở chương trình"
             onClick={() =>
               void guard(async () => {
                 if (!project) throw new Error("Chọn dự án trước.");
@@ -2601,7 +2635,7 @@ export default function App({
             }
           >
             <ArrowUpRight size={17} />
-            Mở chương trình
+            <span>Mở chương trình</span>
           </Button>
           <IconButton
             label="Đổi theme"
@@ -2634,28 +2668,13 @@ export default function App({
       </header>
       <div className="contextbar loading-region" aria-busy={openingInitialProject}>
         <LoadingLine busy={openingInitialProject} label="Đang mở dự án…" />
-        <IconButton label="Làm mới web.config" disabled={!project || projectActionBusy} onClick={() => {
-          if (!project) return;
-          runProjectAction(async () => {
-            await request("project.refreshConfig", { id: project.id, path: active?.path });
-            setStatus("Đã lưu lại web.config");
-          });
-        }}><RefreshCw size={15} /></IconButton>
-        <IconButton destructive label="Xóa Structure/App" disabled={!project || projectActionBusy} onClick={() => {
-          if (!project) return;
-          runProjectAction(async () => {
-            const preview = await request<{ path: string; count: number }>("project.structure.preview", { id: project.id });
-            if (preview.count) setStructureClear({ id: project.id, ...preview });
-            else setStatus("Structure/App không có file để xóa");
-          });
-        }}><Trash2 size={15} /></IconButton>
-        <Button variant="ghost" onClick={() => setDialog("projects")}>
+        <Button variant="ghost" className="context-project" title={project?.name} onClick={() => setDialog("projects")}>
           <FolderOpen size={16} />
           <span className="context-name">{project?.name ?? "Chọn dự án"}</span>
           <ChevronDown size={13} />
         </Button>
         <span className="context-divider" />
-        {workspace ? (
+        {workspace ? <>
           <button
             type="button"
             className="workspace-path workspace-path-action"
@@ -2663,23 +2682,52 @@ export default function App({
             onClick={() => void guard(() => request("workspace.reveal", { path: workspace }))}
             onContextMenu={(event) => {
               event.preventDefault();
-              void guard(async () => {
-                await writeClipboard(workspace);
-                setStatus("Đã sao chép đường dẫn thư mục");
-              });
+              copyWorkspacePath();
             }}
           >
             {workspace}
           </button>
-        ) : <span className="workspace-path">Chưa mở thư mục</span>}
-        <div className="context-spacer" />
-        <Button variant="ghost" onClick={() => void guard(chooseFolder)}>
+          <IconButton label="Sao chép đường dẫn thư mục" onClick={copyWorkspacePath}><Copy size={14} /></IconButton>
+        </> : <span className="workspace-path">Chưa mở thư mục</span>}
+        <Button variant="ghost" className="context-open-folder" onClick={() => void guard(chooseFolder)}>
           Mở thư mục
         </Button>
-        <Button variant="ghost" onClick={() => setPalette("commands")}>
-          <Command size={14} />
-          Lệnh
-        </Button>
+        <div className="project-maintenance" ref={projectActions}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setProjectActionsOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !projectActionsOpen) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setProjectActionsOpen(false);
+            event.currentTarget.querySelector("button")?.focus();
+          }}>
+          <Button variant="ghost" className="project-maintenance-toggle"
+            aria-label="Thao tác dự án" aria-expanded={projectActionsOpen} title="Thao tác dự án"
+            disabled={!project || projectActionBusy} onClick={() => setProjectActionsOpen(!projectActionsOpen)}>
+            <span>Thao tác dự án</span><ChevronDown size={15} aria-hidden />
+          </Button>
+          {projectActionsOpen && project && <div className="project-maintenance-actions">
+            <Button variant="ghost" disabled={projectActionBusy} onClick={() => {
+              restoreProjectActionFocus.current = true;
+              setProjectActionsOpen(false);
+              runProjectAction(async () => {
+                await request("project.refreshConfig", { id: project.id, path: active?.path });
+                setStatus("Đã lưu lại web.config");
+              });
+            }}><RefreshCw size={15} aria-hidden />Làm mới web.config</Button>
+            <Button variant="destructive" disabled={projectActionBusy} onClick={() => {
+              restoreProjectActionFocus.current = true;
+              setProjectActionsOpen(false);
+              runProjectAction(async () => {
+                const preview = await request<{ path: string; count: number }>("project.structure.preview", { id: project.id });
+                if (preview.count) setStructureClear({ id: project.id, ...preview });
+                else setStatus("Structure/App không có file để xóa");
+              });
+            }}><Trash2 size={15} aria-hidden />Xóa Structure/App</Button>
+          </div>}
+        </div>
       </div>
       {!native && (
         <div className="preview-banner">
@@ -3679,8 +3727,10 @@ export default function App({
               </>
             ) : (
               <div className="welcome">
-                {!selectedTool && settings.particleEffectsEnabled !== false &&
-                  <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />}
+                {settings.theme === "Christmas" && <ChristmasScene />}
+                {!selectedTool && settings.particleEffectsEnabled !== false && (settings.theme === "Christmas"
+                  ? <ChristmasSnow />
+                  : <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />)}
                 <span className="welcome-mark">
                   <Code2 size={34} strokeWidth={1.4} />
                 </span>
@@ -3950,10 +4000,11 @@ export default function App({
           </div>
         </main>
       </div>
-      <footer className="statusbar">
+      <footer className={settings.theme === "Christmas" ? "statusbar christmas-statusbar" : "statusbar"}>
         <span className="status-indicator" />
         <span className="status-text">{status}</span>
-        <span>{cursor}</span>
+        {settings.theme === "Christmas" && <ChristmasStatusScene animate={settings.particleEffectsEnabled !== false} />}
+        <span className="status-cursor">{cursor}</span>
         <span>{active?.encoding.toUpperCase() ?? "UTF-8"}</span>
         <span>{active?.newline ?? "CRLF"}</span>
         <span>{active ? language(active.name).toUpperCase() : "LS CODE"}</span>

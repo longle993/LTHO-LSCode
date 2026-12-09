@@ -1,5 +1,14 @@
 # Mục tiêu LSCode
 
+## Bố cục không gian làm việc và theme Giáng sinh
+
+- Thanh tìm kiếm trên cùng là điểm mở bảng lệnh. Giữ phím tắt `Ctrl+Shift+P` và tên truy cập cho nút tìm kiếm khi giao diện thu hẹp. Thanh dự án ưu tiên tên dự án và thao tác mở thư mục. Đường dẫn dài rút gọn trong phần còn lại và vẫn mở hoặc sao chép được.
+- **Thao tác dự án** chứa **Làm mới web.config** và **Xóa Structure/App**. Có thể mở bằng bàn phím, thoát bằng Esc hoặc khi rời menu. Giữ trạng thái vô hiệu khi chưa chọn dự án hoặc đang xử lý, cùng bước xác nhận trước khi xóa.
+- Trong **Cài đặt → Giao diện**, chọn theme, màu nhấn và hiệu ứng hạt trên màn chính. Gói bảng màu chi tiết vào mục **Màu nút tùy chỉnh**, mặc định thu gọn. Cảnh báo tương phản vẫn đọc được khi thu gọn và lưu tiếp tục kiểm tra tương phản.
+- **Giáng sinh** là theme tùy chọn của WebView, dùng nền xanh băng và màu tuyết theo ảnh mẫu. Màn chào có cây thông, người tuyết và tuyết rơi. Thanh tiêu đề có dây đèn neon và tuyết nhẹ. Logo ở màn chào dự án, khởi động có thông tin theme và thanh tiêu đề có mũ Noel. Tắt **Hiệu ứng hạt** hoặc bật giảm chuyển động sẽ dừng tuyết rơi và giữ đồ trang trí tĩnh.
+- Có thể chọn theme Giáng sinh trong Cài đặt hoặc qua nút đổi theme. Lưu lựa chọn và bảng màu nút theo theme qua lần mở lại. Monaco dùng bảng cú pháp sáng trên nền xanh rất nhạt. Đổi sang theme khác sẽ gỡ trang trí theo mùa.
+- Thanh trạng thái có làng tuyết và xe tuần lộc chạy ngang giữa thông tin kết nối và vị trí dòng/cột. Hai thông tin vẫn đọc được ở cửa sổ hẹp. Tắt **Hiệu ứng hạt** hoặc bật giảm chuyển động giữ xe ở trạng thái tĩnh.
+
 ## Hiệu ứng nền màn chào và khởi động
 
 - Khi vùng soạn thảo trống, các hạt nền biến dạng theo đường rê chuột rồi trở về trạng thái tĩnh. Mở tài liệu hoặc công cụ sẽ dừng hiệu ứng. Tùy chọn giảm chuyển động giữ hạt đứng yên và theme tương phản cao ẩn lớp hạt.

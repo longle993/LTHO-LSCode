@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import logo from "../../../assets/logo2.png";
+import { ChristmasScene, ChristmasSnow, StudioLogo } from "./features/ChristmasDecor";
 import { request, native, subscribe, notifyWindowReady } from "./bridge";
 import type { Bootstrap } from "./bridge";
 import { ProjectDialog } from "./features/ProjectDialog";
@@ -7,13 +7,14 @@ import { WelcomeFlow } from "./features/WelcomeFlow";
 const load = () => import("./App");
 const App = lazy(load);
 
-function StartupSplash({ label, particles = true }: { label: string; particles?: boolean }) {
+function StartupSplash({ label, particles = true, christmas = false }: { label: string; particles?: boolean; christmas?: boolean }) {
   return (
     <div className="startup-splash before:animate-studio-layer after:animate-studio-layer motion-reduce:before:animate-none motion-reduce:after:animate-none" role="status">
-      {particles && <WelcomeFlow startup />}
+      {christmas && <ChristmasScene />}
+      {particles && (christmas ? <ChristmasSnow /> : <WelcomeFlow startup />)}
       <div className="startup-lockup animate-studio-enter motion-reduce:animate-none">
         <div className="startup-brand">
-          <img className="app-logo" src={logo} alt="" />
+          <StudioLogo christmas={christmas} />
           <strong>Studio Code</strong>
         </div>
         <span>{label}</span>
@@ -39,6 +40,7 @@ export default function Startup() {
     }
     void request<Bootstrap>("studio.bootstrap", { deferSnippets: true })
       .then((b) => {
+        document.documentElement.dataset.theme = b.settings.theme;
         setBootstrap(b);
         performance.mark("startup.picker");
         performance.measure(
@@ -74,7 +76,7 @@ export default function Startup() {
     return (
       <Suspense
         fallback={<StartupSplash label={projectId ? "Đang mở dự án…" : "Đang mở trình soạn thảo…"}
-          particles={bootstrap?.settings.particleEffectsEnabled} />}
+          particles={bootstrap?.settings.particleEffectsEnabled} christmas={bootstrap?.settings.theme === "Christmas"} />}
       >
         <App bootstrap={bootstrap} initialProjectId={projectId} />
       </Suspense>
@@ -83,7 +85,7 @@ export default function Startup() {
   return (
     <div className="startup">
       <div className="brand">
-        <img className="brand-mark app-logo" src={logo} alt="" />
+        <StudioLogo christmas={bootstrap?.settings.theme === "Christmas"} compact />
         <strong>Studio Code</strong>
       </div>
       {bootstrap ? (

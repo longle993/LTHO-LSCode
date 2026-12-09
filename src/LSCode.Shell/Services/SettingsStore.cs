@@ -67,7 +67,7 @@ public static class SettingsStore
         if (settings.ButtonColors is { } themes)
             foreach (var (theme, roles) in themes)
             {
-                if (theme is not ("Light" or "Dark" or "High Contrast") || roles is null)
+                if (theme is not ("Light" or "Dark" or "High Contrast" or "Christmas") || roles is null)
                     throw new ArgumentException("Theme màu nút không hợp lệ.");
                 foreach (var (role, colors) in roles)
                 {

@@ -1,5 +1,20 @@
 # Kế hoạch và nghiệm thu
 
+## Theme Giáng sinh xanh băng theo ảnh mẫu — 09/12/2026
+
+- [x] Đổi bảng màu WebView và Monaco theo nền xanh băng. Thêm dây đèn, bông tuyết, cây thông, người tuyết và mũ Noel.
+- [x] Thêm làng tuyết và xe tuần lộc ở giữa thanh trạng thái.
+- [x] Kiểm tra màn chào, editor, thanh trạng thái, cửa sổ 375 px, giảm chuyển động và đổi theme bằng Playwright chạy từ `artifacts/publish-webview/wwwroot`.
+- [x] Build giao diện và đồng bộ 101 tệp vào `wwwroot` của bản Windows, đối chiếu hash với đầu ra frontend. Cảnh thanh trạng thái chỉ thay đổi WebView.
+- [ ] Chạy lại smoke trực tiếp từ bản Windows sau khi thêm cảnh thanh trạng thái. Publish .NET trong sandbox bị chặn truy cập Registry và lần yêu cầu quyền chạy EXE bị cơ chế duyệt tự động chặn do giới hạn sử dụng.
+
+## Bố cục không gian làm việc và theme Giáng sinh — 09/12/2026
+
+- [x] Đối chiếu ảnh WebView và mã giao diện với UI UX Pro Max. Ưu tiên giảm điểm vào trùng lặp, gom thao tác ít dùng và để phần chỉnh màu chi tiết xuất hiện khi cần.
+- [x] Thêm theme Giáng sinh trong luồng theme hiện có. Playwright kiểm tra áp dụng lúc mở, chu kỳ đổi theme, Monaco, tương phản, chỉnh và đặt lại bảng màu. Bộ .NET xác nhận lưu và đọc lại theme cùng bảng màu.
+- [x] Làm gọn thanh dự án và cài đặt. Playwright kiểm tra chuột, bàn phím, cửa sổ 375 px, đường dẫn, xác nhận xóa và cảnh báo tương phản khi bảng màu thu gọn. Các lượt màn chào, phím tắt và Generate Update cũng đạt.
+- [x] Review theo đặc tả và sửa thứ tự xử lý Esc, chuyển theme khi tải và so tương phản nền nút phụ. Build đạt 169 kiểm tra Core, 170 kiểm tra WebView và 13/13 kiểm tra từ EXE Windows x64 đã publish với theme Giáng sinh.
+
 ## Hợp nhất Old Man và tạo bản chạy thử — 09/12/2026
 
 - [x] Cập nhật `origin/main`, hợp nhất commit `a4860f0` và giữ nội dung nghiệm thu của cả hai nhánh trong `PLAN.md`.

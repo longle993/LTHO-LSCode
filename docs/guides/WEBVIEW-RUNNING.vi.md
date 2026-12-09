@@ -216,6 +216,13 @@ Không dùng kết quả fixture để khẳng định đã thử các database/
 
 Phạm vi: `MenuEditor.NextCommandId` trong `src/LSCode.Infrastructure/MenuEditor.cs`. Độ phức tạp đếm thủ công là **3**: cơ sở 1 + vòng `for` 1 + `if` 1. Có kiểm tra điểm bắt đầu, lỗ trống, chuyển nhóm và hết 10.000 mã. Chưa công bố điểm CRAP: bộ kiểm thử là console runner, chưa có provider/converter Cobertura trong repository; cần báo cáo Cobertura chứa phương thức này để tính coverage thực. Kết quả test pass không thay thế coverage.
 
+## Thanh dự án và theme Giáng sinh (09/12/2026)
+
+- Mở bảng lệnh từ ô **Tìm file, lệnh và công cụ…** trên thanh tiêu đề hoặc bằng `Ctrl+Shift+P`. Bấm đường dẫn trên thanh dự án để mở thư mục hiện tại. Dùng nút **Sao chép đường dẫn thư mục** hoặc nhấp chuột phải trên đường dẫn để sao chép. **Mở thư mục** chọn một thư mục khác.
+- Mở **Thao tác dự án** để **Làm mới web.config** hoặc xem trước các tệp cần xóa trong **Structure/App**. LSCode chỉ xóa sau khi bạn xác nhận.
+- Chọn **Cài đặt → Giao diện → Theme → Giáng sinh** rồi **Lưu cài đặt**. Mục **Màu nút tùy chỉnh** mở phần xem trước, chỉnh và đặt lại màu cho theme đang chọn.
+- Theme Giáng sinh dùng nền xanh băng. Màn chào có cây thông và người tuyết, thanh tiêu đề có dây đèn neon và mũ Noel trên logo. Thanh trạng thái có làng tuyết và xe tuần lộc giữa thông tin kết nối và vị trí dòng/cột. Bỏ chọn **Hiệu ứng hạt** hoặc bật giảm chuyển động để dừng tuyết rơi và giữ xe tuần lộc đứng yên.
+
 ## Thanh công cụ, đóng nhóm file và SQL Debug / Watch (15/11/2026)
 
 ### Giao diện và lịch sử

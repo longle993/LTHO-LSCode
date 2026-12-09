@@ -1,5 +1,8 @@
 import type { CSSProperties } from "react";
 
+export const themes = ["Light", "Dark", "High Contrast", "Christmas"] as const;
+export const themeLabel = (theme: string) => theme === "Christmas" ? "Giáng sinh" : theme;
+
 export const buttonRoles = ["primary", "secondary", "ghost", "destructive", "icon"] as const;
 export const colorParts = ["background", "foreground", "border"] as const;
 export type ButtonRole = typeof buttonRoles[number];

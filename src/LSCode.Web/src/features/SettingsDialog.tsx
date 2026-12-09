@@ -5,23 +5,27 @@ import { request } from "../bridge";
 import type { Settings } from "../bridge";
 import { keyboardGesture, shortcutGroupFor, shortcutGroups } from "../commands";
 import { useTask } from "./useTask";
-import { buttonRoles, buttonThemeStyle, colorParts, isButtonColor, luminance, type ButtonRole } from "../buttonTheme";
+import { buttonRoles, buttonThemeStyle, colorParts, isButtonColor, luminance, themeLabel, themes, type ButtonRole } from "../buttonTheme";
 
 const roleNames = { primary: "Primary", secondary: "Secondary", ghost: "Tertiary / Ghost", destructive: "Destructive", icon: "Icon Button" };
 const partNames = { background: "Nền", foreground: "Chữ / icon", border: "Viền" };
+const christmasSurface = "#f1faff";
 
 function defaultColors(theme: string, accent: string | null | undefined, role: ButtonRole) {
   const light = theme === "Light";
   const high = theme === "High Contrast";
-  const surface = light ? "#ffffff" : high ? "#000000" : "#1e2025";
-  const foreground = light ? "#2c2c2c" : high ? "#ffffff" : "#e5e5e7";
-  const primary = isButtonColor(accent) ? accent : light ? "#2563a6" : high ? "#ffff00" : "#88b9ef";
+  const christmas = theme === "Christmas";
+  const surface = light ? "#ffffff" : high ? "#000000" : christmas ? christmasSurface : "#1e2025";
+  const foreground = light ? "#2c2c2c" : high ? "#ffffff" : christmas ? "#102b48" : "#e5e5e7";
+  const primary = isButtonColor(accent) ? accent : light ? "#2563a6" : high ? "#ffff00" : christmas ? "#075585" : "#88b9ef";
   return {
-    background: role === "primary" ? primary : role === "destructive" ? light ? "#fef2f2" : high ? "#330000" : "#3b2229" : surface,
+    background: role === "primary" ? primary
+      : role === "destructive" ? light ? "#fef2f2" : high ? "#330000" : christmas ? "#ffe6ed" : "#3b2229"
+      : christmas && role === "secondary" ? "#d1ebfb" : surface,
     foreground: role === "primary" ? luminance(primary) > .179 ? "#000000" : "#ffffff"
-      : role === "destructive" ? light ? "#c10007" : high ? "#ffb6b6" : "#ff9aa4"
-      : role === "ghost" ? light ? "#707070" : high ? "#dddddd" : "#a3a5ac" : foreground,
-    border: light ? "#e0e0e5" : high ? "#ffffff" : "#3d4049",
+      : role === "destructive" ? light ? "#c10007" : high ? "#ffb6b6" : christmas ? "#a51b41" : "#ff9aa4"
+      : role === "ghost" ? light ? "#707070" : high ? "#dddddd" : christmas ? "#355978" : "#a3a5ac" : foreground,
+    border: light ? "#e0e0e5" : high ? "#ffffff" : christmas ? "#648ca9" : "#3d4049",
   };
 }
 export function SettingsDialog({
@@ -50,9 +54,16 @@ export function SettingsDialog({
       const setting = colors[role];
       if (!setting?.background && !setting?.foreground) return [];
       const defaults = defaultColors(theme, draft.accentColor, role);
-      const levels = [luminance(setting.background ?? defaults.background), luminance(setting.foreground ?? defaults.foreground)];
-      const ratio = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
-      return ratio < (role === "icon" ? 3 : 4.5) ? [`${theme} · ${roleNames[role]}`] : [];
+      const backgrounds = [setting.background ?? defaults.background];
+      if (theme === "Christmas" && role === "secondary" && !setting.background)
+        backgrounds.push(christmasSurface);
+      const foreground = luminance(setting.foreground ?? defaults.foreground);
+      const invalid = backgrounds.some(color => {
+        const background = luminance(color);
+        const ratio = (Math.max(background, foreground) + .05) / (Math.min(background, foreground) + .05);
+        return ratio < (role === "icon" ? 3 : 4.5);
+      });
+      return invalid ? [`${themeLabel(theme)} · ${roleNames[role]}`] : [];
     }));
   function updatePalette(next: typeof palette) {
     setDraft(current => ({ ...current, buttonColors: { ...current.buttonColors, [current.theme]: next } }));
@@ -117,9 +128,9 @@ export function SettingsDialog({
               <Select
                 label="Theme"
                 value={draft.theme}
-                options={["Light", "Dark", "High Contrast"].map((v) => ({
+                options={themes.map((v) => ({
                   value: v,
-                  label: v,
+                  label: themeLabel(v),
                 }))}
                 onChange={(v) => setDraft({ ...draft, theme: v })}
               />
@@ -134,46 +145,46 @@ export function SettingsDialog({
             <div className="inline-checks">
               <label>
                 Màu nhấn
-                <input type="color" aria-label="Màu nhấn" value={draft.accentColor || (
-                  draft.theme === "Light" ? "#2563a6" : draft.theme === "High Contrast" ? "#ffff00" : "#88b9ef"
-                )}
+                <input type="color" aria-label="Màu nhấn" value={previewPrimary.background}
                   onChange={(event) => setDraft({ ...draft, accentColor: event.target.value })} />
               </label>
               <Button type="button" variant="ghost" disabled={!draft.accentColor}
                 onClick={() => setDraft({ ...draft, accentColor: null })}>Màu mặc định</Button>
             </div>
-            <section className="button-theme-settings" aria-labelledby="button-theme-heading">
-              <h3 id="button-theme-heading">Màu nút · {draft.theme}</h3>
-              {buttonRoles.map(role => <div className="button-theme-row" key={role}>
-                <strong>{roleNames[role]}</strong>
-                {colorParts.map(part => <label key={part}>{partNames[part]}
-                  <input type="color" aria-label={`${roleNames[role]} · ${partNames[part]}`}
-                    value={palette[role]?.[part] ?? defaultColors(draft.theme, draft.accentColor, role)[part]}
-                    onChange={event => updatePalette({ ...palette, [role]: { ...palette[role], [part]: event.target.value } })} />
-                  <Button type="button" variant="ghost" disabled={!palette[role]?.[part]} onClick={() => {
-                    const colors = { ...palette[role] };
-                    delete colors[part];
-                    updatePalette({ ...palette, [role]: colors });
-                  }}>Mặc định</Button>
-                </label>)}
-                <Button type="button" disabled={!Object.keys(palette[role] ?? {}).length} onClick={() => {
-                  const next = { ...palette };
-                  delete next[role];
-                  updatePalette(next);
-                }}>Đặt lại loại</Button>
-              </div>)}
-              <div><Button type="button" onClick={() => updatePalette({})}>Đặt lại màu của theme</Button></div>
-              <div className="button-theme-preview" data-theme={draft.theme} aria-label="Xem trước màu nút"
-                style={{ ...buttonThemeStyle(palette, true), "--primary": previewPrimary.background, "--primary-foreground": previewPrimary.foreground } as React.CSSProperties}>
-                <Button type="button" variant="primary">Lưu</Button>
-                <Button type="button">Xem trước</Button>
-                <Button type="button" variant="ghost">Quay lại</Button>
-                <Button type="button" variant="destructive">Xóa</Button>
-                <IconButton type="button" label="Tải lại mẫu"><RefreshCw size={15} /></IconButton>
-                <Button type="button" variant="primary" disabled>Đang xử lý</Button>
+            <details className="button-theme-disclosure">
+              <summary>Màu nút tùy chỉnh</summary>
+              <div className="button-theme-settings">
+                {buttonRoles.map(role => <div className="button-theme-row" key={role}>
+                  <strong>{roleNames[role]}</strong>
+                  {colorParts.map(part => <label key={part}>{partNames[part]}
+                    <input type="color" aria-label={`${roleNames[role]} · ${partNames[part]}`}
+                      value={palette[role]?.[part] ?? defaultColors(draft.theme, draft.accentColor, role)[part]}
+                      onChange={event => updatePalette({ ...palette, [role]: { ...palette[role], [part]: event.target.value } })} />
+                    <Button type="button" variant="ghost" disabled={!palette[role]?.[part]} onClick={() => {
+                      const colors = { ...palette[role] };
+                      delete colors[part];
+                      updatePalette({ ...palette, [role]: colors });
+                    }}>Mặc định</Button>
+                  </label>)}
+                  <Button type="button" disabled={!Object.keys(palette[role] ?? {}).length} onClick={() => {
+                    const next = { ...palette };
+                    delete next[role];
+                    updatePalette(next);
+                  }}>Đặt lại loại</Button>
+                </div>)}
+                <div><Button type="button" onClick={() => updatePalette({})}>Đặt lại màu của theme</Button></div>
+                <div className="button-theme-preview" data-theme={draft.theme} aria-label="Xem trước màu nút"
+                  style={{ ...buttonThemeStyle(palette, true), "--primary": previewPrimary.background, "--primary-foreground": previewPrimary.foreground } as React.CSSProperties}>
+                  <Button type="button" variant="primary">Lưu</Button>
+                  <Button type="button" variant={draft.theme === "Christmas" ? "secondary" : "outline"}>Xem trước</Button>
+                  <Button type="button" variant="ghost">Quay lại</Button>
+                  <Button type="button" variant="destructive">Xóa</Button>
+                  <IconButton type="button" label="Tải lại mẫu"><RefreshCw size={15} /></IconButton>
+                  <Button type="button" variant="primary" disabled>Đang xử lý</Button>
+                </div>
               </div>
-              {invalidRoles.length > 0 && <p role="alert" className="error-text">Cần tăng độ tương phản cho {invalidRoles.join(", ")}.</p>}
-            </section>
+            </details>
+            {invalidRoles.length > 0 && <p role="alert" className="error-text">Cần tăng độ tương phản cho {invalidRoles.join(", ")}.</p>}
             <label>
               Cỡ chữ Không gian dự án
               <Select label="Cỡ chữ Không gian dự án" value={String(draft.explorerFontSize ?? 12)}

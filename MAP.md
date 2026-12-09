@@ -26,6 +26,8 @@ Triển khai mới: [tối ưu menu và tích hợp Mobile](docs/specifications/
 
 [Hiệu ứng nền màn chào và khởi động](contexte/kien-truc.md#hiệu-ứng-nền-màn-chào-và-khởi-động) liên kết cách vẽ trường hạt ở WebView và cửa sổ Windows.
 
+[Trang trí Giáng sinh](src/LSCode.Web/src/features/ChristmasDecor.tsx) và [CSS](src/LSCode.Web/src/features/christmasDecor.css) chứa cảnh tuyết, dây đèn và mũ Noel của theme WebView.
+
 [Cấu hình QLYC](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-qlyc) hướng dẫn điền kết nối trong [appsettings.json](src/LSCode.Desktop/appsettings.json) của dự án Desktop.
 
 [IntelliSense XML theo FcodeViewer](contexte/kien-truc.md#intellisense-xml-theo-fcodeviewer) liên kết khảo sát nguồn với [bộ phân tích ngữ cảnh](src/LSCode.Core/FastXmlCompletion.cs), [bộ nạp danh mục](src/LSCode.Infrastructure/FastEditorCompletion.cs) và danh mục dự phòng [XML](src/LSCode.Shell/Assets/htmlsnippet.xml), [CSS](src/LSCode.Shell/Assets/csssnippet.xml).
