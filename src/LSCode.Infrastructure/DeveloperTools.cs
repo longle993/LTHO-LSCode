@@ -468,11 +468,38 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
             case "sql.execute":
                 var executionTarget = Target(p);
                 QueryResult result;
-                try { result = await SqlRunner.ExecuteAsync(executionTarget.ConnectionString, S("sql"), ct); }
+                var readUncommitted = B("readUncommitted") || SettingsStore.Load().SqlReadUncommitted;
+                try { result = await SqlRunner.ExecuteAsync(executionTarget.ConnectionString, S("sql"), ct, readUncommitted); }
                 catch (SqlExecutionException ex) when (ct.IsCancellationRequested) { throw new OperationCanceledException("Đã dừng query.", ex, ct); }
                 // An earlier batch can commit a schema change before a later batch fails or is cancelled.
                 finally { SqlSchemaCompletion.Invalidate(executionTarget); }
                 return new ExecutionResult(result.Tables.Select(Table).ToArray(), result.Messages.ToArray(), result.Duration.TotalMilliseconds, result.Truncated);
+            case "sql.debug.execute":
+                var debugTarget = Target(p);
+                var debugSql = S("sql");
+                var debugStartLine = I("batchStartLine", 1);
+                var debugBatch = SqlBatches.Split(debugSql).FirstOrDefault(batch => batch.StartLine == debugStartLine)
+                    ?? throw new ArgumentException("Không tìm thấy batch SQL cần debug.");
+                try
+                {
+                    var debugResult = await SqlRunner.ExecuteAsync(debugTarget.ConnectionString, debugBatch.Text, ct, true);
+                    return new ExecutionResult(debugResult.Tables.Select(Table).ToArray(), debugResult.Messages.ToArray(),
+                        debugResult.Duration.TotalMilliseconds, debugResult.Truncated);
+                }
+                catch (SqlExecutionException ex) when (ct.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException("Đã dừng debug SQL.", ex, ct);
+                }
+                catch (SqlExecutionException ex)
+                {
+                    throw new SqlExecutionException(ex.Errors.Select(error => error with
+                    {
+                        Line = string.IsNullOrEmpty(error.Procedure) && error.Line > 0
+                            ? debugBatch.StartLine + error.Line - 1 : error.Line,
+                        BatchStartLine = debugBatch.StartLine
+                    }).ToArray(), ex);
+                }
+                finally { SqlSchemaCompletion.Invalidate(debugTarget); }
             case "sql.complete":
                 if (B("inline"))
                 {
@@ -1096,5 +1123,5 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
         }
         finally { traceGate.Release(); }
     }
-    public async ValueTask DisposeAsync() { await StopTraceAsync(); http.Dispose(); traceGate.Dispose(); }
+    public async ValueTask DisposeAsync() { await StopTraceAsync(ignoreCleanupErrors: true); http.Dispose(); traceGate.Dispose(); }
 }

@@ -216,6 +216,23 @@ export function SettingsDialog({
               const path = await request<string | null>("file.pick");
               if (path) setDraft(old => ({ ...old, profiler18Path: path }));
             })}>Chọn PROFILER.EXE</Button>
+            <label>
+              Debug SQL khi mở ứng dụng
+              <Select label="Debug SQL khi mở ứng dụng"
+                value={draft.profilerDebugPreference == null ? "default" : draft.profilerDebugPreference ? "on" : "off"}
+                options={[
+                  { value: "default", label: "Mặc định (Tắt, chưa tùy chỉnh)" },
+                  { value: "on", label: "Luôn bật" },
+                  { value: "off", label: "Luôn tắt" },
+                ]}
+                onChange={(value) => setDraft({ ...draft,
+                  profilerDebugPreference: value === "default" ? null : value === "on" })} />
+            </label>
+            <label className="inline-checks">
+              <input type="checkbox" checked={draft.sqlReadUncommitted ?? false}
+                onChange={(event) => setDraft({ ...draft, sqlReadUncommitted: event.target.checked })} />
+              SQL trong công cụ dùng READ UNCOMMITTED (giảm khóa đọc, có thể đọc dữ liệu chưa commit)
+            </label>
             <p className="muted">
               Giữ dữ liệu tại %LocalAppData%\LSCode hoặc LSCODE_DATA_HOME.
               WebView không lưu mật khẩu trong trình duyệt.

@@ -279,6 +279,7 @@ public sealed class StudioWindow : Window
         {
             closing=true;
             foreach (var op in operations.Values) await op.CancelAsync();
+            // DI disposal stops Profiler best-effort; an expired server trace must not block app shutdown.
             await services.DisposeAsync();
             EndStartup();
             shuttingDown = true; view.Dispose();

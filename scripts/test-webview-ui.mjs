@@ -621,10 +621,16 @@ async function testProfiler(){
   await failedCell.waitFor();
   const failedRow=failedCell.locator('xpath=..');
   const errorRow=failedRow.locator('xpath=following-sibling::tr[1]');
+  const debugToggle=profiler.getByRole('button',{name:'Bật Debug SQL',exact:true});
+  check(await debugToggle.getAttribute('aria-pressed')==='false' &&
+    !(await failedRow.getAttribute('class')??'').includes('profiler-error-source-row') &&
+    !(await errorRow.getAttribute('class')??'').includes('profiler-error-message-row'),
+    'Profiler leaves error rows uncolored while Debug SQL is off by default');
+  await debugToggle.click();
   check((await failedRow.getAttribute('class'))?.includes('profiler-error-source-row') &&
     (await errorRow.getAttribute('class'))?.includes('profiler-error-message-row') &&
     (await errorRow.textContent()).includes("Invalid column name 'zczc'."),
-    'Profiler gives failed SQL a red background and the following error message red text');
+    'Debug SQL gives failed SQL a red background and the following error message red text');
   const copiesBeforeClick=await page.evaluate(sql=>window.__nativeCalls.filter(c=>c.method==='clipboard.write'&&c.payload.text===sql).length,failedSql);
   await failedCell.click();
   await page.waitForTimeout(150);

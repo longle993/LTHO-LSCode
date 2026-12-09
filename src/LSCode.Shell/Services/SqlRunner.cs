@@ -6,7 +6,7 @@ namespace LSCode.Shell.Services;
 
 public sealed record QueryResult(List<DataTable> Tables, List<string> Messages, TimeSpan Duration, bool Truncated);
 public sealed record SqlTarget(string Server, string Database, string ConnectionString);
-public sealed record SqlExecutionError(string Message, int Line, string Procedure);
+public sealed record SqlExecutionError(string Message, int Line, string Procedure, int BatchStartLine, int Number);
 public sealed class SqlExecutionException(IReadOnlyList<SqlExecutionError> errors, Exception inner) : Exception(inner.Message, inner)
 {
     public IReadOnlyList<SqlExecutionError> Errors { get; } = errors;
@@ -23,13 +23,18 @@ public static class SqlRunner
         ApplicationName = "LS Code"
     }.ConnectionString;
 
-    public static async Task<QueryResult> ExecuteAsync(string connectionString, string sql, CancellationToken ct)
+    public static async Task<QueryResult> ExecuteAsync(string connectionString, string sql, CancellationToken ct, bool readUncommitted = false)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var tables = new List<DataTable>(); var messages = new List<string>(); var truncated = false;
         await using var connection = new SqlConnection(connectionString);
         connection.InfoMessage += (_, e) => messages.Add(e.Message);
         await connection.OpenAsync(ct);
+        if (readUncommitted)
+        {
+            await using var isolation = new SqlCommand("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;", connection);
+            await isolation.ExecuteNonQueryAsync(ct);
+        }
         // One connection for all batches in this run: temp tables/transactions survive GO.
         foreach (var batch in SqlBatches.Split(sql))
         {
@@ -68,7 +73,8 @@ public static class SqlRunner
             catch (SqlException ex)
             {
                 throw new SqlExecutionException(ex.Errors.Cast<SqlError>().Select(error => new SqlExecutionError(
-                    error.Message, string.IsNullOrEmpty(error.Procedure) ? SqlBatches.ErrorLocation(batch.StartLine, error.LineNumber).Line : error.LineNumber, error.Procedure)).ToArray(), ex);
+                    error.Message, string.IsNullOrEmpty(error.Procedure) ? SqlBatches.ErrorLocation(batch.StartLine, error.LineNumber).Line : error.LineNumber,
+                    error.Procedure, batch.StartLine, error.Number)).ToArray(), ex);
             }
         }
         return new(tables, messages, watch.Elapsed, truncated);

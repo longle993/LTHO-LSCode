@@ -33,6 +33,8 @@ public sealed class StudioSettings
     public string SqlUser { get; set; } = "";
     public string CrystalPath { get; set; } = "";
     public string Profiler18Path { get; set; } = "";
+    public bool? ProfilerDebugPreference { get; set; }
+    public bool SqlReadUncommitted { get; set; }
     public string StandardCatalogUser { get; set; } = "";
     public string SourceCollectionVersion { get; set; } = "";
 }
