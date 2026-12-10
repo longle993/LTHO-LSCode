@@ -15,6 +15,10 @@
     <Content Include="../LSCode.Shell/Assets/*.xml" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Template/*.tdf" Link="Template/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../LSCode.TraceHost/bin/LSCode.TraceHost.exe" Link="LSCode.TraceHost.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../LSCode.BrowserExtension/chromium/manifest.json" Link="BrowserExtension/Chromium/manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../LSCode.BrowserExtension/firefox/manifest.json" Link="BrowserExtension/Firefox/manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../LSCode.BrowserExtension/common/**/*" Link="BrowserExtension/Chromium/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../LSCode.BrowserExtension/common/**/*" Link="BrowserExtension/Firefox/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CopyDefaultAppSettingsToOutput" AfterTargets="Build">
     <Copy SourceFiles="$(MSBuildProjectDirectory)/appsettings.json"

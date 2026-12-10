@@ -532,3 +532,15 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 - [x] Ghi `BatchStartLine`, chỉ replay batch lỗi và áp dụng isolation ở cấp kết nối trong `SqlRunner`, không chèn `WITH (NOLOCK)` vào source SQL.
 - [x] Kiểm chứng TypeScript/Vite production build, 169 Core checks và 166 WebView checks.
 - [ ] Nghiệm thu với stored procedure ERP thật có thời gian chạy dài; đo blocking trước/sau và xác nhận chấp nhận dirty read trước khi bật tùy chọn toàn cục.
+
+## Nguồn controller từ entity — 10/12/2026
+
+- [x] Đọc dependency entity/DOCTYPE ngay trong lượt tải source chính khi người dùng bấm menu.
+- [x] Đưa nhánh `Dir` lên trước `Filter`, `Grid`, `Lookup`, `Report` trong cây File.
+- [x] Khi entity gọi controller hậu tố `Filter`, tải các controller chung tiền tố với hậu tố `Filter`, `Form`, `MultiForm`, `Grid`, `MultiGrid`, `Lookup` và đủ file `.f`/`.xml` hiện có.
+- [x] Theo quan hệ ngược `CheckRelativeParameter`, `ParentController`, entity và tham chiếu controller có định danh đầy đủ để bổ sung các file lấy dữ liệu từ phiếu ngay trong lượt đầu.
+- [x] Thêm fixture `zcBIPSalesOrderFilter` qua entity ngoài file, xác nhận cây source ban đầu có đủ bộ `zcBIPSalesOrderFilter/Grid/Lookup` và không cần **Tìm thêm**.
+- [x] Kiểm chứng 194 WebView checks và 169 Core checks.
+- [x] Đối chiếu source thật DVCIQ4: lượt source chính của `socthda.aspx`/`SVTran` trả 76 đường dẫn theo source hiện tại, có đủ `Dir`, các nhóm `SVIssue`/`SVOrder`, bốn Lookup và các file Discount Promotion liên quan.
+- [x] Kiểm chứng TypeScript/Vite production build và publish đè Windows x64 self-contained vào `artifacts/publish-webview`.
+- [ ] Nghiệm thu lại bằng thao tác click menu ERP thật trên bản publish mới.

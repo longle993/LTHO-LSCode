@@ -15,6 +15,7 @@ import { ControllerInfoPanel, type ControllerSourceInfo } from "./features/Contr
 import { ChristmasLights, ChristmasScene, ChristmasSnow, ChristmasStatusScene, StudioLogo } from "./features/ChristmasDecor";
 import { LoadingLine } from "./LoadingLine";
 import { WelcomeFlow } from "./features/WelcomeFlow";
+import { ProgramLauncher } from "./features/ProgramLauncher";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   SunMoon,
@@ -306,6 +307,7 @@ const initialSettings: Settings = {
   profiler18Path: "",
   profilerDebugPreference: null,
   sqlReadUncommitted: false,
+  programUserAdminDefault: false,
   shortcuts: {},
 };
 
@@ -2719,21 +2721,8 @@ export default function App({
           <kbd>Ctrl Shift P</kbd>
         </button>
         <div className="top-actions">
-          <Button
-            variant="ghost"
-            className="program-button"
-            aria-label="Mở chương trình"
-            title="Mở chương trình"
-            onClick={() =>
-              void guard(async () => {
-                if (!project) throw new Error("Chọn dự án trước.");
-                await request("project.program", { id: project.id });
-              })
-            }
-          >
-            <ArrowUpRight size={17} />
-            <span>Mở chương trình</span>
-          </Button>
+          <ProgramLauncher project={project} settings={settings} run={guard}
+            onSettings={setSettings} onStatus={setStatus} />
           <IconButton
             label="Đổi theme"
             onClick={() => void guard(() => execute("theme.switch"))}

@@ -36,6 +36,7 @@ public sealed class StudioSettings
     public bool? ProfilerDebugPreference { get; set; }
     public bool SqlReadUncommitted { get; set; }
     public string StandardCatalogUser { get; set; } = "";
+    public bool ProgramUserAdminDefault { get; set; }
     public string SourceCollectionVersion { get; set; } = "";
 }
 public static class SettingsStore

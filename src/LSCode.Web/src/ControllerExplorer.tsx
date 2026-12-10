@@ -31,7 +31,7 @@ const parentFolder = (path: string) => {
   const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return path.slice(0, separator === 0 || (separator === 2 && path[1] === ":") ? separator + 1 : separator);
 };
-const categories = ["Filter", "Grid", "Dir", "Lookup", "Report", "Main", "Templates"];
+const categories = ["Dir", "Filter", "Grid", "Lookup", "Report", "Main", "Templates"];
 const categoryRank = (name: string) => {
   const index = categories.findIndex(category => category.toLowerCase() === name.toLowerCase());
   return index < 0 ? categories.length : index;

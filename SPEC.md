@@ -10,7 +10,7 @@
 
 ## Mở source ERP theo hai đợt
 
-- Cây File đặt file source chính trên cùng, rồi đến các nhánh có file trực tiếp trong **Filter → Grid → Dir → Lookup → Report**. File đã hiện mở được ngay. Nút **Tìm thêm** nằm cuối cây. Khi bấm nút, LSCode dò controller con, include và mẫu in rồi bổ sung trong mục **Source tìm thêm** phía dưới các nhánh chính.
+- Cây File đặt file source chính trên cùng, rồi đến các nhánh có file trực tiếp trong **Dir → Filter → Grid → Lookup → Report**. File đã hiện mở được ngay. Nút **Tìm thêm** nằm cuối cây. Khi bấm nút, LSCode dò controller con, include và mẫu in rồi bổ sung trong mục **Source tìm thêm** phía dưới các nhánh chính.
 - Tìm mẫu in theo khai báo XML của báo cáo và thư mục `Templates` cùng cây controller. Hỗ trợ Excel (`.xlsx`), Crystal (`.rpt`) và FastReport (`.frx`) có khai báo xác định được. Loại trùng theo đường dẫn. Mở mẫu bằng liên kết ứng dụng của Windows hoặc hiển thị vị trí trong Explorer nếu thiếu liên kết.
 - Dùng chỉ mục đường dẫn theo dự án trong một phiên, dùng lại nội dung include trong một lượt dò và dựng lại chỉ mục bằng **Tải lại**. Khi đổi chức năng hoặc dự án, hủy các phần việc nền của lượt cũ và giữ tab đang mở.
 - Generate Update có nút **Tìm thêm** cho chức năng được liên kết và chỉ tạo gói sau khi dò xong. Native xác minh các tệp đã chọn trên nguồn trước khi tạo gói. Đo riêng thời gian thấy nhóm File đầu tiên, editor sẵn sàng, lượt tìm thêm hoàn tất và menu Chức năng Web/Mobile.
@@ -262,3 +262,7 @@ Phạm vi hiện tại phát hiện lỗi XML/DTD, đặc biệt entity chưa kh
 - Lượt debug dùng `READ UNCOMMITTED` ở cấp session, không sửa chuỗi SQL bằng cách chèn `WITH (NOLOCK)`. Dòng lỗi thuộc batch được tô đỏ; lỗi nằm trong procedure phải hiện tên procedure và số dòng do server trả về.
 - SQL đang chọn trực tiếp trong Profiler vẫn có nút **Chạy lại để debug** riêng vì thao tác này có thể gọi lại `EXEC` hoặc DML có side effect.
 - Tùy chọn riêng cho phép các lượt `sql.execute` của editor và công cụ SQL dùng `READ UNCOMMITTED`. Giao diện phải cảnh báo chế độ này có thể đọc dữ liệu chưa commit; thao tác ghi vẫn chịu khóa ghi của SQL Server.
+
+## Nguồn controller được tham chiếu qua entity — 10/12/2026
+
+Khi chọn một menu ERP, cây File phải xếp các nhánh chính theo **Dir → Filter → Grid → Lookup → Report** và lượt tải đầu tiên phải đọc các khai báo entity/DOCTYPE của source trực tiếp. Nếu entity gọi một controller có hậu tố `Filter`, cây phải tải cả họ `Form`, `MultiForm`, `Grid`, `MultiGrid`, `Lookup` chung tiền tố, gồm các file `.f` và `.xml` hiện có. Bộ dò đồng thời theo các quan hệ ngược `CheckRelativeParameter`, `ParentController`, controller được gọi qua entity và các tham chiếu controller có định danh đầy đủ để đưa các file lấy dữ liệu từ phiếu vào ngay khi bấm menu. Ví dụ `SVIssueFilter` kéo theo `SVIssueForm`, `SVIssueMultiForm`, `SVIssueGrid`, `SVIssueMultiGrid` và `SVIssueLookup` nếu source hiện có. Việc này không yêu cầu người dùng bấm **Tìm thêm**; nút đó chỉ tiếp tục dò include sâu và các tài nguyên mở rộng.

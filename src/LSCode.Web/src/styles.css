@@ -1969,6 +1969,50 @@ body.entity-peek-scroll-locked {
 .program-button {
   white-space: nowrap;
 }
+.program-launcher { position: relative; flex: 0 0 auto; }
+.program-menu {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 330px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 14px 38px #0005;
+}
+.program-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--foreground);
+  background: transparent;
+  text-align: left;
+}
+.program-menu > button:hover,
+.program-menu > button:focus-visible { background: var(--item-hover); }
+.program-menu > button > span:not(.program-menu-check) { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.program-menu > button strong { font-size: 12px; font-weight: 650; }
+.program-menu > button small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.program-menu-check {
+  display: grid;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.program-menu-separator { height: 1px; margin: 5px 6px; background: var(--border); }
+.program-login-note { margin: 0; }
+.program-login-modal { overflow: hidden; }
 .data-grid th {
   @apply [background:var(--background)];
   @apply [font-weight:500];

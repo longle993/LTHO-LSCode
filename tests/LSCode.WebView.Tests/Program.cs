@@ -18,6 +18,31 @@ Environment.SetEnvironmentVariable("LSCODE_DATA_HOME", root);
 var checks = 0;
 void Check(bool value, string name) { if (!value) throw new Exception("FAIL " + name); checks++; Console.WriteLine("PASS " + name); }
 async Task Reject<T>(Func<Task> work, string name) where T : Exception { try { await work(); throw new Exception("FAIL " + name); } catch (T) { checks++; Console.WriteLine("PASS " + name); } }
+var programCredentialPath = Path.Combine(root, "program-credentials.test.dat");
+var programCredentials = new ProgramCredentialStore(programCredentialPath);
+programCredentials.Save("project-01", "default", "fixture-user", "fixture-password");
+var loadedProgramCredential = programCredentials.Load("project-01", "default");
+var encryptedProgramCredential = File.ReadAllBytes(programCredentialPath);
+Check(loadedProgramCredential is { Username: "fixture-user", Password: "fixture-password" } &&
+    !Encoding.UTF8.GetString(encryptedProgramCredential).Contains("fixture-password", StringComparison.Ordinal),
+    "Program credentials round-trip through Windows encryption without plaintext on disk");
+using (var loginTickets = new ProgramLoginTicketServer())
+using (var ticketHttp = new HttpClient())
+{
+    var endpoint = loginTickets.Issue("https://erp.example.test/Project/Main/Login.aspx", "fixture-user", "fixture-password");
+    using var firstTicketResponse = await ticketHttp.GetAsync(endpoint);
+    var firstTicket = JsonDocument.Parse(await firstTicketResponse.Content.ReadAsStringAsync()).RootElement;
+    using var secondTicketResponse = await ticketHttp.GetAsync(endpoint);
+    Check(firstTicketResponse.IsSuccessStatusCode &&
+        firstTicket.GetProperty("username").GetString() == "fixture-user" &&
+        firstTicket.GetProperty("password").GetString() == "fixture-password" &&
+        secondTicketResponse.StatusCode == System.Net.HttpStatusCode.NotFound,
+        "Program login ticket is available on loopback exactly once");
+}
+var loginUrlMethod = typeof(ProgramLoginManager).GetMethod("LoginUrl", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+Check((string)loginUrlMethod.Invoke(null, [new Uri("https://erp.example.test/Project/Main/Feature.aspx?id=1")])! ==
+    "https://erp.example.test/Project/Main/Login.aspx",
+    "Program login derives the FAST login page from a feature URL");
 var codexThread = CodexCliAgent.ParseLine("{\"type\":\"thread.started\",\"thread_id\":\"thread-01\"}");
 var codexMessage = CodexCliAgent.ParseLine("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Xin chào\"}}");
 Check(codexThread.ThreadId == "thread-01" && codexMessage.Message == "Xin chào",
@@ -709,6 +734,38 @@ await using (var projectTools = new DeveloperTools())
           <form templateFile='../Other/Unrelated.xlsx'/>
         </forms></report>
         """);
+    var entityVoucherPage = Path.Combine(stagedMain, "EntityVoucherPage.aspx");
+    await File.WriteAllTextAsync(entityVoucherPage, "<FastBusiness:QueryExtender Controller='EntityHost'/>");
+    var entityHost = Path.Combine(stagedControllers, "Grid", "EntityHost.f");
+    await File.WriteAllTextAsync(entityHost, """
+        <!DOCTYPE grid [
+          <!ENTITY zcBIPSalesOrderForms SYSTEM '../Include/zcBIPSalesOrderForms.ent'>
+        ]>
+        <grid><script>&zcBIPSalesOrderForms;</script></grid>
+        """);
+    await File.WriteAllTextAsync(Path.Combine(includes, "zcBIPSalesOrderForms.ent"),
+        "g.showForm('zcBIPSalesOrderFilter');");
+    var entityCompanions = new List<string>();
+    foreach (var (branch, suffix) in new[] { ("Filter", "Filter"), ("Grid", "Grid"), ("Lookup", "Lookup") })
+        foreach (var extension in new[] { ".f", ".xml" })
+        {
+            var companion = Path.Combine(stagedControllers, branch, "zcBIPSalesOrder" + suffix + extension);
+            await File.WriteAllTextAsync(companion, "<controller/>");
+            entityCompanions.Add(companion);
+        }
+    var entityPrimary = JsonSerializer.SerializeToElement(await CallProject("project.controller", new
+    {
+        root = stagedRoot, link = "EntityVoucherPage.aspx", sysId = "Other", primaryOnly = true
+    }), Protocol.Json);
+    var entityPrimaryPaths = entityPrimary.GetProperty("files").EnumerateArray().Select(item => item.GetString()!).ToHashSet();
+    Check(entityPrimaryPaths.SetEquals(entityCompanions.Append(entityVoucherPage).Append(entityHost)),
+        "Controller primary source loads the Filter, Grid and Lookup trio referenced by an entity");
+    await File.WriteAllTextAsync(Path.Combine(stagedControllers, "Filter", "FixtureReportRelative.f"),
+        "<!ENTITY CheckRelativeParameter \"'FixtureReportRelative', 'Filter', 'FixtureReport'\">");
+    await File.WriteAllTextAsync(Path.Combine(stagedControllers, "Filter", "FixtureReportIdentity.f"),
+        "<!ENTITY CheckRelativeParameter \"'FixtureReportIdentity', 'Filter', 'FixtureReportRelative'\">");
+    await File.WriteAllTextAsync(Path.Combine(stagedControllers, "Grid", "FixtureReportReference.f"),
+        "<script>&FixtureReport;</script>");
     var stagedTemplates = Path.Combine(stagedControllers, "Templates");
     foreach (var sample in new[] { "Excel/InvoicePrint_01.xlsx", "Rpt/External/InvoicePrint_01.rpt", "Fast/InvoicePrint_01.frx",
         "Excel/FixtureReport.xlsx", "Excel/Unused.xlsx" })
@@ -735,9 +792,13 @@ await using (var projectTools = new DeveloperTools())
         earlyPaths.All(path => Path.GetExtension(path) != ".ent") && earlyPaths.All(expandedPaths.Contains),
         "Report primary source pins the menu ASPX and remains a subset of expanded source");
     Check(earlyPaths.Where(path => Path.GetExtension(path) == ".f").Select(path => Path.GetFileName(Path.GetDirectoryName(path)))
-        .SequenceEqual(["Filter", "Grid", "Dir", "Lookup", "Report"]) &&
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .SequenceEqual(["Dir", "Filter", "Grid", "Lookup", "Report"]) &&
         expandedPaths.Count(path => Path.GetExtension(path) == ".ent") == 129,
         "Controller source publishes the five direct branches before resolving many shared includes");
+    Check(new[] { "FixtureReportRelative.f", "FixtureReportIdentity.f", "FixtureReportReference.f" }
+            .All(name => earlyPaths.Any(path => StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileName(path), name))),
+        "Primary controller source follows reverse and direct controller references");
     var primaryPrintPaths = earlyPaths.Where(path => Path.GetExtension(path) is ".xlsx" or ".rpt" or ".frx").ToArray();
     Check(primaryPrintPaths.Length == 3 &&
         primaryPrintPaths.Select(path => Path.GetRelativePath(stagedTemplates, path).Replace('\\', '/')).ToHashSet()

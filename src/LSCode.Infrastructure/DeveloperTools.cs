@@ -28,6 +28,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
     private static readonly SemaphoreSlim persistenceGate = new(1);
     private readonly CatalogWorkspace catalog = new();
     private readonly CodexCliAgent codex = new();
+    private readonly ProgramLoginManager programLogin = new();
     private sealed record TableSnapshot(string Id, SqlTarget Target, string Qualified, DataTable Data);
     private sealed record ControllerProblem(string Path, string Message, int Line, int Column, string Severity);
     private readonly ConcurrentDictionary<string, TableSnapshot> tableSnapshots = new();
@@ -321,14 +322,16 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 }
                 finally { persistenceGate.Release(); }
             case "project.program":
+            case "project.program.prepare":
+            case "project.program.launch":
                 var programProject = ProjectStore.Load().First(x => x.Id == S("id"));
-                var programPath = programProject.Field("ProgramPath");
-                if (string.IsNullOrWhiteSpace(programPath)) throw new InvalidOperationException("Khai báo đường dẫn chương trình trong chi tiết dự án.");
-                if (!Uri.TryCreate(programPath, UriKind.Absolute, out var uri) || uri.IsFile) {
-                    programPath = Path.GetFullPath(programPath, Path.IsPathFullyQualified(programProject.SourcePath) ? programProject.SourcePath : Environment.CurrentDirectory);
-                    if (!File.Exists(programPath) && !Directory.Exists(programPath)) throw new FileNotFoundException("Không tìm thấy chương trình.", programPath);
-                } else if (uri.Scheme is not ("http" or "https")) throw new InvalidOperationException("Chỉ hỗ trợ đường dẫn file, thư mục hoặc HTTP(S).");
-                Process.Start(new ProcessStartInfo(programPath) { UseShellExecute = true }); return true;
+                var programSettings = SettingsStore.Load();
+                if (method == "project.program.prepare")
+                    return await programLogin.PrepareAsync(programProject, S("mode"), programSettings, ct);
+                return await programLogin.LaunchAsync(programProject, S("mode", "default"), S("username"), S("password"),
+                    B("admin"), programSettings, ct);
+            case "project.extension.open":
+                ProgramLoginManager.OpenExtensionFolder(); return true;
             case "project.open":
             case "project.targets":
                 var project = ProjectStore.Load().First(x => x.Id == S("id"));
@@ -1104,5 +1107,5 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
         }
         finally { traceGate.Release(); }
     }
-    public async ValueTask DisposeAsync() { await StopTraceAsync(ignoreCleanupErrors: true); http.Dispose(); traceGate.Dispose(); }
+    public async ValueTask DisposeAsync() { await StopTraceAsync(ignoreCleanupErrors: true); programLogin.Dispose(); http.Dispose(); traceGate.Dispose(); }
 }

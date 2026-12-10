@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "LS - Tiện ích",
+  "description": "Đăng nhập chương trình FAST từ LSCode bằng vé dùng một lần.",
+  "version": "1.0.0",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "LS - Tiện ích",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "128": "icon128.png"
+  },
+  "permissions": ["cookies", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*", "http://127.0.0.1/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["login.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

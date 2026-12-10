@@ -9,7 +9,8 @@ internal sealed record ControllerSourceResult(string File, string[] Files, strin
 
 internal sealed class ControllerSourceDiscovery
 {
-    private static readonly string[] PrimaryFolders = ["Filter", "Grid", "Dir", "Lookup", "Report"];
+    private static readonly string[] PrimaryFolders = ["Dir", "Filter", "Grid", "Lookup", "Report"];
+    private static readonly string[] EntityControllerFolders = ["Filter", "Grid", "Lookup"];
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
     private static readonly Regex FormTags = new(
         """<!--[\s\S]*?-->|<form\b(?<form>(?:[^>"']|"[^"]*"|'[^']*')*)>""",
@@ -20,6 +21,20 @@ internal sealed class ControllerSourceDiscovery
     private static readonly Regex UploadTransferId = new(
         """<!ENTITY\s+TransferID\s+(?<quote>['"])(?<name>[\w.-]+)\k<quote>\s*>""",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+    private static readonly Regex RelativeController = new(
+        """<!ENTITY\s+CheckRelativeParameter\s+(?<quote>['"])[^'"]*'[^']*'\s*,\s*'[^']*'\s*,\s*'(?<name>[\w.*-]+)'[^'"]*\k<quote>\s*>""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+    private static readonly Regex ParentController = new(
+        """<!ENTITY\s+ParentController\s+(?<quote>['"])(?<name>[\w.-]+)\k<quote>\s*>""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+    private static readonly Regex ControllerIdentity = new(
+        """<!ENTITY\s+(?:%\s*)?[\w.:-]*Identity\s+(?<quote>['"])(?<name>[\w.-]+)\k<quote>\s*>""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+    private static readonly Regex SourceToken = new(
+        """(?<![\w-])(?<name>[A-Za-z_][\w-]*)(?![\w-])""",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+
+    private sealed record ControllerRelations(ILookup<string, string> ReferencedBy);
 
     private sealed class IndexSlot
     {
@@ -50,6 +65,7 @@ internal sealed class ControllerSourceDiscovery
         var menuLink = Uri.UnescapeDataString(link.Split('?', '#')[0]);
         var file = !mobile || HasExtension(menuLink, ".aspx") ? ProjectConventions.ResolveMenuFile(root, link) : null;
         var read = CachedReader(ct);
+        var includeExistence = new Dictionary<string, bool>(Paths);
         var main = file is not null && HasExtension(file, ".aspx") ? read(file) : "";
         var names = ProjectConventions.Controllers(main);
         var metadata = ProjectConventions.ControllerFromPageMetadata(root, sysId, link, allowWithMain: mobile);
@@ -58,6 +74,7 @@ internal sealed class ControllerSourceDiscovery
         var stem = Path.GetFileNameWithoutExtension(file ?? menuLink);
         var related = new HashSet<string>(names.Count == 0 ? [stem] : names, Paths);
         related.UnionWith(ProjectConventions.FormControllers(main));
+        var relationSeeds = related.ToArray();
 
         var dataRoots = new[] { Path.Combine(root, "App_Data"), Path.Combine(root, "AppData") }
             .Where(Directory.Exists).ToArray();
@@ -80,7 +97,42 @@ internal sealed class ControllerSourceDiscovery
         var importForms = uploads.Select(upload => Path.GetFileNameWithoutExtension(upload) + "Import").Distinct(Paths).ToArray();
         direct = direct.Concat(PrimaryFiles(controllerRoots, details, ["Grid", "Dir"], ct))
             .Concat(PrimaryFiles(controllerRoots, importForms, ["Filter"], ct)).Concat(uploads).Distinct(Paths).ToArray();
+        var entityDependencies = direct.SelectMany(definition => XmlIncludes.Dependencies(definition,
+                ReadPrimaryDefinition(definition), root, read, IncludeExists, ct))
+            .Distinct(Paths)
+            .ToArray();
+        var entityControllers = entityDependencies
+            .Where(IsController)
+            .Where(path => EntityControllerFolders.Contains(Path.GetFileName(Path.GetDirectoryName(path)), Paths))
+            .Select(path => Path.GetFileNameWithoutExtension(path)!)
+            .Concat(entityDependencies.SelectMany(path => ProjectConventions.FormControllers(ReadPrimaryDefinition(path))))
+            .SelectMany(ControllerFamily)
+            .Distinct(Paths)
+            .ToArray();
+        direct = direct.Concat(PrimaryFiles(controllerRoots, entityControllers, EntityControllerFolders, ct))
+            .Distinct(Paths).ToArray();
         related.UnionWith(direct.Select(path => Path.GetFileNameWithoutExtension(path)));
+        var sourceFiles = ControllerFiles(controllerRoots, ct).ToArray();
+        var sourceByPath = sourceFiles.ToDictionary(path => path, path => path, Paths);
+        var sourceIndex = sourceFiles.ToLookup(path => Path.GetFileNameWithoutExtension(path)!, Paths);
+        var primaryRelations = BuildRelations(sourceIndex, relationSeeds, read, ct);
+        var wildcardRelations = relationSeeds.Any(name => name.EndsWith("Tran", StringComparison.OrdinalIgnoreCase))
+            ? primaryRelations.ReferencedBy["*"] : [];
+        var primaryPending = new Queue<string>(related);
+        while (primaryPending.TryDequeue(out var name))
+        {
+            foreach (var child in primaryRelations.ReferencedBy[name].Concat(wildcardRelations)
+                         .Concat(ControllerFamily(name)).Distinct(Paths))
+                if (related.Add(child)) primaryPending.Enqueue(child);
+            foreach (var definition in sourceIndex[name])
+                foreach (var child in ProjectConventions.GridControllers(ReadPrimaryDefinition(definition))
+                             .Concat(ProjectConventions.FormControllers(ReadPrimaryDefinition(definition)))
+                             .SelectMany(ControllerFamily))
+                    if (related.Add(child)) primaryPending.Enqueue(child);
+        }
+        direct = direct.Concat(PrimaryFiles(controllerRoots, related, PrimaryFolders, ct)
+                .Select(path => sourceByPath.GetValueOrDefault(path, path)))
+            .Distinct(Paths).ToArray();
         var primaryTemplates = direct.SelectMany(definition => ReportTemplatesRoot(definition, root) is { } templatesRoot
             ? FindTemplates(ReadPrimaryDefinition(definition), templatesRoot, ct)
             : []);
@@ -108,7 +160,6 @@ internal sealed class ControllerSourceDiscovery
         var checkedPaths = new HashSet<string>(Paths);
         var entityFiles = new HashSet<string>(Paths);
         var templates = new HashSet<string>(Paths);
-        var includeExistence = new Dictionary<string, bool>(Paths);
         var controllerFiles = direct.ToLookup(Path.GetFileNameWithoutExtension, Paths);
         while (pending.TryDequeue(out var name))
         {
@@ -150,7 +201,8 @@ internal sealed class ControllerSourceDiscovery
             if (checkedPaths.Add(path))
             {
                 procedures.UnionWith(ControllerSourceInfo.Read(text, definition).Procedures);
-                foreach (var child in ProjectConventions.GridControllers(text).Concat(ProjectConventions.FormControllers(text)))
+                foreach (var child in ProjectConventions.GridControllers(text).Concat(ProjectConventions.FormControllers(text))
+                             .SelectMany(ControllerFamily))
                     if (related.Add(child)) pending.Enqueue(child);
             }
             if (ReportTemplatesRoot(definition, root) is { } templatesRoot)
@@ -184,6 +236,92 @@ internal sealed class ControllerSourceDiscovery
                         if (File.Exists(candidate)) yield return candidate;
                     }
     }
+
+    private static IEnumerable<string> ControllerFamily(string name)
+    {
+        yield return name;
+        if (!name.EndsWith("Filter", StringComparison.OrdinalIgnoreCase)) yield break;
+        var prefix = name[..^"Filter".Length];
+        yield return prefix + "Form";
+        yield return prefix + "MultiForm";
+        yield return prefix + "Grid";
+        yield return prefix + "MultiGrid";
+        yield return prefix + "Lookup";
+    }
+
+    private static IEnumerable<string> ControllerFiles(IEnumerable<string> controllerRoots, CancellationToken ct)
+    {
+        foreach (var root in controllerRoots)
+            foreach (var folder in PrimaryFolders)
+            {
+                var path = Path.Combine(root, folder);
+                if (!Directory.Exists(path)) continue;
+                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (IsController(file)) yield return file;
+                }
+            }
+    }
+
+    private static ControllerRelations BuildRelations(ILookup<string, string> byName, IReadOnlyCollection<string> seeds,
+        Func<string, string> read, CancellationToken ct)
+    {
+        var names = byName.Select(group => group.Key).ToHashSet(Paths);
+        var references = new List<(string Key, string Controller)>();
+        var prefixes = seeds.Select(ControllerPrefix).Where(prefix => prefix.Length > 0).Distinct(Paths).ToArray();
+        var candidates = byName.Where(group => prefixes.Any(prefix => group.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) ||
+                group.Key.StartsWith("View", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(group => group).Where(IsSourceController).Distinct(Paths).ToList();
+        var contents = new Dictionary<string, string>(Paths);
+        foreach (var path in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            string text;
+            try { text = read(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+            contents[path] = text;
+        }
+        var supplemental = contents.Values.SelectMany(text => ControllerIdentity.Matches(text).Cast<Match>())
+            .SelectMany(match => byName["DP" + match.Groups["name"].Value + "ViewForm"])
+            .Where(IsSourceController).Where(path => !contents.ContainsKey(path)).Distinct(Paths).ToArray();
+        foreach (var path in supplemental)
+            try { contents[path] = read(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        foreach (var (path, text) in contents)
+        {
+            var controller = Path.GetFileNameWithoutExtension(path);
+            foreach (Match match in RelativeController.Matches(text).Concat(ParentController.Matches(text)))
+                references.Add((match.Groups["name"].Value, controller));
+            foreach (Match match in SourceToken.Matches(text))
+            {
+                var reference = match.Groups["name"].Value;
+                if (IsQualifiedReference(text, match.Index) && !Paths.Equals(reference, controller) && names.Contains(reference))
+                    references.Add((reference, controller));
+            }
+            foreach (Match match in ControllerIdentity.Matches(text))
+                foreach (var form in byName["DP" + match.Groups["name"].Value + "ViewForm"].Where(IsSourceController))
+                    references.Add((controller, Path.GetFileNameWithoutExtension(form)));
+        }
+        return new(references.Distinct().ToLookup(item => item.Key, item => item.Controller, Paths));
+    }
+
+    private static string ControllerPrefix(string name)
+    {
+        if (name.Length < 2) return name;
+        if (char.IsLower(name[0]))
+        {
+            var firstUpper = Enumerable.Range(1, name.Length - 1).FirstOrDefault(index => char.IsUpper(name[index]));
+            return firstUpper > 0 ? name[..firstUpper] : name;
+        }
+        var firstLower = Enumerable.Range(1, name.Length - 1).FirstOrDefault(index => char.IsLower(name[index]));
+        if (firstLower > 1) return name[..(firstLower - 1)];
+        var nextUpper = Enumerable.Range(2, Math.Max(0, name.Length - 2)).FirstOrDefault(index => char.IsUpper(name[index]));
+        return nextUpper > 0 ? name[..nextUpper] : name;
+    }
+
+    private static bool IsQualifiedReference(string text, int index) =>
+        index > 0 && text[index - 1] is '.' or '&';
 
     private static string? ReportTemplatesRoot(string definition, string root)
     {
@@ -248,6 +386,8 @@ internal sealed class ControllerSourceDiscovery
     }
 
     internal static bool IsPrintTemplate(string path) => HasExtension(path, ".xlsx") || HasExtension(path, ".rpt") || HasExtension(path, ".frx");
+    private static bool IsSourceController(string path) => IsController(path) &&
+        PrimaryFolders.Contains(Path.GetFileName(Path.GetDirectoryName(path)), Paths);
     private static bool IsController(string path) => HasExtension(path, ".f") || HasExtension(path, ".xml");
     private static bool HasExtension(string path, string extension) => Paths.Equals(Path.GetExtension(path), extension);
 }

@@ -56,6 +56,7 @@ export type Settings = {
   profilerDebugPreference?: boolean | null;
   sqlReadUncommitted?: boolean;
   standardCatalogUser?: string;
+  programUserAdminDefault?: boolean;
   shortcuts: Record<string, string[]>;
   projectLastAccess?: Record<string, string>;
   activityCommands?: string[] | null;
