@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 const CheckMail = lazy(() => import("./features/CheckMail"));
 import ControllerExplorer, { FileIcon } from "./ControllerExplorer";
 import { SourceCollectionDialog } from "./features/SourceCollectionDialog";
+import { CopyControllerFilesDialog } from "./features/CopyControllerFilesDialog";
 import { pathIsWithin, rebasePath, tabFolderLabel } from "./fileLabels";
 import { FileSections } from "./features/FileSections";
 import { CommandBox } from "./features/CommandBox";
@@ -106,6 +107,9 @@ type ControllerGroup = {
   file: string;
   files: string[];
   primaryFiles?: string[];
+  selectingFiles?: boolean;
+  selectedFiles?: string[];
+  kind?: "web" | "mobile";
   stores: string[];
   menuType?: string;
   problems: ControllerProblem[];
@@ -115,6 +119,14 @@ type ControllerGroup = {
   sysId?: string;
 };
 const diagnosticPathKey = (path: string) => path.replaceAll("\\", "/").toLowerCase();
+function unionControllerFiles(first: string[], second: string[]) {
+  const paths = new Map<string, string>();
+  for (const path of [...first, ...second]) {
+    const key = diagnosticPathKey(path);
+    if (!paths.has(key)) paths.set(key, path);
+  }
+  return [...paths.values()];
+}
 const controllerLabel = (group: ControllerGroup) =>
   (group.file || group.link).split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "") ?? group.link;
 function controllerForPath(path: string | null, groups: ControllerGroup[], ungrouped: Set<string>) {
@@ -486,6 +498,8 @@ export default function App({
   const historyRemovalQueue = useRef(new Map<string, Set<string>>());
   const historyRemovalTimers = useRef(new Map<string, number>());
   const [sourceCollection, setSourceCollection] = useState<{ samples: string[]; destination: string }>();
+  const [controllerCopy, setControllerCopy] = useState<{ root: string; files: string[] }>();
+  useEffect(() => setControllerCopy(undefined), [workspace, project?.id]);
   const [historySearch, setHistorySearch] = useState("");
   const historyResults = useMemo(() => {
     const query = historySearch.trim().toLowerCase();
@@ -1917,7 +1931,8 @@ export default function App({
         break;
       case "workspace.refresh":
         await refreshControllerIndex();
-        if (controller) await openController(controller.link, controller.employeeTab, controller.sysId, false, false, controller.menuType);
+        if (controller) await openController(controller.link, controller.employeeTab, controller.sysId, false, false,
+          controller.menuType, false, controller.kind);
         break;
       case "workspace.files":
         setNav("files");
@@ -2348,13 +2363,13 @@ export default function App({
     if (workspace) await request("project.controller.invalidate", { root: workspace });
   }
   async function openController(link: string, employeeTab = false, sysId = "", openSource = false,
-    preserveNavigation = false, menuType = "", findMore = false) {
+    preserveNavigation = false, menuType = "", findMore = false, kind: "web" | "mobile" = "web") {
     const root = workspace;
     if (!root) return;
     cancelControllerWork();
     const generation = controllerRequest.current;
     const selection = controllerSelection.current;
-    const id = JSON.stringify([link, sysId]);
+    const id = JSON.stringify([kind, link, sysId]);
     const started = performance.now();
     const isCurrent = () => selection === controllerSelection.current && generation === controllerRequest.current &&
       root === latest.current.settings.workspace;
@@ -2362,6 +2377,7 @@ export default function App({
       const previous = current.find(entry => entry.id === id);
       const group: ControllerGroup = {
         id, link, file: previous?.file ?? "", files: (findMore ? previous?.files : previous?.primaryFiles) ?? [],
+        kind, selectingFiles: previous?.selectingFiles, selectedFiles: previous?.selectedFiles,
         primaryFiles: previous?.primaryFiles, stores: [], problems: findMore ? previous?.problems ?? [] : [],
         sourceState: findMore ? "loading" : "primary-loading", menuType: menuType || previous?.menuType,
         employeeTab: employeeTab || previous?.employeeTab, sysId,
@@ -2376,16 +2392,21 @@ export default function App({
       setNav("files");
       setSide(true);
     }
-    const task = operation<ControllerSource>("project.controller", { root, link, sysId, primaryOnly: !findMore }, 45_000);
+    const task = operation<ControllerSource>("project.controller", { root, link, sysId, kind, primaryOnly: !findMore }, 45_000);
     pendingController.current = task;
     try {
       const result = await task.promise;
       if (!isCurrent()) return;
-      setControllers(current => current.map(entry => entry.id === id ? {
-        ...entry, ...result, stores: result.stores ?? [],
-        primaryFiles: findMore ? entry.primaryFiles ?? [] : result.files,
-        sourceState: findMore ? "ready" : "primary",
-      } : entry));
+      setControllers(current => current.map(entry => {
+        if (entry.id !== id) return entry;
+        const files = unionControllerFiles(findMore ? entry.files : [], result.files);
+        return {
+          ...entry, ...result, files, file: findMore ? entry.file || result.file : result.file,
+          stores: result.stores ?? [],
+          primaryFiles: findMore ? entry.primaryFiles ?? [] : files,
+          sourceState: findMore ? "ready" : "primary",
+        };
+      }));
       if (findMore) {
         performance.measure("erp.controller.complete", { start: started });
         queueControllerDiagnostics(id, root, result.files);
@@ -2406,20 +2427,38 @@ export default function App({
   }
   function findMoreController(group: ControllerGroup, preserveNavigation = false) {
     void guard(() => openController(group.link, group.employeeTab, group.sysId, false,
-      preserveNavigation, group.menuType, true));
+      preserveNavigation, group.menuType, true, group.kind));
+  }
+  function selectControllerGroup(id?: string) {
+    if (pendingController.current) {
+      cancelControllerWork();
+      setControllers(current => current.map(entry => ({
+        ...entry, diagnosticsLoading: false,
+        sourceState: entry.sourceState === "loading" || entry.sourceState === "primary-loading"
+          ? "incomplete" : entry.sourceState,
+      })));
+    }
+    setExpandedController(id);
+  }
+  function toggleControllerFiles(id: string, paths: string[], checked: boolean) {
+    const keys = new Set(paths.map(diagnosticPathKey));
+    setControllers(current => current.map(entry => entry.id === id ? {
+      ...entry, selectedFiles: checked ? unionControllerFiles(entry.selectedFiles ?? [], paths) :
+        entry.selectedFiles?.filter(path => !keys.has(diagnosticPathKey(path))),
+    } : entry));
   }
   function openFunctionController(node: CommandNode) {
     setSelectedCommand(node.entry.id);
     if (selectedTool === "advance-note") {
       setAdvanceMenuPick({
         id: node.entry.id, caption: node.entry.caption, sysId: node.entry.sysId,
-        link: node.entry.link, menuType: node.entry.menuType, sequence: Date.now(),
+        link: node.entry.link, menuType: node.entry.menuType, menuKind, sequence: Date.now(),
       });
-      void guard(() => openController(node.entry.link, false, node.entry.sysId, false, true, node.entry.menuType));
+      void guard(() => openController(node.entry.link, false, node.entry.sysId, false, true, node.entry.menuType, false, menuKind));
       return;
     }
     setSuppressControllerFileSelection(true);
-    void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType));
+    void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType, false, menuKind));
   }
   function exportCsv() {
     if (!result?.tables[resultIndex]) return;
@@ -2606,6 +2645,7 @@ export default function App({
       file: moved(entry.file),
       files: entry.files.map(moved),
       primaryFiles: entry.primaryFiles?.map(moved),
+      selectedFiles: entry.selectedFiles?.map(moved),
       problems: entry.problems.map((problem) => ({ ...problem, path: moved(problem.path) })),
     })));
     setHits((current) => current.map((hit) => ({ ...hit, path: moved(hit.path) })));
@@ -2644,6 +2684,7 @@ export default function App({
       file: matches(entry.file) ? "" : entry.file,
       files: entry.files.filter(file => !matches(file)),
       primaryFiles: entry.primaryFiles?.filter(file => !matches(file)),
+      selectedFiles: entry.selectedFiles?.filter(file => !matches(file)),
       problems: entry.problems.filter(problem => !matches(problem.path)),
     })));
     setHits(current => current.filter(hit => !matches(hit.path)));
@@ -2660,8 +2701,8 @@ export default function App({
         }} />}
       <header className="topbar">
         {settings.theme === "Christmas" && <>
-          <ChristmasLights />
-          {settings.particleEffectsEnabled !== false && <ChristmasSnow compact />}
+          <ChristmasLights animate={settings.particleEffectsEnabled !== false} />
+          <ChristmasSnow animate={settings.particleEffectsEnabled !== false} compact />
         </>}
         <div className="brand">
           <StudioLogo christmas={settings.theme === "Christmas"} compact />
@@ -2905,7 +2946,7 @@ export default function App({
                     }
                     if (nav === "files") await refreshControllerIndex();
                     if (nav === "files" && controller) await openController(controller.link, controller.employeeTab,
-                      controller.sysId, false, false, controller.menuType);
+                      controller.sysId, false, false, controller.menuType, false, controller.kind);
                     if (nav === "functions") {
                       if (menuKind === "web") void loadCommands("mobile", true).catch(() => {});
                       await loadCommands(menuKind, true);
@@ -2977,11 +3018,20 @@ export default function App({
                         ? group.files.filter(path => !primaryPaths.has(diagnosticPathKey(path))) : [];
                       const primaryLoading = group.sourceState === "primary-loading";
                       const finding = group.sourceState === "loading";
+                      const selectableFiles = group.files.filter(path => pathIsWithin(path, workspace));
+                      const selectedPaths = new Set(group.selectedFiles?.map(diagnosticPathKey));
+                      const selectedFiles = selectableFiles.filter(path => selectedPaths.has(diagnosticPathKey(path)));
                       const renderTree = (files: string[], pinnedFile?: string) => (
                           <ControllerExplorer
                             root={workspace}
                             files={files}
                             pinnedFile={pinnedFile}
+                            selectedFiles={selectedFiles}
+                            selectionFiles={selectableFiles}
+                            onToggleFile={group.selectingFiles
+                              ? (path, checked) => toggleControllerFiles(group.id, [path], checked) : undefined}
+                            onToggleFiles={group.selectingFiles
+                              ? (paths, checked) => toggleControllerFiles(group.id, paths, checked) : undefined}
                             problemsByPath={controllerProblemsByPath(group.problems)}
                             emptyMessage={primaryLoading ? "Đang tải source chính…" : "Chưa tìm thấy source chính."}
                             activePath={suppressControllerFileSelection ? null : active?.path}
@@ -3010,17 +3060,20 @@ export default function App({
                       return <div className="controller-group" key={group.id}>
                         <div className="controller-group-header">
                           <button className="tree-row folder-row controller-group-title" aria-expanded={expanded} title={group.link}
-                            onClick={() => setExpandedController(expanded ? undefined : group.id)}>
+                            onClick={() => selectControllerGroup(expanded ? undefined : group.id)}>
                             {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                            <Folder size={15} className="folder-icon" /><span>{label}</span>
+                            <Folder size={15} className="folder-icon" /><span>{label}{group.kind === "mobile" ? " · Mobile" : ""}</span>
                           </button>
                           <IconButton label={"Đóng controller " + label} onClick={() => {
                             setControllers((current) => current.filter((entry) => entry.id !== group.id));
-                            if (expanded) setExpandedController(undefined);
+                            if (expanded) selectControllerGroup();
                           }}><X size={13} /></IconButton>
                         </div>
                         {expanded && <div className="tree-children">
-                          {renderTree(primary, group.file)}
+                          <section aria-label="Source chính">
+                            <div className="controller-source-label">Source chính</div>
+                            {renderTree(primary, group.file)}
+                          </section>
                           {related.length > 0 && <section className="controller-related-source" aria-label="Source tìm thêm">
                             <div className="controller-source-label">Source tìm thêm</div>
                             {renderTree(related)}
@@ -3029,9 +3082,20 @@ export default function App({
                             {group.sourceState === "incomplete" && <p className="tree-message" role="status">Dò source chưa hoàn tất.</p>}
                             {group.sourceState === "ready" && related.length === 0 &&
                               <p className="tree-message" role="status">Không có source bổ sung.</p>}
-                            <Button variant="ghost" disabled={primaryLoading || finding} onClick={() => findMoreController(group)}>
-                              {finding ? "Đang tìm thêm…" : "Tìm thêm"}
-                            </Button>
+                            <div className="controller-source-actions">
+                              <Button variant="ghost" disabled={primaryLoading || finding} onClick={() => findMoreController(group)}>
+                                {finding ? "Đang tìm thêm…" : "Tìm thêm"}
+                              </Button>
+                              <Button variant="ghost" aria-pressed={!!group.selectingFiles}
+                                disabled={!selectableFiles.length} onClick={() => setControllers(current => current.map(entry =>
+                                  entry.id === group.id ? { ...entry, selectingFiles: !entry.selectingFiles } : entry))}>
+                                Chọn
+                              </Button>
+                              {group.selectingFiles && <Button variant="primary" disabled={!selectedFiles.length}
+                                onClick={() => setControllerCopy({ root: workspace, files: selectedFiles })}>
+                                Sao chép {selectedFiles.length} file…
+                              </Button>}
+                            </div>
                           </div>
                         </div>}
                       </div>;
@@ -3264,7 +3328,7 @@ export default function App({
                       onSelect={setSelectedCommand}
                       onOpen={openFunctionController}
                       onOpenSource={(node) => void guard(() => openController(node.entry.link, false,
-                        node.entry.sysId, true, false, node.entry.menuType))}
+                        node.entry.sysId, true, false, node.entry.menuType, false, menuKind))}
                       onEdit={openMenuEditor}
                       onScript={openMenuInsertScript}
                       onContext={(node, x, y) => setMenuContext({ command: node, x, y })}
@@ -3313,7 +3377,7 @@ export default function App({
                           event.stopPropagation();
                           setSelectedCommand(n.entry.id);
                           if (menuKind === "web") { openMenuEditor(n); return; }
-                          void guard(() => openController(n.entry.link, false, n.entry.sysId, true, false, n.entry.menuType));
+                          void guard(() => openController(n.entry.link, false, n.entry.sysId, true, false, n.entry.menuType, false, menuKind));
                         }}
                       >{n.entry.id}</button> : <small className="function-menu-id">{n.entry.id}</small>}
                     </div>
@@ -3677,12 +3741,14 @@ export default function App({
               dataCapture={advanceDataCapture}
               activeMenu={advanceMenuPick}
               source={controller ? { link: controller.link, sysId: controller.sysId, files: controller.files,
-                stores: controller.stores, menuType: controller.menuType, state: controller.sourceState,
+                stores: controller.stores, kind: controller.kind, menuType: controller.menuType, state: controller.sourceState,
                 primaryFile: controller.file } : undefined}
               onFindMore={controller ? () => findMoreController(controller, true) : undefined}
               onLoadMenu={(menu: AdvanceNoteMenu) => {
-                const menuType = menu.menuType ?? commandSearch.find(({ node }) => node.entry.id === menu.id)?.node.entry.menuType ?? "";
-                void guard(() => openController(menu.link, false, menu.sysId, false, true, menuType));
+                const kind = menu.menuKind ?? "web";
+                const command = findFunctionCommand(commandsByKind[kind], menu.id);
+                const menuType = menu.menuType ?? command?.entry.menuType ?? "";
+                void guard(() => openController(menu.link, false, menu.sysId, false, true, menuType, false, kind));
               }}
               onCopy={copyWorkspaceText} onReveal={revealWorkspacePath}
               onDirtyChange={(dirty) => { advanceNoteDirty.current = dirty; }} onStatus={setStatus} />
@@ -3816,39 +3882,31 @@ export default function App({
                 })}
               </>
             ) : (
-              <div className="welcome">
-                {settings.theme === "Christmas" && <ChristmasScene />}
-                {!selectedTool && settings.particleEffectsEnabled !== false && (settings.theme === "Christmas"
-                  ? <ChristmasSnow />
-                  : <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />)}
-                <span className="welcome-mark">
-                  <Code2 size={34} strokeWidth={1.4} />
-                </span>
-                <h1>Không gian làm việc</h1>
-                <p>Mở dự án để sửa code và làm việc với database.</p>
-                <div className="welcome-actions">
-                  <Button
-                    variant="primary"
-                    onClick={() => setDialog("projects")}
-                  >
-                    <FolderOpen size={16} />
-                    Chọn dự án
-                  </Button>
-                  <Button onClick={() => void guard(() => open())}>
-                    Mở file
-                  </Button>
-                  <Button onClick={() => newDocument()}>SQL mới</Button>
-                </div>
-                <div className="welcome-shortcuts">
-                  <span>
-                    Mở nhanh <kbd>Ctrl P</kbd>
+              <div className={settings.theme === "Christmas" ? "welcome christmas-welcome" : "welcome"}>
+                {settings.theme === "Christmas" ? <>
+                  <ChristmasSnow animate={!selectedTool && settings.particleEffectsEnabled !== false} />
+                  <ChristmasScene />
+                </> : !selectedTool && settings.particleEffectsEnabled !== false &&
+                  <WelcomeFlow theme={settings.theme} accent={settings.accentColor} />}
+                <div className="welcome-content">
+                  <span className="welcome-mark">
+                    <Code2 size={34} strokeWidth={1.4} />
                   </span>
-                  <span>
-                    Tìm lệnh <kbd>Ctrl Shift P</kbd>
-                  </span>
-                  <span>
-                    Chạy SQL <kbd>F5</kbd>
-                  </span>
+                  <h1>Không gian làm việc</h1>
+                  <p>Mở dự án để sửa code và làm việc với database.</p>
+                  <div className="welcome-actions">
+                    <Button variant="primary" onClick={() => setDialog("projects")}>
+                      <FolderOpen size={16} />
+                      Chọn dự án
+                    </Button>
+                    <Button onClick={() => void guard(() => open())}>Mở file</Button>
+                    <Button onClick={() => newDocument()}>SQL mới</Button>
+                  </div>
+                  <div className="welcome-shortcuts">
+                    <span>Mở nhanh <kbd>Ctrl P</kbd></span>
+                    <span>Tìm lệnh <kbd>Ctrl Shift P</kbd></span>
+                    <span>Chạy SQL <kbd>F5</kbd></span>
+                  </div>
                 </div>
               </div>
             )}
@@ -4150,6 +4208,8 @@ export default function App({
         />
       )}
       {sourceCollection && <SourceCollectionDialog {...sourceCollection} onClose={() => setSourceCollection(undefined)} />}
+      {controllerCopy && controllerCopy.root === workspace && <CopyControllerFilesDialog {...controllerCopy}
+        projects={projects} onClose={() => setControllerCopy(undefined)} />}
       {dialog === "projects" && (
         <ProjectDialog
           projects={projects}
@@ -4375,6 +4435,13 @@ type CommandNode = {
   };
   children: CommandNode[];
 };
+function findFunctionCommand(nodes: CommandNode[], id: string): CommandNode | undefined {
+  for (const node of nodes) {
+    if (node.entry.id === id) return node;
+    const child = findFunctionCommand(node.children, id);
+    if (child) return child;
+  }
+}
 function FunctionTree({
   nodes,
   expanded,

@@ -52,7 +52,11 @@ public static class XmlIncludes
         Dependencies(file, text, allowedRoot, File.ReadAllText, default);
 
     public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot,
-        Func<string, string> read, CancellationToken cancellationToken)
+        Func<string, string> read, CancellationToken cancellationToken) =>
+        Dependencies(file, text, allowedRoot, read, File.Exists, cancellationToken);
+
+    public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot,
+        Func<string, string> read, Func<string, bool> exists, CancellationToken cancellationToken)
     {
         file = Path.GetFullPath(file);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(allowedRoot)) + Path.DirectorySeparatorChar;
@@ -71,7 +75,7 @@ public static class XmlIncludes
             foreach (var reference in paths)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var dependency = Resolve(current.Owner, reference, File.Exists);
+                var dependency = Resolve(current.Owner, reference, exists);
                 if (dependency is null || !dependency.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !visited.Add(dependency)) continue;
                 string nested;
                 try { nested = read(dependency); }

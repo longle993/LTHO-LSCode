@@ -80,6 +80,12 @@ Từ 02/12/2026, nút tải lại sidebar phát `resetVersion` khi tab SQL Profi
 
 ### Cây File và mẫu in của báo cáo
 
+Ngày 10/12/2026, LSCode mở rộng đợt chính dựa trên đường dẫn quy ước và tham chiếu nhận diện được từ khảo sát FCode. Controller được dò theo ASPX, hoặc theo `PageMetadata.xml` trong workspace với menu Mobile. Các mẫu in có đường dẫn xác định, Grid Detail trực tiếp và cấu hình Upload có khai báo được đưa vào **Source chính**. Include nhiều tầng và mẫu chỉ xác định được nhờ chỉ mục nằm trong **Tìm thêm**. Cây hợp nhất theo đường dẫn và lượt dò mở rộng dùng lại kết quả kiểm tra tồn tại của đường dẫn include. Phạm vi đối chiếu FCode là đọc mã và hai ảnh mẫu. Hồ sơ tách nguồn Mobile riêng vẫn cần đối chiếu khi chạy FCode và LSCode trên cùng dự án.
+
+Chế độ **Chọn** lưu danh sách theo controller. Hộp thoại **Sao chép file** dùng đường dẫn chương trình hoặc `MobilePath` của dự án đích. Backend giữ thư mục tương đối, phát hiện xung đột và coi xác nhận ghi đè là xác nhận cho nội dung file đích tại lúc xem trước. Backend kiểm tra lại ngay trước khi thay thế tệp. Một tiến trình bên ngoài vẫn có thể sửa đích trong khoảng giữa hai thao tác đó trên SMB.
+
+Đo ngày 10/12/2026 trên cùng báo cáo mẫu SMB. Bản trước trả 3 file chính, không có mẫu in, trong 571 ms ở lượt đầu. Bản Windows mới trả 5 file chính gồm 2 mẫu in trong 140 ms ở lượt đo cuối, và trả 288 đường dẫn ở lượt **Tìm thêm** sau khoảng 2,6 giây. Lượt đo trung gian trước khi thêm bộ nhớ đệm đường dẫn include đã hết thời gian sau 40 giây. Các phép đo là thời gian backend và chịu ảnh hưởng của trạng thái mạng và bộ nhớ đệm.
+
 Từ 09/12/2026, [ControllerSourceDiscovery](../src/LSCode.Infrastructure/ControllerSourceDiscovery.cs) trả file chính và các file khớp trực tiếp trong thư mục chuẩn với `project.controller` ở chế độ `primaryOnly`. Nút **Tìm thêm** mới chạy dò đầy đủ, dùng chỉ mục tên file theo thư mục gốc và dùng lại nội dung đã đọc khi lần include hoặc thu thập thông tin source. Thay đổi đường dẫn trong LSCode và lệnh **Tải lại** làm mất hiệu lực chỉ mục. Tab File giữ kết quả của request đang hoạt động. Chẩn đoán nhóm bắt đầu sau khi dò đầy đủ và đợi lượt đọc file editor hiện tại.
 
 Trong XML báo cáo, `templateFile` ưu tiên `Templates/Excel`, `reportFile` ưu tiên `Templates/Rpt` và FastReport dùng đường dẫn `.frx` hoặc khai báo engine tương ứng. Các form dùng chung mẫu chỉ tạo một mục trong cây. Generate Update giữ kiểm tra tệp còn tồn tại trên SMB trước khi ghi gói.

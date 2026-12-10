@@ -17,6 +17,9 @@ internal sealed class ControllerSourceDiscovery
     private static readonly Regex FormAttributes = new(
         """(?<key>[\w:-]+)\s*=\s*(?<quote>['"])(?<value>.*?)\k<quote>""",
         RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+    private static readonly Regex UploadTransferId = new(
+        """<!ENTITY\s+TransferID\s+(?<quote>['"])(?<name>[\w.-]+)\k<quote>\s*>""",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
 
     private sealed class IndexSlot
     {
@@ -41,26 +44,50 @@ internal sealed class ControllerSourceDiscovery
     }
 
     public ControllerSourceResult Find(string root, string link, string sysId, IProgress<object>? progress,
-        CancellationToken ct, bool primaryOnly = false)
+        CancellationToken ct, bool primaryOnly, bool mobile)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var file = ProjectConventions.ResolveMenuFile(root, link);
+        var menuLink = Uri.UnescapeDataString(link.Split('?', '#')[0]);
+        var file = !mobile || HasExtension(menuLink, ".aspx") ? ProjectConventions.ResolveMenuFile(root, link) : null;
         var read = CachedReader(ct);
         var main = file is not null && HasExtension(file, ".aspx") ? read(file) : "";
         var names = ProjectConventions.Controllers(main);
-        var metadata = ProjectConventions.ControllerFromPageMetadata(root, sysId, link);
+        var metadata = ProjectConventions.ControllerFromPageMetadata(root, sysId, link, allowWithMain: mobile);
         if (!string.IsNullOrWhiteSpace(metadata)) names = [metadata];
         if (names.Count == 0 && !string.IsNullOrWhiteSpace(sysId)) names = [sysId];
-        var stem = Path.GetFileNameWithoutExtension(file ?? Uri.UnescapeDataString(link.Split('?', '#')[0]));
+        var stem = Path.GetFileNameWithoutExtension(file ?? menuLink);
         var related = new HashSet<string>(names.Count == 0 ? [stem] : names, Paths);
         related.UnionWith(ProjectConventions.FormControllers(main));
 
         var dataRoots = new[] { Path.Combine(root, "App_Data"), Path.Combine(root, "AppData") }
             .Where(Directory.Exists).ToArray();
         var scanRoots = dataRoots.Length == 0 ? [root] : dataRoots;
-        var direct = PrimaryFiles(scanRoots, related, ct).ToArray();
-        var directFiles = (file is null ? direct : direct.Prepend(file)).Distinct(Paths).ToArray();
-        if (primaryOnly) return new(file ?? "", directFiles, []);
+        var controllerRoots = scanRoots.SelectMany(folder =>
+            new[] { Path.Combine(folder, "Controllers"), Path.Combine(folder, "Controller"), folder })
+            .Where(Directory.Exists).ToArray();
+        var direct = PrimaryFiles(controllerRoots, related, PrimaryFolders, ct).Distinct(Paths).ToArray();
+        var details = direct.Where(path => Paths.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "Dir"))
+            .SelectMany(path => ProjectConventions.GridControllers(ReadPrimaryDefinition(path))).Distinct(Paths).ToArray();
+        var uploadNames = new HashSet<string>(Paths);
+        foreach (var grid in direct.Where(path => Paths.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "Grid")))
+        {
+            var source = ReadPrimaryDefinition(grid);
+            if (!source.Contains("ExportImportTemplate.UploadController", StringComparison.Ordinal)) continue;
+            uploadNames.Add(Path.GetFileNameWithoutExtension(grid));
+            foreach (Match transfer in UploadTransferId.Matches(source)) uploadNames.Add(transfer.Groups["name"].Value);
+        }
+        var uploads = PrimaryFiles(controllerRoots, uploadNames, [Path.Combine("Templates", "Upload")], ct).ToArray();
+        var importForms = uploads.Select(upload => Path.GetFileNameWithoutExtension(upload) + "Import").Distinct(Paths).ToArray();
+        direct = direct.Concat(PrimaryFiles(controllerRoots, details, ["Grid", "Dir"], ct))
+            .Concat(PrimaryFiles(controllerRoots, importForms, ["Filter"], ct)).Concat(uploads).Distinct(Paths).ToArray();
+        related.UnionWith(direct.Select(path => Path.GetFileNameWithoutExtension(path)));
+        var primaryTemplates = direct.SelectMany(definition => ReportTemplatesRoot(definition, root) is { } templatesRoot
+            ? FindTemplates(ReadPrimaryDefinition(definition), templatesRoot, ct)
+            : []);
+        var primary = direct.Concat(primaryTemplates);
+        var directFiles = (file is null ? primary : primary.Prepend(file)).Distinct(Paths).ToArray();
+        ct.ThrowIfCancellationRequested();
+        if (primaryOnly) return new(file ?? (mobile && direct.Length == 1 ? direct[0] : ""), directFiles, []);
         if (directFiles.Length > 0)
             progress?.Report(new ControllerSourceResult(file ?? directFiles[0], directFiles, []));
 
@@ -81,6 +108,7 @@ internal sealed class ControllerSourceDiscovery
         var checkedPaths = new HashSet<string>(Paths);
         var entityFiles = new HashSet<string>(Paths);
         var templates = new HashSet<string>(Paths);
+        var includeExistence = new Dictionary<string, bool>(Paths);
         var controllerFiles = direct.ToLookup(Path.GetFileNameWithoutExtension, Paths);
         while (pending.TryDequeue(out var name))
         {
@@ -91,7 +119,7 @@ internal sealed class ControllerSourceDiscovery
                 if (!File.Exists(definition)) continue;
                 var source = read(definition);
                 Observe(definition, source, definition);
-                foreach (var dependency in XmlIncludes.Dependencies(definition, source, root, read, ct))
+                foreach (var dependency in XmlIncludes.Dependencies(definition, source, root, read, IncludeExists, ct))
                 {
                     entityFiles.Add(dependency);
                     Observe(dependency, read(dependency), definition);
@@ -101,9 +129,21 @@ internal sealed class ControllerSourceDiscovery
 
         var otherFiles = related.SelectMany(name => byName[name])
             .Where(path => !IsController(path) && !IsPrintTemplate(path) && File.Exists(path));
-        var matches = checkedPaths.Concat(otherFiles).Concat(entityFiles).Concat(templates).Distinct(Paths).ToArray();
+        var matches = directFiles.Concat(checkedPaths).Concat(otherFiles).Concat(entityFiles).Concat(templates).Distinct(Paths).ToArray();
         var entry = file ?? matches.FirstOrDefault() ?? throw new FileNotFoundException("Không tìm thấy file controller.");
         return new(entry, matches.Prepend(entry).Distinct(Paths).ToArray(), procedures.Order(Paths).ToArray());
+
+        bool IncludeExists(string path)
+        {
+            if (!includeExistence.TryGetValue(path, out var exists)) includeExistence[path] = exists = File.Exists(path);
+            return exists;
+        }
+
+        string ReadPrimaryDefinition(string path)
+        {
+            try { return read(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return ""; }
+        }
 
         void Observe(string path, string text, string definition)
         {
@@ -114,7 +154,7 @@ internal sealed class ControllerSourceDiscovery
                     if (related.Add(child)) pending.Enqueue(child);
             }
             if (ReportTemplatesRoot(definition, root) is { } templatesRoot)
-                foreach (var template in FindTemplates(text, templatesRoot, byName, ct)) templates.Add(template);
+                foreach (var template in FindTemplates(text, templatesRoot, ct, byName)) templates.Add(template);
         }
     }
 
@@ -129,13 +169,12 @@ internal sealed class ControllerSourceDiscovery
         };
     }
 
-    private static IEnumerable<string> PrimaryFiles(IEnumerable<string> roots, IEnumerable<string> names, CancellationToken ct)
+    private static IEnumerable<string> PrimaryFiles(IEnumerable<string> controllerRoots, IEnumerable<string> names,
+        IEnumerable<string> folders, CancellationToken ct)
     {
         var stems = names.Where(name => name.Length > 0 && Path.GetFileName(name) == name &&
             name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0).ToArray();
-        var controllerRoots = roots.SelectMany(root => new[] { Path.Combine(root, "Controllers"), Path.Combine(root, "Controller"), root })
-            .Where(Directory.Exists).ToArray();
-        foreach (var folder in PrimaryFolders)
+        foreach (var folder in folders)
             foreach (var controllerRoot in controllerRoots)
                 foreach (var name in stems)
                     foreach (var extension in new[] { ".f", ".xml" })
@@ -155,7 +194,8 @@ internal sealed class ControllerSourceDiscovery
         return null;
     }
 
-    private static IEnumerable<string> FindTemplates(string text, string root, ILookup<string, string> index, CancellationToken ct)
+    private static IEnumerable<string> FindTemplates(string text, string root, CancellationToken ct,
+        ILookup<string, string>? index = null)
     {
         foreach (Match tag in FormTags.Matches(text))
         {
@@ -171,17 +211,25 @@ internal sealed class ControllerSourceDiscovery
                 {
                     var reference = value.Replace('\\', '/').Trim();
                     if (reference.Length == 0 || reference.Contains('&') || reference.Contains(':') ||
-                        reference.StartsWith('/') || reference.Split('/').Any(part => part is ".." or "." or "")) continue;
+                        reference.StartsWith('/') || reference.Split('/').Any(part => part is ".." or "." or "" ||
+                            part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) continue;
                     var fileName = Path.GetFileName(reference);
                     var hasExtension = IsPrintTemplate(fileName);
                     if (!hasExtension) reference += extension;
+                    var preferredFolder = Path.GetExtension(reference).ToLowerInvariant() switch
+                    {
+                        ".xlsx" => "Excel",
+                        ".rpt" => "Rpt",
+                        ".frx" => "Frx",
+                        _ => folder
+                    };
                     if (!reference.Contains('/'))
                     {
-                        var resolvedExtension = Path.GetExtension(reference);
-                        var preferredFolder = Paths.Equals(resolvedExtension, ".xlsx") ? "Excel" :
-                            Paths.Equals(resolvedExtension, ".frx") ? "Frx" : folder;
                         var preferred = Path.Combine(root, preferredFolder, reference);
                         if (File.Exists(preferred)) { yield return preferred; continue; }
+                        var exact = Path.Combine(root, reference);
+                        if (File.Exists(exact)) { yield return exact; continue; }
+                        if (index is null) continue;
                         var candidates = index[Path.GetFileNameWithoutExtension(reference)]
                             .Where(path => Paths.Equals(Path.GetFileName(path), reference) &&
                                 path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(path))
@@ -190,7 +238,9 @@ internal sealed class ControllerSourceDiscovery
                     }
                     else
                     {
-                        var resolved = Path.Combine(root, reference.Replace('/', Path.DirectorySeparatorChar));
+                        var relative = reference.Replace('/', Path.DirectorySeparatorChar);
+                        var resolved = Path.Combine(root, relative);
+                        if (!File.Exists(resolved)) resolved = Path.Combine(root, preferredFolder, relative);
                         if (File.Exists(resolved)) yield return resolved;
                     }
                 }

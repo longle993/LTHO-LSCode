@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
 namespace LSCode.Infrastructure;
 
 internal static class SourceCollection
@@ -6,6 +9,12 @@ internal static class SourceCollection
     internal sealed record SearchResult(List<Match> Files, bool Truncated, List<string> Errors);
     internal sealed record CopyResult(int Copied, int Skipped, List<string> Errors);
     internal sealed record ContentResult(List<int> Indices, int Skipped);
+    internal sealed record CopyFile(string Path, string? FileName, string? OverwriteToken);
+    internal sealed record CopyRow(string Path, string RelativePath, string TargetPath, string Status,
+        string? OverwriteToken = null, string? Error = null);
+    private static readonly SemaphoreSlim ControllerCopyGate = new(1);
+    private static readonly byte[] ConfirmationKey = RandomNumberGenerator.GetBytes(32);
+    private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
     private static readonly HashSet<string> ErpTextExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".f", ".ent", ".aspx", ".ascx" };
 
@@ -139,6 +148,167 @@ internal static class SourceCollection
             }
         }
         return new(copied, skipped, errors);
+    }
+
+    internal static async Task<CopyRow[]> CopyControllerAsync(string sourceRoot, string destination,
+        CopyFile[] files, bool execute, CancellationToken ct)
+    {
+        var rows = new CopyRow[files.Length];
+        var sourcePaths = new string?[files.Length];
+        var targets = new Dictionary<string, int>(PathComparer);
+        var sources = new HashSet<string>(PathComparer);
+        for (var i = 0; i < files.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = files[i];
+            var relative = "";
+            var target = "";
+            try
+            {
+                if (file is null) throw new ArgumentException("Thiếu đường dẫn file nguồn.");
+                var root = CopyRoot(sourceRoot);
+                var source = CopyRoot(file.Path);
+                relative = Path.GetRelativePath(root, source);
+                source = ChildPath(root, relative);
+                foreach (var part in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+                    CheckFileName(part);
+                sourcePaths[i] = source;
+                sources.Add(source);
+
+                var name = file.FileName ?? Path.GetFileName(source);
+                CheckFileName(name);
+                target = ChildPath(CopyRoot(destination), Path.Combine(Path.GetDirectoryName(relative) ?? "", name));
+                targets[target] = targets.GetValueOrDefault(target) + 1;
+                rows[i] = new(file.Path, relative, target, "ready");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                rows[i] = new(file?.Path ?? "", relative, target, "error", Error: ex.Message);
+            }
+        }
+
+        if (execute) await ControllerCopyGate.WaitAsync(ct);
+        try
+        {
+            for (var i = 0; i < rows.Length; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var row = rows[i];
+                if (row.Status == "error") continue;
+                try
+                {
+                    if (targets[row.TargetPath] > 1) throw new IOException("Nhiều dòng dùng chung đường dẫn đích.");
+                    if (sources.Contains(row.TargetPath)) throw new IOException("Đường dẫn đích trùng với file nguồn.");
+                    var source = sourcePaths[i]!;
+                    CheckLinks(source);
+                    if (!File.Exists(source)) throw new FileNotFoundException("Không tìm thấy file nguồn.");
+                    var destinationRoot = CopyRoot(destination);
+                    if (!Directory.Exists(destinationRoot)) throw new DirectoryNotFoundException("Không tìm thấy thư mục đích.");
+                    var confirmation = files[i].OverwriteToken;
+                    var token = await TargetTokenAsync(source, row.TargetPath, !execute || confirmation is not null, ct);
+                    if (!execute)
+                        rows[i] = token is null ? row : row with { Status = "conflict", OverwriteToken = token };
+                    else if (token != confirmation || token == "")
+                        rows[i] = ChangedTarget(row);
+                    else
+                        rows[i] = await WriteControllerCopyAsync(source, row, token, ct);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    rows[i] = row with { Status = "error", Error = ex.Message };
+                }
+            }
+            return rows;
+        }
+        finally
+        {
+            if (execute) ControllerCopyGate.Release();
+        }
+    }
+
+    private static async Task<CopyRow> WriteControllerCopyAsync(string source, CopyRow row, string? expected, CancellationToken ct)
+    {
+        var parent = Path.GetDirectoryName(row.TargetPath)!;
+        CheckLinks(parent);
+        Directory.CreateDirectory(parent);
+        CheckLinks(parent);
+        string? temp = null;
+        try
+        {
+            CheckLinks(source);
+            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true))
+            {
+                var pending = Path.Combine(parent, $".lscode-{Guid.NewGuid():N}.tmp");
+                await using var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+                temp = pending;
+                await input.CopyToAsync(output, ct);
+            }
+            if (await TargetTokenAsync(source, row.TargetPath, expected is not null, ct) != expected)
+                return ChangedTarget(row);
+            ct.ThrowIfCancellationRequested();
+            try { File.Move(temp, row.TargetPath, overwrite: expected is not null); }
+            catch (IOException) when (expected is null && (File.Exists(row.TargetPath) || Directory.Exists(row.TargetPath)))
+            {
+                return ChangedTarget(row);
+            }
+            temp = null;
+            return row with { Status = "copied" };
+        }
+        finally
+        {
+            if (temp is not null)
+            {
+                CheckLinks(temp);
+                File.Delete(temp);
+            }
+        }
+    }
+
+    private static CopyRow ChangedTarget(CopyRow row) => row with
+    {
+        Status = "skipped", Error = "File đích đã tồn tại hoặc thay đổi. Hãy xem trước để xác nhận lại."
+    };
+
+    private static async Task<string?> TargetTokenAsync(string source, string target, bool fingerprint, CancellationToken ct)
+    {
+        CheckLinks(target);
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(target); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        if ((attributes & FileAttributes.Directory) != 0) throw new IOException("Đường dẫn đích là thư mục.");
+        if (!fingerprint) return "";
+        await using var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+        var content = await SHA256.HashDataAsync(stream, ct);
+        var snapshot = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            source, target, content,
+            created = File.GetCreationTimeUtc(stream.SafeFileHandle),
+            updated = File.GetLastWriteTimeUtc(stream.SafeFileHandle)
+        });
+        return Convert.ToHexString(HMACSHA256.HashData(ConfirmationKey, snapshot));
+    }
+
+    private static string CopyRoot(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) throw new ArgumentException("Chọn đường dẫn đầy đủ.");
+        path = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+            throw new ArgumentException("Đường dẫn file hoặc thư mục không hợp lệ.");
+        var root = Path.GetPathRoot(path) ?? "";
+        foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            CheckFileName(part);
+        return FullPath(path);
+    }
+
+    private static void CheckFileName(string name)
+    {
+        var stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+        if (name.Length is 0 or > 255 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            name.Contains('\\') || name.Contains('/') || name.Contains(':') || name.EndsWith('.') || name.EndsWith(' ') ||
+            stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
+            stem.Length == 4 && stem[..3] is "COM" or "LPT" && "0123456789¹²³".Contains(stem[3]))
+            throw new ArgumentException("Tên file hoặc thư mục không hợp lệ.");
     }
 
     private static string Stem(string path) => Path.GetFileName(path).Split('.')[0];

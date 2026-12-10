@@ -190,11 +190,14 @@ await using (var provider = new ServiceCollection().AddLSCodeInfrastructure().Bu
 var noteProject = "advance-note-project";
 var noteItem = new AdvanceNoteItem("request-1", "Kiểm tra phiếu nhập", "Đang xử lý", "Đối chiếu controller",
     "01.01", "Phiếu nhập", "PNTran", "PNTran.aspx", [Path.Combine(root, "PNTran.xml")], DateTimeOffset.UtcNow);
-var savedNotes = await AdvanceNoteStore.SaveAsync(noteProject, [noteItem], default);
+var mobileNote = noteItem with { Id = "request-mobile", MenuKind = "mobile" };
+var savedNotes = await AdvanceNoteStore.SaveAsync(noteProject, [noteItem, mobileNote], default);
 var loadedNotes = await AdvanceNoteStore.LoadAsync(noteProject, default);
-Check(File.Exists(savedNotes.FilePath) && loadedNotes.Items.Length == 1 &&
-    loadedNotes.Items[0].MenuId == "01.01" && loadedNotes.Items[0].SourceFiles.Single().EndsWith("PNTran.xml"),
-    "Advance Note persists request, ERP menu and source files in project XML");
+var loadedWebNote = loadedNotes.Items.Single(item => item.Id == noteItem.Id);
+Check(File.Exists(savedNotes.FilePath) && loadedNotes.Items.Length == 2 &&
+    loadedWebNote.MenuId == "01.01" && loadedWebNote.SourceFiles.Single().EndsWith("PNTran.xml") &&
+    loadedWebNote.MenuKind is null && loadedNotes.Items.Single(item => item.Id == mobileNote.Id).MenuKind == "mobile",
+    "Advance Note persists requests, source files and Mobile identity while retaining notes without a menu kind");
 await Reject<InvalidDataException>(() => AdvanceNoteStore.SaveAsync(noteProject,
     [noteItem with { Title = "" }], default), "Advance Note rejects requests without a title");
 var updateProjectRoot = Directory.CreateDirectory(Path.Combine(root, "update-project")).FullName;
@@ -680,6 +683,11 @@ await using (var projectTools = new DeveloperTools())
         .Select(value => Path.GetFileName(value.GetString())).ToHashSet();
     Check(filterPaths.SetEquals(forms.Append("Fixture.xml")), "Menu editor lists nested form resources in their controller folders");
     var stagedRoot = Path.Combine(root, "StagedSource");
+    var stagedMain = Directory.CreateDirectory(Path.Combine(stagedRoot, "Main")).FullName;
+    var stagedReportPage = Path.Combine(stagedMain, "ReportPage.aspx");
+    await File.WriteAllTextAsync(stagedReportPage, "<FastBusiness:ReportExtender Controller='FixtureReport'/>");
+    var stagedVoucherPage = Path.Combine(stagedMain, "VoucherPage.aspx");
+    await File.WriteAllTextAsync(stagedVoucherPage, "<FastBusiness:QueryExtender Controller='FixtureVoucher'/>");
     var stagedControllers = Path.Combine(stagedRoot, "App_Data", "Controllers");
     foreach (var branch in new[] { "Filter", "Grid", "Dir", "Lookup", "Report" })
     {
@@ -696,21 +704,23 @@ await using (var projectTools = new DeveloperTools())
         <!DOCTYPE report SYSTEM '../Include/shared.ent'>
         <report><forms>
           <form templateFile='InvoicePrint_01'/><form templateFile='InvoicePrint_01'/>
-          <form reportFile='InvoicePrint_01'/><form reportFile='Fast/InvoicePrint_01.frx'/>
+          <form reportFile='External/InvoicePrint_01'/><form reportFile='Fast/InvoicePrint_01.frx'/>
           <!-- <form templateFile='Unused'/> -->
           <form templateFile='../Other/Unrelated.xlsx'/>
         </forms></report>
         """);
     var stagedTemplates = Path.Combine(stagedControllers, "Templates");
-    foreach (var sample in new[] { "Excel/InvoicePrint_01.xlsx", "Rpt/InvoicePrint_01.rpt", "Fast/InvoicePrint_01.frx", "Excel/FixtureReport.xlsx", "Excel/Unused.xlsx" })
+    foreach (var sample in new[] { "Excel/InvoicePrint_01.xlsx", "Rpt/External/InvoicePrint_01.rpt", "Fast/InvoicePrint_01.frx",
+        "Excel/FixtureReport.xlsx", "Excel/Unused.xlsx" })
     {
         var template = Path.Combine(stagedTemplates, sample.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(template)!);
         await File.WriteAllTextAsync(template, "fixture");
     }
-    var stagedPayload = JsonSerializer.SerializeToElement(new { root = stagedRoot, link = "", sysId = "FixtureReport" }, Protocol.Json);
+    var stagedPayload = JsonSerializer.SerializeToElement(
+        new { root = stagedRoot, link = "ReportPage.aspx", sysId = "Other" }, Protocol.Json);
     var primaryResult = JsonSerializer.SerializeToElement(await CallProject("project.controller",
-        new { root = stagedRoot, link = "", sysId = "FixtureReport", primaryOnly = true }), Protocol.Json);
+        new { root = stagedRoot, link = "ReportPage.aspx", sysId = "Other", primaryOnly = true }), Protocol.Json);
     var stages = new List<JsonElement>();
     var stagedWatch = System.Diagnostics.Stopwatch.StartNew();
     double fastMilliseconds = 0;
@@ -720,14 +730,27 @@ await using (var projectTools = new DeveloperTools())
         .Select(item => item.GetString()!).ToArray();
     var earlyPaths = SourcePaths(stages.Single());
     var expandedPaths = SourcePaths(stagesResult);
-    Check(SourcePaths(primaryResult).SequenceEqual(earlyPaths) && primaryResult.GetProperty("stores").GetArrayLength() == 0,
-        "Primary-only source excludes include, nested discovery, print templates and procedures");
-    Check(earlyPaths.Select(path => Path.GetFileName(Path.GetDirectoryName(path))).SequenceEqual(["Filter", "Grid", "Dir", "Lookup", "Report"]) &&
+    Check(SourcePaths(primaryResult).SequenceEqual(earlyPaths) && primaryResult.GetProperty("stores").GetArrayLength() == 0 &&
+        primaryResult.GetProperty("file").GetString() == stagedReportPage && earlyPaths[0] == stagedReportPage &&
+        earlyPaths.All(path => Path.GetExtension(path) != ".ent") && earlyPaths.All(expandedPaths.Contains),
+        "Report primary source pins the menu ASPX and remains a subset of expanded source");
+    Check(earlyPaths.Where(path => Path.GetExtension(path) == ".f").Select(path => Path.GetFileName(Path.GetDirectoryName(path)))
+        .SequenceEqual(["Filter", "Grid", "Dir", "Lookup", "Report"]) &&
         expandedPaths.Count(path => Path.GetExtension(path) == ".ent") == 129,
         "Controller source publishes the five direct branches before resolving many shared includes");
-    var printPaths = expandedPaths.Where(path => Path.GetExtension(path) is ".xlsx" or ".rpt" or ".frx").Select(Path.GetFileName).ToArray();
-    Check(printPaths.Length == 3 && printPaths.ToHashSet().SetEquals(["InvoicePrint_01.xlsx", "InvoicePrint_01.rpt", "InvoicePrint_01.frx"]),
-        "Controller source links only declared Excel, Crystal and FastReport templates and deduplicates shared forms");
+    var primaryPrintPaths = earlyPaths.Where(path => Path.GetExtension(path) is ".xlsx" or ".rpt" or ".frx").ToArray();
+    Check(primaryPrintPaths.Length == 3 &&
+        primaryPrintPaths.Select(path => Path.GetRelativePath(stagedTemplates, path).Replace('\\', '/')).ToHashSet()
+            .SetEquals(["Excel/InvoicePrint_01.xlsx", "Rpt/External/InvoicePrint_01.rpt", "Fast/InvoicePrint_01.frx"]) &&
+        expandedPaths.Count(path => Path.GetExtension(path) is ".xlsx" or ".rpt" or ".frx") == 3,
+        "Report primary source resolves only declared Excel, Crystal and FastReport templates including relative paths");
+    using (File.Open(Path.Combine(stagedControllers, "Report", "FixtureReport.f"), FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        var lockedPrimary = JsonSerializer.SerializeToElement(await CallProject("project.controller",
+            new { root = stagedRoot, link = "ReportPage.aspx", sysId = "Other", primaryOnly = true }), Protocol.Json);
+        Check(SourcePaths(lockedPrimary).SequenceEqual(earlyPaths.Except(primaryPrintPaths)),
+            "Locked optional controller data leaves the remaining primary source paths available");
+    }
     Console.WriteLine($"Controller fixture: partial {fastMilliseconds:F1} ms, complete {stagedWatch.Elapsed.TotalMilliseconds:F1} ms.");
     var externalFolder = Path.Combine(stagedControllers, "Filter", "Nested");
     Directory.CreateDirectory(externalFolder);
@@ -741,6 +764,28 @@ await using (var projectTools = new DeveloperTools())
     using (var cancelStage = new CancellationTokenSource())
         await Reject<OperationCanceledException>(() => projectTools.ExecuteAsync("project.controller", stagedPayload, cancelStage.Token,
             new ControllerProgress(_ => cancelStage.Cancel())), "Controller source cancels after publishing the first stage");
+    var voucherGrid = Path.Combine(stagedControllers, "Grid", "FixtureVoucher.xml");
+    var voucherDir = Path.Combine(stagedControllers, "Dir", "FixtureVoucher.xml");
+    var voucherDetail = Path.Combine(stagedControllers, "Dir", "FixtureVoucherDetail.f");
+    var voucherImportForm = Path.Combine(stagedControllers, "Filter", "FixtureVoucherImportImport.xml");
+    var uploadFolder = Directory.CreateDirectory(Path.Combine(stagedTemplates, "Upload")).FullName;
+    var voucherUpload = Path.Combine(uploadFolder, "FixtureVoucherImport.xml");
+    await File.WriteAllTextAsync(voucherGrid, """
+        <!DOCTYPE grid [
+          <!ENTITY TransferID "FixtureVoucherImport">
+          <!ENTITY ExportImportTemplate.UploadController "controller=&TransferID;&amp;form=&TransferID;">
+        ]><grid/>
+        """);
+    await File.WriteAllTextAsync(voucherDir, "<dir><items style='Grid' controller='FixtureVoucherDetail'/></dir>");
+    await File.WriteAllTextAsync(voucherDetail, "<dir/>");
+    await File.WriteAllTextAsync(voucherImportForm, "<filter/>");
+    await File.WriteAllTextAsync(voucherUpload, "<import/>");
+    await File.WriteAllTextAsync(Path.Combine(uploadFolder, "Other.xml"), "<import/>");
+    var voucherResult = JsonSerializer.SerializeToElement(await CallProject("project.controller",
+        new { root = stagedRoot, link = "VoucherPage.aspx", sysId = "Other", primaryOnly = true }), Protocol.Json);
+    Check(SourcePaths(voucherResult).ToHashSet()
+        .SetEquals([stagedVoucherPage, voucherGrid, voucherDir, voucherDetail, voucherUpload, voucherImportForm]),
+        "Voucher primary source resolves grid, detail, import form and upload configuration without unrelated files");
     var createList = new
     {
         root = resourceRoot, template = "fixture.aspx", controller = "CatalogDemo", titleVi = "Danh mục A & B", titleEn = "Catalog demo",
@@ -799,6 +844,16 @@ await using (var projectTools = new DeveloperTools())
     Check(modernFiles.GetProperty("files").EnumerateArray().Select(item => item.GetString())
         .SequenceEqual([Path.Combine(modernDir, "Item.f")]),
         "Controller explorer loads PageMetadata controller files without Main or ASPX");
+    var mixedMain = Directory.CreateDirectory(Path.Combine(modernRoot, "Main")).FullName;
+    var webPage = Path.Combine(mixedMain, "invt.aspx");
+    await File.WriteAllTextAsync(webPage, "<FastBusiness:QueryExtender Controller='Customer'/>");
+    var webSource = JsonSerializer.SerializeToElement(await CallProject("project.controller",
+        new { root = modernRoot, link = "invt.aspx", sysId = "invt", kind = "web", primaryOnly = true }), Protocol.Json);
+    var mobileSource = JsonSerializer.SerializeToElement(await CallProject("project.controller",
+        new { root = modernRoot, link = "invt", sysId = "arkh", kind = "mobile", primaryOnly = true }), Protocol.Json);
+    Check(SourcePaths(webSource).SequenceEqual([webPage, Path.Combine(modernDir, "Customer.f")]) &&
+        SourcePaths(mobileSource).SequenceEqual([Path.Combine(modernDir, "Item.f")]),
+        "Mixed Web and Mobile menus resolve their respective ASPX and PageMetadata source in the same workspace");
     var diagnosticRoot = Directory.CreateDirectory(Path.Combine(root, "controller-diagnostics")).FullName;
     var diagnosticDirectory = Directory.CreateDirectory(Path.Combine(diagnosticRoot, "App_Data", "Controllers", "Dir")).FullName;
     var invalidController = Path.Combine(diagnosticDirectory, "Invalid.xml");
@@ -847,11 +902,63 @@ await using (var projectTools = new DeveloperTools())
     Check(typeof(DeveloperTools).Assembly.GetManifestResourceNames()
         .Contains("LSCode.Infrastructure.StandardCatalogConnection"),
         "Standard catalog connection ships inside LSCode without an FSD Studio source checkout");
+    var copyFixture = Directory.CreateDirectory(Path.Combine(root, "copy-fixture")).FullName;
+    var copySource = Directory.CreateDirectory(Path.Combine(copyFixture, "source")).FullName;
+    var copyDestination = Directory.CreateDirectory(Path.Combine(copyFixture, "destination")).FullName;
+    var copyRelative = Path.Combine("Controllers", "Dir", "Fixture.xml");
+    var copyInput = Path.Combine(copySource, copyRelative);
+    Directory.CreateDirectory(Path.GetDirectoryName(copyInput)!);
+    await File.WriteAllTextAsync(copyInput, "fixture source");
+    var renamedTarget = Path.Combine(copyDestination, "Controllers", "Dir", "FixtureCopy.xml");
+    async Task<JsonElement> CopyCall(string method, object files, string? targetRoot = null) =>
+        JsonSerializer.SerializeToElement(await CallProject($"controller.copy.{method}",
+            new { root = copySource, destination = targetRoot ?? copyDestination, files }), Protocol.Json);
+    static string? CopyStatus(JsonElement rows, int index = 0) => rows[index].GetProperty("status").GetString();
+    var renameCopyFiles = new[] { new { path = copyInput, fileName = "FixtureCopy.xml" } };
+    var copyPreview = await CopyCall("preview", renameCopyFiles);
+    Check(CopyStatus(copyPreview) == "ready" && copyPreview[0].GetProperty("relativePath").GetString() == copyRelative &&
+        copyPreview[0].GetProperty("targetPath").GetString() == renamedTarget && !File.Exists(renamedTarget),
+        "Controller copy previews the renamed destination inside the original relative folder");
+    Check(CopyStatus(await CopyCall("execute", renameCopyFiles)) == "copied" &&
+        await File.ReadAllTextAsync(renamedTarget) == "fixture source", "Controller copy writes a new file");
+    await File.WriteAllTextAsync(renamedTarget, "destination conflict");
+    var firstConflict = await CopyCall("preview", renameCopyFiles);
+    var overwrite = firstConflict[0].GetProperty("overwriteToken").GetString();
+    Check(CopyStatus(firstConflict) == "conflict" && !string.IsNullOrEmpty(overwrite) &&
+        CopyStatus(await CopyCall("execute", renameCopyFiles)) == "skipped" &&
+        await File.ReadAllTextAsync(renamedTarget) == "destination conflict", "Controller copy skips an unconfirmed conflict");
+    await File.WriteAllTextAsync(renamedTarget, "external change");
+    Check(CopyStatus(await CopyCall("execute", new[] { new { path = copyInput, fileName = "FixtureCopy.xml", overwriteToken = overwrite } })) == "skipped" &&
+        await File.ReadAllTextAsync(renamedTarget) == "external change", "Controller copy skips a changed destination despite stale confirmation");
+    overwrite = (await CopyCall("preview", renameCopyFiles))[0].GetProperty("overwriteToken").GetString();
+    Check(CopyStatus(await CopyCall("execute", new[] { new { path = copyInput, fileName = "FixtureCopy.xml", overwriteToken = overwrite } })) == "copied" &&
+        await File.ReadAllTextAsync(renamedTarget) == "fixture source" &&
+        !Directory.EnumerateFiles(copyDestination, ".lscode-*.tmp", SearchOption.AllDirectories).Any(),
+        "Controller copy replaces exactly the confirmed destination and removes temporary files");
+    var invalidCopies = await CopyCall("execute", new[]
+    {
+        new { path = copyInput, fileName = "FixtureCopy.xml" }, new { path = copyInput, fileName = "fixturecopy.XML" },
+        new { path = copyInput, fileName = "../Escape.xml" }, new { path = renamedTarget, fileName = "Outside.xml" },
+        new { path = copyInput, fileName = "NUL.xml" }
+    });
+    Check(invalidCopies.EnumerateArray().All(row => row.GetProperty("status").GetString() == "error") &&
+        CopyStatus(await CopyCall("execute", new[] { new { path = copyInput } }, copySource)) == "error",
+        "Controller copy rejects duplicate paths, traversal, reserved names, out-of-root sources and self-copy");
+    Check(CopyStatus(await CopyCall("preview", renameCopyFiles, Path.Combine(copyFixture, "disconnected"))) == "error" &&
+        CopyStatus(await CopyCall("preview", renameCopyFiles)) == "conflict",
+        "Controller copy reports an unavailable destination by row and can be retried after selecting an available path");
+    var lateConflict = new[] { new { path = copyInput, fileName = "Late.xml" } };
+    Check(CopyStatus(await CopyCall("preview", lateConflict)) == "ready", "Controller copy previews an absent file as ready");
+    var lateTarget = Path.Combine(Path.GetDirectoryName(renamedTarget)!, "Late.xml");
+    await File.WriteAllTextAsync(lateTarget, "external new file");
+    Check(CopyStatus(await CopyCall("execute", lateConflict)) == "skipped" &&
+        await File.ReadAllTextAsync(lateTarget) == "external new file", "Controller copy skips a conflict created after preview");
     var standardFolder = Directory.CreateDirectory(Path.Combine(root, "standard-project")).FullName;
     var oldProfile = ProjectImporter.Create("ABC", "old-server", "old-sys", standardFolder);
     var oldXml = LSCode.Core.XmlTools.Parse(oldProfile.RawXml).Root!;
     oldXml.SetElementValue("ProgramPath", "https://example.test/custom");
     oldXml.SetElementValue("UpdatePath", @"D:\PrivateUpdates");
+    oldXml.SetElementValue("MobilePath", copyDestination);
     oldProfile = oldProfile with { RawXml = oldXml.ToString(System.Xml.Linq.SaveOptions.DisableFormatting) };
     var standardRows = new[] {
         new StandardProjectRow("ABC", "Dự án ABC", "new-server", "new-sys", standardFolder, "", "", "", @"D:\StandardUpdates",
@@ -865,6 +972,7 @@ await using (var projectTools = new DeveloperTools())
         standardPlan.Projects[0].SourcePath == standardFolder &&
         standardPlan.Projects[0].Field("ProgramPath") == "https://abc.test" &&
         standardPlan.Projects[0].Field("UpdatePath") == @"D:\StandardUpdates" &&
+        standardPlan.Projects[0].Field("MobilePath") == copyDestination &&
         standardPlan.Projects[0].Field("Notes") == "Nguồn chuẩn" &&
         standardPlan.Projects[0].Field("Fsd_s9") == "custom-source",
         "Bulk sync matches ma_da, applies authoritative fields and retains all source metadata");
@@ -936,7 +1044,7 @@ await using (var projectTools = new DeveloperTools())
     Check(details.GetProperty("updatePath").GetString() == @"\\172.168.5.14\CustomerUpdate\ERP startup fixture\update\",
         "Project sync saves the default update folder");
     var created = (ProjectInfo)(await CallProject("project.create", new { code = "TMP", title = "Temporary profile", version = "SP30",
-        active = true, server = ".", database = "Test", webSourcePath = root, webProgramPath = @"D:\WebProgram",
+        active = true, server = ".", database = "Test", webSourcePath = root, webProgramPath = @"D:\WebProgram", mobilePath = copyDestination,
         winSourcePath = @"D:\WinSource", winProgramPath = @"D:\WinProgram", webHost1 = "https://tmp.test",
         webHost2 = "http://tmp.local", updatePath = @"D:\Updates", authentication = "sql", user = "fixture-user",
         password = "fixture-secret", defaultUser = "ABC", listAllData = "1", sortOrder = "12", homeUpdateCode = "TMP_HOME", notes = "Fixture notes" }))!;
@@ -946,6 +1054,8 @@ await using (var projectTools = new DeveloperTools())
     await CallProject("project.export.file", new { path = profileExportPath });
     var profileExport = await File.ReadAllTextAsync(profileExportPath);
     Check(created.Code == "TMP" && created.Title == "Temporary profile" && created.ProgramPath == @"D:\WebProgram" &&
+        created.MobilePath == copyDestination && createdDetails.GetProperty("mobilePath").GetString() == copyDestination &&
+        ProjectImporter.Read(profileExport).Single(p => p.Name == "TMP").Field("MobilePath") == copyDestination &&
         createdDetails.GetProperty("version").GetString() == "SP30" &&
         createdDetails.GetProperty("webHost1").GetString() == "https://tmp.test" &&
         createdDetails.GetProperty("homeUpdateCode").GetString() == "TMP_HOME" &&
@@ -1006,6 +1116,25 @@ await using (var projectTools = new DeveloperTools())
         "Source Collection groups saved project source paths by project version");
     await Reject<InvalidOperationException>(() => CallProject("project.create", new { name = created.Name, server = ".", database = "Test", sourcePath = root }),
         "Duplicate project creation is rejected");
+    var editedMobilePath = Path.Combine(copyFixture, "destination-mobile");
+    var editedCopyProfile = (ProjectInfo)(await CallProject("project.update", new
+    {
+        id = created.Id, code = created.Code, title = created.Title, server = ".", database = "Test", sourcePath = root,
+        mobilePath = editedMobilePath
+    }))!;
+    var legacyCopyEdit = (ProjectInfo)(await CallProject("project.update", new
+    {
+        id = created.Id, code = created.Code, title = created.Title, server = ".", database = "Test", sourcePath = root
+    }))!;
+    var oldCatalogProject = ProjectImporter.Create(created.Code, ".", "Test", root);
+    var legacyImportPath = Path.Combine(copyFixture, "legacy-catalog.xml");
+    ProjectImporter.ExportFile([oldCatalogProject], legacyImportPath);
+    var legacyCopyImport = JsonSerializer.SerializeToElement(await CallProject("project.import.applyFile",
+        new { path = legacyImportPath, overwrite = true }), Protocol.Json);
+    Check(editedCopyProfile.MobilePath == editedMobilePath && legacyCopyEdit.MobilePath == editedMobilePath &&
+        legacyCopyImport.GetProperty("projects").EnumerateArray().Select(p => p.Deserialize<ProjectInfo>(Protocol.Json)!)
+            .Single(p => p.Id == created.Id).MobilePath == editedMobilePath,
+        "Editing Mobile path persists it through older clients and profile catalog imports");
     await CallProject("project.delete", new { id = created.Id });
     Check(((ProjectInfo[])(await CallProject("project.list", new { }))!).All(p => p.Id != created.Id) && Directory.Exists(root),
         "Deleting a project removes only its catalog profile");

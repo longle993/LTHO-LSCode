@@ -1,11 +1,27 @@
 # Kế hoạch và nghiệm thu
 
+## Source chính theo FCode và sao chép file — 10/12/2026
+
+- [ ] **Senior dev — Đối chiếu FCode.** Dùng danh sách đường dẫn tương đối từ menu chứng từ, báo cáo và Mobile để dựng fixture có ASPX, controller, mẫu Excel/Crystal, mẫu nhập và file cùng tên không liên quan. Đối chiếu quy tắc tìm mặc định từ `urMainWCommand`, `urMainDvCommand`, `urFileLookup` và `SearchSource`. Giữ riêng những quy tắc chưa thể xác nhận từ chuỗi đã làm rối và kết quả mẫu.
+  - Đã đối chiếu tĩnh và dùng fixture chứng từ, báo cáo, Mobile. Còn đối chiếu danh sách file thực tế trên FCode, nhất là với hồ sơ tách riêng thư mục nguồn Mobile.
+- [x] **Senior dev — Tải cây controller.** Dò vị trí quy ước và tham chiếu xác định được ở đợt chính. Dùng chỉ mục cho đợt mở rộng, loại trùng theo đường dẫn và hủy lượt cũ khi đổi menu hoặc dự án. Menu Web/Mobile có định danh riêng. Lưu loại menu của yêu cầu Generate Update.
+- [x] **Senior dev — Chọn file và xem trước đích.** Chọn theo file hoặc thư mục trong controller đang mở. Đổi dự án, đường dẫn hoặc tên file sẽ cập nhật bản xem trước. Hồ sơ giữ đường dẫn đích Mobile qua chỉnh sửa, nhập và đồng bộ.
+- [x] **Senior dev — Ghi file.** Giữ thư mục tương đối. Kiểm tra tên đích, xung đột, đường dẫn thư mục và xác nhận ghi đè. Fixture kiểm tra lỗi đích không khả dụng và chạy lại. Kết quả báo từng dòng.
+- [x] **Reviewer — Nghiệm thu fixture và phản hồi.** Đối chiếu mã với đặc tả, chỉnh nhận diện mẫu nhập và lưu danh tính Mobile. Chạy lại kiểm tra đổi menu, giữ checkbox, thao tác bàn phím, đích Web/Mobile, đổi tên và ghi đè.
+- [x] **Bàn giao bản thử.** Publish Windows x64 vào `artifacts/publish-webview/source-fcode-copy`. Đạt 169 kiểm tra Core, 189 kiểm tra WebView, sáu bộ Playwright và 13 kiểm tra smoke từ EXE. Đã cập nhật hướng dẫn sử dụng.
+
 ## Mở source ERP theo hai đợt
 
 - [x] Đặt file source chính trên các nhánh controller. Chỉ dò include, controller con và mẫu in khi bấm **Tìm thêm** ở cuối cây. Hiện kết quả bổ sung trong mục riêng và cung cấp cùng thao tác trong Generate Update.
 - [x] Kiểm tra bản Windows x64 trong `artifacts/publish-webview/source-tim-them`. Đạt 169 kiểm tra Core, 176 kiểm tra WebView, 13 kiểm tra từ EXE đã publish và bốn bộ Playwright cho cây source, chẩn đoán, Generate Update và menu.
 - [x] Đo đối chiếu lượt dò cũ và mới trên báo cáo mẫu qua SMB. Tách thời gian có nhóm file đầu tiên và thời gian trả cây đầy đủ.
 - [x] Hiển thị nhóm chính sớm, hủy lượt dò cũ, bổ sung mẫu in theo XML và làm mới chỉ mục theo phiên. Thêm fixture có 128 include dùng chung và ba loại mẫu in.
+- [x] Build và publish Windows x64. Đạt 169 kiểm tra Core, 175 kiểm tra WebView, Playwright cho cây theo hai đợt, chẩn đoán, Generate Update và theme, cùng 13/13 kiểm tra trực tiếp từ EXE.
+
+## Tranh gốc và chuyển động Giáng sinh — 09/12/2026
+
+- [x] Tách cây thông, chữ Merry Christmas và nhóm nhân vật từ tranh gốc. Tách nhà và xe tuần lộc từ tranh làng tuyết. Thêm chuyển động rơi, xoay cho bông tuyết và nhịp sáng nhẹ cho dây đèn.
+- [x] Playwright kiểm tra từ thư mục publish ở desktop và 375 px, gồm các lớp ảnh và trạng thái tĩnh. Đối chiếu hash hai ảnh gốc trong bản Windows và chạy trực tiếp EXE với hồ sơ Giáng sinh mẫu, đạt 13/13 kiểm tra WebView2.
 
 ## Theme Giáng sinh xanh băng theo ảnh mẫu — 09/12/2026
 

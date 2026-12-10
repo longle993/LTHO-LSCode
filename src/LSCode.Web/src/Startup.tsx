@@ -10,8 +10,10 @@ const App = lazy(load);
 function StartupSplash({ label, particles = true, christmas = false }: { label: string; particles?: boolean; christmas?: boolean }) {
   return (
     <div className="startup-splash before:animate-studio-layer after:animate-studio-layer motion-reduce:before:animate-none motion-reduce:after:animate-none" role="status">
-      {christmas && <ChristmasScene />}
-      {particles && (christmas ? <ChristmasSnow /> : <WelcomeFlow startup />)}
+      {christmas ? <>
+        <ChristmasScene />
+        <ChristmasSnow animate={particles} />
+      </> : particles && <WelcomeFlow startup />}
       <div className="startup-lockup animate-studio-enter motion-reduce:animate-none">
         <div className="startup-brand">
           <StudioLogo christmas={christmas} />

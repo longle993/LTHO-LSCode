@@ -73,7 +73,8 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
         var programPath = new[] { Field("WebProgramPath"), Field("WinProgramPath"), Field("ProgramPath"), Field("SourcePath") }
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
         return new(p.Id, p.Name, Field("servername"), Field("df_Database"), Field("SourcePath"),
-            code, title, programPath, Field("IsActive") is not ("0" or "false" or "False"));
+            code, title, programPath, Field("IsActive") is not ("0" or "false" or "False"))
+        { MobilePath = Field("MobilePath").Trim() };
     }
     private static string Identifier(string name) =>
         string.IsNullOrWhiteSpace(name) || name.Length > 128 || name.Contains('\0')
@@ -139,6 +140,8 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 ("Fsd_web_host1", webHost1), ("Fsd_web_host2", webHost2), ("Fsd_dir_update", S("updatePath")),
                 ("Fsd_ten_server", S("server")), ("Fsd_xuser", S("user")), ("Fsd_db_sys", S("database")),
                 ("Fsd_ghi_chu", S("notes")), ("Fsd_status", active ? "1" : "0") }) Set(pair.Xml, pair.Value);
+            if (p.TryGetProperty("mobilePath", out var mobilePath) && mobilePath.ValueKind == JsonValueKind.String)
+                Set("MobilePath", mobilePath.GetString()!.Trim());
             var password = S("password");
             if (password.Length > 0 || !keepPassword) Set("Password", password);
             return seed with { Name = code, RawXml = xml.ToString(SaveOptions.DisableFormatting) };
@@ -231,6 +234,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     title = Detail("StandardProjectTitle"), version = Detail("ProjectVersion"),
                     active = Detail("IsActive") is not ("0" or "false" or "False"),
                     winProgramPath = Detail("WinProgramPath"), webProgramPath = Detail("WebProgramPath"),
+                    mobilePath = Detail("MobilePath"),
                     winSourcePath = Detail("WinSourcePath"), webSourcePath = Detail("WebSourcePath"),
                     webHost1 = Detail("WebHost1"), webHost2 = Detail("WebHost2"), updatePath = UpdatePath(detail),
                     server = Detail("servername"), authentication = Detail("Authentication"), user = Detail("User"),
@@ -739,8 +743,13 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 ProjectDatabase.InvalidateCommands(menuTarget);
                 return savedMenu;
             case "project.employeeTabs": return await ProjectDatabase.EmployeeFunctionTabsAsync(Target(p), ct);
+            case "controller.copy.preview":
+            case "controller.copy.execute":
+                var copyFiles = p.GetProperty("files").Deserialize<SourceCollection.CopyFile[]>(Json) ?? [];
+                return await Task.Run(() => SourceCollection.CopyControllerAsync(S("root"), S("destination"),
+                    copyFiles, method == "controller.copy.execute", ct), ct);
             case "project.controller":
-                return controllerSources.Find(S("root"), S("link"), S("sysId"), progress, ct, B("primaryOnly"));
+                return controllerSources.Find(S("root"), S("link"), S("sysId"), progress, ct, B("primaryOnly"), S("kind") == "mobile");
             case "project.controller.invalidate":
                 controllerSources.Invalidate(S("root"));
                 return true;

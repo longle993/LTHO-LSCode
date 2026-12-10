@@ -8,7 +8,10 @@ namespace LSCode.Infrastructure;
 
 public sealed record AdvanceNoteItem(string Id, string Title, string Status, string Details,
     string MenuId, string MenuCaption, string SysId, string Link, string[] SourceFiles, DateTimeOffset UpdatedAt,
-    Dictionary<string, AdvanceNoteSql>? Sql = null);
+    Dictionary<string, AdvanceNoteSql>? Sql = null)
+{
+    public string? MenuKind { get; init; }
+}
 
 public sealed record AdvanceNoteSql(string Objects, string Data, string TopScript);
 
@@ -96,7 +99,10 @@ public static class AdvanceNoteStore
             DateTimeOffset.TryParse(updatedText, out var updatedAt) ? updatedAt : DateTimeOffset.MinValue,
             element.Elements("database").ToDictionary(db => (string?)db.Attribute("name") ?? "App",
                 db => new AdvanceNoteSql(db.Element("objects")?.Value ?? "", db.Element("data")?.Value ?? "",
-                    db.Element("topScript")?.Value ?? "")));
+                    db.Element("topScript")?.Value ?? "")))
+        {
+            MenuKind = ValidMenuKind((string?)element.Attribute("menuKind"))
+        };
     }
 
     private static XElement WriteItem(AdvanceNoteItem item) => new("request",
@@ -104,6 +110,7 @@ public static class AdvanceNoteStore
         new XAttribute("updatedAt", item.UpdatedAt.ToUniversalTime().ToString("O")),
         Attribute("menuId", item.MenuId), Attribute("menuCaption", item.MenuCaption),
         Attribute("sysId", item.SysId), Attribute("link", item.Link),
+        Attribute("menuKind", ValidMenuKind(item.MenuKind) ?? ""),
         new XElement("title", item.Title), new XElement("details", item.Details),
         item.Sql?.Select(pair => new XElement("database", new XAttribute("name", pair.Key),
             new XElement("objects", pair.Value.Objects), new XElement("data", pair.Value.Data),
@@ -112,6 +119,7 @@ public static class AdvanceNoteStore
             .Select(path => new XElement("file", new XAttribute("path", path)))));
 
     private static XAttribute? Attribute(string name, string value) => value.Length == 0 ? null : new(name, value);
+    private static string? ValidMenuKind(string? value) => value is "web" or "mobile" ? value : null;
 
     private static void ValidateItems(IReadOnlyCollection<AdvanceNoteItem> items)
     {

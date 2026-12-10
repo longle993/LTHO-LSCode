@@ -221,7 +221,7 @@ Phạm vi: `MenuEditor.NextCommandId` trong `src/LSCode.Infrastructure/MenuEdito
 - Mở bảng lệnh từ ô **Tìm file, lệnh và công cụ…** trên thanh tiêu đề hoặc bằng `Ctrl+Shift+P`. Bấm đường dẫn trên thanh dự án để mở thư mục hiện tại. Dùng nút **Sao chép đường dẫn thư mục** hoặc nhấp chuột phải trên đường dẫn để sao chép. **Mở thư mục** chọn một thư mục khác.
 - Mở **Thao tác dự án** để **Làm mới web.config** hoặc xem trước các tệp cần xóa trong **Structure/App**. LSCode chỉ xóa sau khi bạn xác nhận.
 - Chọn **Cài đặt → Giao diện → Theme → Giáng sinh** rồi **Lưu cài đặt**. Mục **Màu nút tùy chỉnh** mở phần xem trước, chỉnh và đặt lại màu cho theme đang chọn.
-- Theme Giáng sinh dùng nền xanh băng. Màn chào có cây thông và người tuyết, thanh tiêu đề có dây đèn neon và mũ Noel trên logo. Thanh trạng thái có làng tuyết và xe tuần lộc giữa thông tin kết nối và vị trí dòng/cột. Bỏ chọn **Hiệu ứng hạt** hoặc bật giảm chuyển động để dừng tuyết rơi và giữ xe tuần lộc đứng yên.
+- Theme Giáng sinh dùng nền xanh băng. Cây thông, chữ Merry Christmas, các nhân vật, căn nhà và xe tuần lộc được tách từ hai tranh gốc. Bông tuyết rơi và xoay. Bỏ chọn **Hiệu ứng hạt** hoặc bật giảm chuyển động của Windows để cố định bông tuyết, dây đèn và xe tuần lộc.
 
 ## Thanh công cụ, đóng nhóm file và SQL Debug / Watch (15/11/2026)
 
@@ -333,9 +333,16 @@ Chọn menu trong **Chức năng ERP** chỉ tải cây controller vào File. �
 
 ### Cây File theo hai đợt
 
-- Nhấp đúp chức năng ERP để thấy file source chính trên cùng, sau đó là các nhánh **Filter, Grid, Dir, Lookup, Report** có file trực tiếp. Có thể mở ngay file đã hiện. Bấm **Tìm thêm** ở cuối cây để dò include, controller con và mẫu in. Các file mới nằm ở mục **Source tìm thêm** dưới các nhánh chính.
+- Nhấp đúp chức năng ERP để thấy file chính trên cùng. Các nhánh controller, mẫu nhập và mẫu in xác định được từ tham chiếu trực tiếp cũng nằm trong nhóm chính. Bấm **Tìm thêm** ở cuối cây để dò thêm include, controller con và mẫu liên quan. Các đường dẫn mới nằm trong mục **Source tìm thêm**.
 - Dùng **Tải lại** khi có file thêm hoặc đổi tên từ bên ngoài LSCode. Đổi sang chức năng khác sẽ dừng lượt dò trước và giữ tab đã mở.
-- Mẫu khai báo trong XML báo cáo xuất hiện dưới nhánh **Templates** trong **Source tìm thêm**. Bấm mẫu để mở bằng ứng dụng Windows tương ứng. Nếu chưa có liên kết ứng dụng, LSCode hiện vị trí file trong Explorer. Với yêu cầu liên kết một chức năng, bấm **Tìm thêm** ngay trong Generate Update để dò đủ source trước khi tạo gói.
+- Bấm mẫu dưới **Templates** để mở bằng ứng dụng Windows tương ứng. Nếu chưa có liên kết ứng dụng, LSCode hiện vị trí file trong Explorer. Với yêu cầu liên kết một chức năng, bấm **Tìm thêm** ngay trong Generate Update để dò đủ source trước khi tạo gói.
+
+### Sao chép file từ cây controller
+
+1. Bấm **Chọn** ở cuối cây rồi tick file hoặc thư mục cần sao chép. Có thể dùng phím Tab để tới checkbox và phím Space để đánh dấu. Nếu bấm **Tìm thêm**, các file vừa tìm được sẽ để trống checkbox.
+2. Bấm **Sao chép N file…**. Chọn dự án đích để gợi ý thư mục chương trình. Bật **Đường dẫn Mobile** để dùng đích Mobile của dự án, hoặc bấm **Duyệt…** để chọn một thư mục khác.
+3. Kiểm tra từng đường dẫn đích trong bảng. Có thể đổi tên từng file. Các thư mục tương đối dưới thư mục đích giữ theo cấu trúc nguồn.
+4. Mặc định, file đã tồn tại ở đích sẽ được bỏ qua. Đánh dấu **Ghi đè** ở từng dòng cần thay thế, rồi bấm **Sao chép**. Xem trạng thái sao chép, bỏ qua hoặc lỗi ở bảng kết quả.
 
 ### Check Mail
 

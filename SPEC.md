@@ -1,5 +1,13 @@
 # Mục tiêu LSCode
 
+## Source chính theo FCode và sao chép file — đặc tả đã chốt 10/12/2026
+
+- Khi nhấp đúp chức năng ERP, cây **File** ghim file chính lên đầu nếu xác định được. Nhóm **Source chính** dùng quy tắc tìm mặc định của FCode đã đối chiếu, gồm controller và mẫu in hoặc mẫu nhập được tham chiếu. File xuất hiện có thể mở ngay. Các quy tắc còn chưa xác minh được bằng mã FCode cần đối chiếu bằng danh sách file thực tế từ bộ menu mẫu.
+- **Tìm thêm** ở cuối cây chạy bộ dò mở rộng hiện tại của LSCode. Phần bổ sung chỉ hiển thị các đường dẫn chưa có trong nhóm chính. Đổi chức năng hoặc dự án hủy lượt dò cũ và giữ các tab đã mở.
+- **Chọn** cạnh **Tìm thêm** bật chế độ checkbox cho file và thư mục của controller đang mở. Chọn một thư mục áp dụng cho các file đã tải bên dưới thư mục đó. Checkbox thư mục có trạng thái chọn một phần. Kết quả tải thêm giữ các mục đã chọn và không tự đánh dấu file mới. Lệnh **Sao chép N file…** chỉ lấy các file đã đánh dấu trong hai nhóm của controller đó.
+- Hộp thoại **Sao chép file** chọn dự án đích theo mã dự án, gợi ý đường dẫn từ hồ sơ, có tùy chọn **Đường dẫn Mobile** và nút **Duyệt…** để chọn thư mục khác. **Đường dẫn Mobile** chỉ đổi đích. Hồ sơ thiếu đường dẫn Mobile cho phép chọn đích thủ công. Bảng xem trước hiển thị thư mục tương đối, tên nguồn, phần mở rộng và đường dẫn đích. Có thể sửa tên file đích trên từng dòng trong cùng thư mục tương đối.
+- Mặc định bỏ qua file đích đã tồn tại và hiển thị xung đột trước khi sao chép. Ghi đè chỉ áp dụng cho các file người dùng đã chọn xác nhận. Kiểm tra lại vị trí nguồn và đích trước khi ghi. Báo trạng thái sao chép, bỏ qua hoặc lỗi cho từng file.
+
 ## Mở source ERP theo hai đợt
 
 - Cây File đặt file source chính trên cùng, rồi đến các nhánh có file trực tiếp trong **Filter → Grid → Dir → Lookup → Report**. File đã hiện mở được ngay. Nút **Tìm thêm** nằm cuối cây. Khi bấm nút, LSCode dò controller con, include và mẫu in rồi bổ sung trong mục **Source tìm thêm** phía dưới các nhánh chính.
@@ -12,9 +20,9 @@
 - Thanh tìm kiếm trên cùng là điểm mở bảng lệnh. Giữ phím tắt `Ctrl+Shift+P` và tên truy cập cho nút tìm kiếm khi giao diện thu hẹp. Thanh dự án ưu tiên tên dự án và thao tác mở thư mục. Đường dẫn dài rút gọn trong phần còn lại và vẫn mở hoặc sao chép được.
 - **Thao tác dự án** chứa **Làm mới web.config** và **Xóa Structure/App**. Có thể mở bằng bàn phím, thoát bằng Esc hoặc khi rời menu. Giữ trạng thái vô hiệu khi chưa chọn dự án hoặc đang xử lý, cùng bước xác nhận trước khi xóa.
 - Trong **Cài đặt → Giao diện**, chọn theme, màu nhấn và hiệu ứng hạt trên màn chính. Gói bảng màu chi tiết vào mục **Màu nút tùy chỉnh**, mặc định thu gọn. Cảnh báo tương phản vẫn đọc được khi thu gọn và lưu tiếp tục kiểm tra tương phản.
-- **Giáng sinh** là theme tùy chọn của WebView, dùng nền xanh băng và màu tuyết theo ảnh mẫu. Màn chào có cây thông, người tuyết và tuyết rơi. Thanh tiêu đề có dây đèn neon và tuyết nhẹ. Logo ở màn chào dự án, khởi động có thông tin theme và thanh tiêu đề có mũ Noel. Tắt **Hiệu ứng hạt** hoặc bật giảm chuyển động sẽ dừng tuyết rơi và giữ đồ trang trí tĩnh.
+- **Giáng sinh** là theme tùy chọn của WebView, dùng nền xanh băng. Màn chào tách cây thông, chữ **Merry Christmas** và nhóm nhân vật từ ảnh gốc thành các lớp trên nền. Bông tuyết rơi và xoay, dây đèn neon sáng dịu theo nhịp. Logo ở màn chào dự án, khởi động có thông tin theme và thanh tiêu đề có mũ Noel. Tắt **Hiệu ứng hạt** hoặc bật giảm chuyển động để bông tuyết, đèn và xe tuần lộc giữ trạng thái tĩnh.
 - Có thể chọn theme Giáng sinh trong Cài đặt hoặc qua nút đổi theme. Lưu lựa chọn và bảng màu nút theo theme qua lần mở lại. Monaco dùng bảng cú pháp sáng trên nền xanh rất nhạt. Đổi sang theme khác sẽ gỡ trang trí theo mùa.
-- Thanh trạng thái có làng tuyết và xe tuần lộc chạy ngang giữa thông tin kết nối và vị trí dòng/cột. Hai thông tin vẫn đọc được ở cửa sổ hẹp. Tắt **Hiệu ứng hạt** hoặc bật giảm chuyển động giữ xe ở trạng thái tĩnh.
+- Thanh trạng thái có các căn nhà và xe tuần lộc tách từ ảnh làng tuyết do người dùng cung cấp. Xe chạy ngang giữa thông tin kết nối và vị trí dòng/cột. Hai thông tin vẫn đọc được ở cửa sổ hẹp. Tắt **Hiệu ứng hạt** hoặc bật giảm chuyển động giữ xe ở trạng thái tĩnh.
 
 ## Hiệu ứng nền màn chào và khởi động
 

@@ -10,6 +10,7 @@ export type AdvanceNoteMenu = {
   sysId: string;
   link: string;
   menuType?: string;
+  menuKind?: "web" | "mobile";
   sequence?: number;
 };
 
@@ -28,6 +29,7 @@ type AdvanceNoteItem = {
   details: string;
   menuId: string;
   menuCaption: string;
+  menuKind?: "web" | "mobile";
   sysId: string;
   link: string;
   sourceFiles: string[];
@@ -38,6 +40,7 @@ type AdvanceNoteItem = {
 type AdvanceNoteDocument = { projectId: string; items: AdvanceNoteItem[]; filePath: string };
 type SourceGroup = {
   link: string; sysId?: string; files: string[]; stores: string[]; menuType?: string; primaryFile: string;
+  kind?: "web" | "mobile";
   state: "primary-loading" | "primary" | "loading" | "ready" | "incomplete";
 };
 type UpdateResult = { outputPath: string; fileCount: number; scriptFiles: string[] };
@@ -242,16 +245,19 @@ export function AdvanceNote({
 
   useEffect(() => {
     if (!activeMenu || !selected) return;
-    update({ menuId: activeMenu.id, menuCaption: activeMenu.caption, sysId: activeMenu.sysId, link: activeMenu.link });
+    update({ menuId: activeMenu.id, menuCaption: activeMenu.caption, menuKind: activeMenu.menuKind,
+      sysId: activeMenu.sysId, link: activeMenu.link });
     setSourceQuery("");
     setAppliedSourceQuery("");
     setPendingFiles([]);
   }, [activeMenu?.sequence]);
 
   const sourceMatches = !!selected && !!source &&
+    ((selected.menuKind ?? "web") === (source.kind ?? "web")) &&
     ((selected.sysId && selected.sysId.toLowerCase() === source.sysId?.toLowerCase()) ||
       (selected.link && selected.link.toLowerCase() === source.link.toLowerCase()));
-  const sourceIncomplete = Boolean(selected?.link && (!sourceMatches || source?.state !== "ready"));
+  const hasMenu = !!(selected?.link || selected?.sysId);
+  const sourceIncomplete = hasMenu && (!sourceMatches || source?.state !== "ready");
   const sourceFiles = sourceMatches ? source!.files : [];
   const sourceStores = sourceMatches && !/^[DV]$/i.test(source!.menuType ?? "") ? source!.stores : [];
   const sourceNeedle = key(appliedSourceQuery.trim());
@@ -376,8 +382,9 @@ export function AdvanceNote({
     <section className="advance-note-source" aria-label="Source ERP">
         <div className="advance-note-source-header">
           <div><strong>Source ERP</strong><small>{selected?.menuCaption || "Nhấn đúp menu ERP để nạp cây file"}</small></div>
-          {selected?.link && !sourceMatches && <Button variant="ghost" onClick={() => onLoadMenu({
+          {selected && hasMenu && !sourceMatches && <Button variant="ghost" onClick={() => onLoadMenu({
             id: selected.menuId, caption: selected.menuCaption, sysId: selected.sysId, link: selected.link,
+            menuKind: selected.menuKind,
           })}>Tải cây</Button>}
           <label className="advance-note-select-all" title="Chọn tất cả file trong cây hiện tại">
             <input type="checkbox" aria-label="Chọn tất cả file trong cây hiện tại"

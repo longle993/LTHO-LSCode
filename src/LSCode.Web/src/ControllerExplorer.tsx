@@ -41,12 +41,14 @@ export const folderKind = (name: string) =>
 
 export default function ControllerExplorer({
   root, files, activePath, onOpen, onCopy, onReveal, onDuplicate, onRename, onSourceCollection, onDelete,
-  selectedFiles, onToggleFile, problemsByPath, pinnedFile,
+  selectedFiles, onToggleFile, onToggleFiles, selectionFiles, problemsByPath, pinnedFile,
   emptyMessage = "Mở một chức năng ERP để xem file của controller.",
 }: {
   root: string;
   selectedFiles?: string[];
   onToggleFile?: (path: string, checked: boolean) => void;
+  onToggleFiles?: (paths: string[], checked: boolean) => void;
+  selectionFiles?: string[];
   problemsByPath?: ReadonlyMap<string, readonly EditorDiagnostic[]>;
   files?: string[];
   pinnedFile?: string;
@@ -152,7 +154,7 @@ export default function ControllerExplorer({
       const errors = (normalizedProblems.get(pathKey(item.path)) ?? [])
         .filter(problem => problem.severity === "error");
       const firstError = errors[0];
-      return <button
+      const row = <button
         key={item.path}
         className={"tree-row" + (firstError ? " controller-file-error" : "")}
         aria-current={item.path.toLowerCase() === activePath?.toLowerCase() ? "page" : undefined}
@@ -162,20 +164,30 @@ export default function ControllerExplorer({
         {...actions(item)}
         title={item.path}
         onClick={() => onOpen ? onOpen(item.path) : onToggleFile?.(item.path, !checkedPaths.has(pathKey(item.path)))}
-      >{onToggleFile && <input type="checkbox" aria-label={"Chọn " + item.name}
-        checked={checkedPaths.has(pathKey(item.path))}
-        onClick={event => event.stopPropagation()}
-        onChange={event => onToggleFile(item.path, event.target.checked)} />}
-        <FileIcon path={item.path} /><span className="controller-file-name">{item.name}</span>
+      ><FileIcon path={item.path} /><span className="controller-file-name">{item.name}</span>
         {firstError && <span className="controller-file-problem-badge" aria-label={`${errors.length} lỗi`}>
           <CircleAlert size={13} aria-hidden="true" /><span>{errors.length}</span>
         </span>}
       </button>;
+      return onToggleFile ? <div key={item.path} className="controller-check-row">
+        <input type="checkbox" aria-label={"Chọn " + item.name} title={item.path}
+          checked={checkedPaths.has(pathKey(item.path))}
+          onChange={event => onToggleFile(item.path, event.target.checked)} />
+        {row}
+      </div> : row;
     }
     const category = folderKind(item.name);
     const kind = category === "folder" ? inheritedKind : category;
     const open = !collapsed.has(item.path);
+    const descendants = onToggleFiles ? (selectionFiles ?? files ?? []).filter(file => pathIsWithin(file, item.path)) : [];
+    const checkedCount = descendants.filter(file => checkedPaths.has(pathKey(file))).length;
+    const folderChecked = descendants.length > 0 && checkedCount === descendants.length;
     return <div key={item.path} className={"controller-folder category-" + kind} data-category={kind}>
+      <div className={onToggleFiles ? "controller-check-row" : undefined}>
+      {onToggleFiles && <input type="checkbox" aria-label={"Chọn " + item.name} title={item.path}
+        checked={folderChecked}
+        ref={input => { if (input) input.indeterminate = checkedCount > 0 && !folderChecked; }}
+        onChange={event => onToggleFiles(descendants, event.target.checked)} />}
       <button
         className={"tree-row folder-row " + (category !== "folder" ? "category-heading" : "")}
         aria-expanded={open}
@@ -192,6 +204,7 @@ export default function ControllerExplorer({
         <span className="folder-chevron">{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
         <Folder size={15} className="folder-icon" /><span>{item.name}</span>
       </button>
+      </div>
       {open && <div className="tree-children">{tree(item.path, kind)}</div>}
     </div>;
   }

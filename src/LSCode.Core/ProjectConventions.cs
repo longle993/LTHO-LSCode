@@ -56,9 +56,12 @@ public static class ProjectConventions
         }
         return null;
     }
-    public static string? ControllerFromPageMetadata(string root, string sysId, string link = "")
+    public static string? ControllerFromPageMetadata(string root, string sysId, string link = "") =>
+        ControllerFromPageMetadata(root, sysId, link, allowWithMain: false);
+
+    public static string? ControllerFromPageMetadata(string root, string sysId, string link, bool allowWithMain)
     {
-        if (Directory.Exists(Path.Combine(root, "Main"))) return null;
+        if (!allowWithMain && Directory.Exists(Path.Combine(root, "Main"))) return null;
         var pageId = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(link.Split('?', '#')[0]));
         if (string.IsNullOrWhiteSpace(pageId) && string.IsNullOrWhiteSpace(sysId)) return null;
         var path = new[] { "AppData", "App_Data" }

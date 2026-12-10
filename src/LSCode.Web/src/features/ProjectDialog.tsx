@@ -9,7 +9,7 @@ import { LoadingLine } from "../LoadingLine";
 type Mode = "list" | "create" | "edit" | "delete" | "sync-user" | "import";
 type Profile = {
   code: string; title: string; version: string; active: boolean;
-  winProgramPath: string; webProgramPath: string; winSourcePath: string; webSourcePath: string;
+  winProgramPath: string; webProgramPath: string; winSourcePath: string; webSourcePath: string; mobilePath: string;
   webHost1: string; webHost2: string; updatePath: string; server: string;
   authentication: string; user: string; password: string; database: string; defaultUser: string;
   listAllData: string; sortOrder: string; homeUpdateCode: string; notes: string;
@@ -22,7 +22,7 @@ type ExportResult = { path: string; projectCount: number; byteCount: number };
 const pageSize = 50;
 const emptyProfile = (): Profile => ({
   code: "", title: "", version: "", active: true,
-  winProgramPath: "", webProgramPath: "", winSourcePath: "", webSourcePath: "",
+  winProgramPath: "", webProgramPath: "", winSourcePath: "", webSourcePath: "", mobilePath: "",
   webHost1: "", webHost2: "", updatePath: "", server: ".", authentication: "sql",
   user: "", password: "", database: "", defaultUser: "ABC", listAllData: "",
   sortOrder: "9999", homeUpdateCode: "", notes: "",
@@ -248,6 +248,7 @@ function ProjectProfileForm({ profile, update, busy, editing, metadata, onChoose
         onChange={event => update("active", event.target.checked)} /> Còn sử dụng</label></div></fieldset>
     <fieldset><legend>Đường dẫn</legend><div className="profile-grid">{field("winProgramPath", "Đường dẫn chương trình WinForms")}
       {field("webProgramPath", "Đường dẫn chương trình web")}{field("winSourcePath", "Source WinForms")}{field("webSourcePath", "Source web")}
+      {field("mobilePath", "Đường dẫn Mobile")}
       {field("webHost1", "Web Host 1")}{field("webHost2", "Web Host 2")}{field("updatePath", "Đường dẫn update")}
       {field("homeUpdateCode", "Mã dự án update ở nhà")}</div><Button type="button" onClick={onChooseFolder}>Chọn thư mục source web</Button></fieldset>
     <fieldset><legend>Kết nối</legend><div className="profile-grid">{field("server", "Server")}<label>Loại kết nối

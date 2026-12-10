@@ -13,6 +13,7 @@
 | [src/](src/) | Mã Web, host Desktop, Contracts, Domain, Application, Infrastructure, Core, Shell, TraceHost và Dynamic Template Studio. Tra điểm vào theo [bản đồ kiến trúc](contexte/kien-truc.md). |
 | [SqlTraceStream.cs](src/LSCode.Infrastructure/SqlTraceStream.cs) | Bộ thu SQL Trace tích hợp cho Profiler khi thiếu SSMS. |
 | [ControllerSourceDiscovery.cs](src/LSCode.Infrastructure/ControllerSourceDiscovery.cs) | Tìm source ERP theo hai đợt, giữ chỉ mục theo phiên và xác định mẫu in khai báo trong XML báo cáo. |
+| [CopyControllerFilesDialog.tsx](src/LSCode.Web/src/features/CopyControllerFilesDialog.tsx) | Xem trước đích và kết quả sao chép các file đã chọn trong cây controller. |
 | [tests/](tests/) | Hai console runner .NET cho Core và WebView, cùng phạm vi tích hợp SQL được mô tả ở hướng dẫn WebView. |
 | [scripts/](scripts/) | Preview WebView, kiểm tra tương tác và đóng gói Inno Setup. Các entry point build và dọn ở gốc repo. |
 | [samples/](samples/) · [assets/](assets/) | Dữ liệu demo và tài nguyên phân phối. |
@@ -27,7 +28,7 @@ Triển khai mới: [tối ưu menu và tích hợp Mobile](docs/specifications/
 
 [Hiệu ứng nền màn chào và khởi động](contexte/kien-truc.md#hiệu-ứng-nền-màn-chào-và-khởi-động) liên kết cách vẽ trường hạt ở WebView và cửa sổ Windows.
 
-[Trang trí Giáng sinh](src/LSCode.Web/src/features/ChristmasDecor.tsx) và [CSS](src/LSCode.Web/src/features/christmasDecor.css) chứa cảnh tuyết, dây đèn và mũ Noel của theme WebView.
+[Trang trí Giáng sinh](src/LSCode.Web/src/features/ChristmasDecor.tsx), [CSS](src/LSCode.Web/src/features/christmasDecor.css) và [đường viền](src/LSCode.Web/src/features/christmasElementOutlines.json) bố trí các phần tách từ [tranh Giáng sinh](assets/christmas-illustration.png) và [tranh làng tuyết](assets/christmas-village.png) do người dùng cung cấp.
 
 [Cấu hình QLYC](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-qlyc) hướng dẫn điền kết nối trong [appsettings.json](src/LSCode.Desktop/appsettings.json) của dự án Desktop.
 

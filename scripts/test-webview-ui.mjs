@@ -24,7 +24,8 @@ await page.addInitScript(()=>{
   const entityBodyText='if exists(select 1 where &Job.Nested.Key.a;)';
   const entityMainText="<!DOCTYPE root [<!ENTITY % graph SYSTEM 'graph.dtd'>%graph;]><root>&UnitBeforeInsert;</root>";
   const fixtureProject={id:'fixture',name:'Dự án thử UI',code:'Dự án thử UI',title:'Dự án thử UI',active:true,server:'.',database:'Fixture_App',sourcePath:projectRoot};
-  const otherProject={id:'other',name:'Dự án lịch sử',code:'Dự án lịch sử',title:'Dự án lịch sử',active:true,server:'.',database:'Other_App',sourcePath:'C:\\Other'};
+  const otherProject={id:'other',name:'Dự án lịch sử',code:'Dự án lịch sử',title:'Dự án lịch sử',active:true,server:'.',database:'Other_App',sourcePath:'C:\\Other',programPath:'C:\\Other\\Web',mobilePath:'C:\\Other\\Mobile'};
+  const copyFixture=new URLSearchParams(location.search).has('copyFixture');
   const requestFixture=new URLSearchParams(location.search).has('requestFixture');
   const gotoFixture=new URLSearchParams(location.search).has('gotoFixture');
   if(requestFixture){
@@ -172,6 +173,12 @@ await page.addInitScript(()=>{
         const files=controllerFiles(link==='hrEmployeeInformation.aspx'?'hrPIGeneralInformation':link.replace(/\.aspx$/,''));
         if(link==='hrEmployeeInformation.aspx') files[0]=projectRoot+'\\Main\\hrEmployeeInformation.aspx';
         result={file:files[0],files};
+        if(copyFixture){
+          const primary=files.filter((path,index)=>index===0||path.includes('\\Filter\\'));
+          primary.push(projectRoot+'\\App_Data\\Controllers\\Templates\\Excel\\NhanVien.xlsx');
+          result={file:files[0],files:request.payload.primaryOnly ? primary : [...new Set([...primary,...files])],stores:[]};
+          break;
+        }
         if(new URLSearchParams(location.search).has('stagedSourceFixture')){
           const primary=files.filter((path,index)=>index===0||path.includes('\\Filter\\')||path.includes('\\Grid\\'));
           if(request.payload.primaryOnly){
@@ -187,6 +194,19 @@ await page.addInitScript(()=>{
         break;
       }
       case 'project.controller.invalidate':case 'workspace.openTemplate':result=true;break;
+      case 'controller.copy.preview':case 'controller.copy.execute':{
+        const {root,destination,files}=request.payload;
+        result=files.map(({path,fileName,overwriteToken})=>{
+          const relativePath=path.slice(root.length+1);
+          const targetPath=destination+'\\'+relativePath.replace(/[^\\]+$/,fileName||path.split('\\').at(-1));
+          const conflict=path.endsWith('nhanvien.f');
+          if(request.method.endsWith('.preview'))
+            return {path,relativePath,targetPath,status:conflict?'conflict':'ready',
+              overwriteToken:conflict?'fixture-overwrite-token':undefined};
+          return {path,relativePath,targetPath,status:conflict&&!overwriteToken?'skipped':'copied'};
+        });
+        break;
+      }
       case 'project.controllerDiagnostics':{
         const text=request.payload.buffers?.[controllerDiagnosticPath]??'';
         const belongs=(request.payload.files??[]).some(file=>file.toLowerCase()===controllerDiagnosticPath.toLowerCase());
@@ -944,6 +964,7 @@ try{
   if(flowRegression)testUrl.searchParams.set('startupFlowFixture','1');
   if(process.argv.includes('--christmas-theme-regression'))testUrl.searchParams.set('christmasFixture','1');
   if(process.argv.includes('--staged-source-regression'))testUrl.searchParams.set('stagedSourceFixture','1');
+  if(process.argv.includes('--controller-copy-regression'))testUrl.searchParams.set('copyFixture','1');
   await page.goto(testUrl.toString());
   if(flowRegression){
     const startup=page.locator('.startup-splash .welcome-flow');
@@ -1012,23 +1033,33 @@ try{
     await page.locator('[data-ready=true]').waitFor();
     const winterWelcome=page.locator('.welcome');
     const snowfall=winterWelcome.locator('.christmas-snow');
+    const flake=snowfall.locator('i').first();
+    const artwork=winterWelcome.locator('.christmas-scene');
+    const festiveLight=page.locator('.topbar .christmas-lights i').first();
     const village=page.locator('.statusbar .christmas-status-scene');
     const sleigh=village.locator('.christmas-sleigh');
-    check(await winterWelcome.locator('.christmas-tree').isVisible() &&
-      await winterWelcome.locator('.christmas-snowman').isVisible() &&
-      await page.locator('.topbar .christmas-lights').isVisible() &&
+    check(await artwork.evaluate(async scene=>{
+      const pieces=[...scene.querySelectorAll('svg > image')];
+      if(pieces.length!==3 || pieces.some(piece=>!piece.getAttribute('clip-path'))) return false;
+      const image=new Image();
+      image.src=pieces[0].getAttribute('href');
+      await image.decode();
+      return image.naturalWidth===900 && image.naturalHeight===1600;
+    }) && await festiveLight.isVisible() &&
       await page.locator('.topbar .christmas-hat').isVisible(),
-    'Christmas shows the tree, snowman, neon lights and Santa hat');
-    check(await snowfall.locator('i').first().evaluate(el=>el.getAnimations().length>0),
-      'Snowflakes animate when effects are enabled');
-    check(await village.locator('.christmas-village svg').count()===4 &&
-      await sleigh.evaluate(el=>el.getAnimations().length>0),
-      'Snow-covered houses and an animated sleigh appear in the status bar');
+    'Christmas uses three masked pieces of the original art, plus neon lights and Santa hat');
+    check(await flake.evaluate(el=>el.textContent.includes('❅') && el.getAnimations().length>0) &&
+      await festiveLight.evaluate(el=>el.getAnimations().length>0),
+      'Snowflakes and neon lights animate when effects are enabled');
+    check(await village.locator('.christmas-village svg > image[clip-path]').count()===3 &&
+      await sleigh.evaluate(el=>el.getAnimations().length>0 && el.querySelector('image[clip-path]')!==null),
+      'Original house and sleigh artwork appears as clipped elements in the status bar');
     await page.emulateMedia({reducedMotion:'reduce'});
-    await snowfall.waitFor({state:'hidden'});
-    check(await winterWelcome.locator('.christmas-snowman').isVisible() &&
+    check(await artwork.isVisible() && await flake.isVisible() &&
+      await flake.evaluate(el=>el.getAnimations().length===0 && getComputedStyle(el).transform==='none') &&
+      await festiveLight.evaluate(el=>el.getAnimations().length===0) &&
       await sleigh.evaluate(el=>el.getAnimations().length===0),
-      'Reduced motion stops snowfall and the sleigh while preserving the scene');
+      'Reduced motion preserves the visible artwork and freezes snow, lights and sleigh');
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.screenshot({path:out+'/christmas-winter-welcome.png'});
     await page.setViewportSize({width:375,height:780});
@@ -1050,6 +1081,13 @@ try{
       window.__bootThemes.every(theme=>theme==='Christmas')),'Workbench keeps the saved theme while opening');
     const settingsButton=page.getByRole('button',{name:'Cài đặt',exact:true});
     await settingsButton.click();
+    await page.getByRole('checkbox',{name:'Hiệu ứng hạt',exact:true}).uncheck();
+    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.locator('.christmas-lights-moving,.christmas-snow-moving,.christmas-status-moving').first().waitFor({state:'detached'});
+    check(await festiveLight.isVisible() && await sleigh.isVisible(),
+      'The settings toggle freezes seasonal effects and leaves the artwork visible');
+    await settingsButton.click();
+    await page.getByRole('checkbox',{name:'Hiệu ứng hạt',exact:true}).check();
     await page.getByRole('button',{name:'Theme',exact:true}).click();
     await page.getByRole('option',{name:'High Contrast',exact:true}).click();
     await page.getByLabel('Màu nhấn',{exact:true}).fill('#ad82ee');
@@ -1763,6 +1801,53 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     check(await page.locator('#results-panel').evaluate(element=>element.classList.contains('collapsed')),
       'Returning to an existing XML tab collapses the bottom panel again');
     check(errors.length===0,'No uncaught browser errors');
+  } else if(process.argv.includes('--controller-copy-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.getByRole('button',{name:'Nhân viên',exact:true}).dblclick();
+    const group=page.locator('.controller-group').filter({has:page.getByText('nhanvien.f',{exact:true})});
+    const select=group.getByRole('button',{name:'Chọn',exact:true});
+    await select.waitFor();
+    await group.getByText('NhanVien.xlsx',{exact:true}).waitFor();
+    check(await group.getByRole('checkbox').count()===0, 'Primary includes the direct template and selection mode is initially off');
+    await select.click();
+    const folder=group.getByRole('checkbox',{name:'Chọn Filter',exact:true});
+    await folder.focus();
+    await page.keyboard.press('Space');
+    const xml=group.getByRole('checkbox',{name:'Chọn nhanvien.xml',exact:true});
+    check(await xml.isChecked() && await folder.isChecked(), 'Keyboard folder selection checks its loaded files');
+    await xml.uncheck();
+    check(await folder.evaluate(node=>node.indeterminate),'Unchecking one file makes its folder partially selected');
+    await group.getByRole('checkbox',{name:'Chọn nhanvien.aspx',exact:true}).check();
+    await group.getByRole('button',{name:'Tìm thêm',exact:true}).click();
+    const extra=group.getByRole('region',{name:'Source tìm thêm',exact:true});
+    await extra.waitFor();
+    check(await group.getByRole('checkbox',{name:'Chọn nhanvien.f',exact:true}).first().isChecked() &&
+      await extra.getByRole('checkbox',{name:'Chọn nhanvien.f',exact:true}).first().isChecked()===false,
+      'Find more preserves previous checks and leaves newly discovered files unchecked');
+    await group.getByRole('button',{name:'Sao chép 2 file…',exact:true}).click();
+    const modal=page.getByRole('dialog',{name:'Sao chép file',exact:true});
+    await modal.getByLabel('Dự án đích',{exact:true}).selectOption('other');
+    const destination=modal.getByLabel('Thư mục đích',{exact:true});
+    check(await destination.inputValue()==='C:\\Other\\Web','Project code chooses its Web destination');
+    await modal.getByRole('checkbox',{name:'Đường dẫn Mobile',exact:true}).check();
+    check(await destination.inputValue()==='C:\\Other\\Mobile','Mobile changes only the destination');
+    await modal.getByLabel('Tên đích cho nhanvien.f',{exact:true}).fill('nhanvien-copy.f');
+    const overwrite=modal.getByRole('checkbox',{name:'Ghi đè nhanvien.f',exact:true});
+    await overwrite.waitFor();
+    check(!await overwrite.isChecked(),'Existing files require an explicit overwrite choice');
+    await overwrite.check();
+    await modal.getByRole('button',{name:'Sao chép',exact:true}).click();
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='controller.copy.execute'));
+    const copy=await page.evaluate(()=>window.__nativeCalls.find(call=>call.method==='controller.copy.execute').payload);
+    check(copy.root==='C:\\Fixture'&&copy.destination==='C:\\Other\\Mobile'&&copy.files.length===2&&
+      copy.files.some(file=>file.fileName==='nhanvien-copy.f'&&file.overwriteToken==='fixture-overwrite-token')&&
+      copy.files.some(file=>file.path.endsWith('nhanvien.aspx')&&!file.overwriteToken),
+      'Copy sends only checked files, the requested destination name, and confirmation for the conflict');
+    await modal.locator('[data-copy-status="copied"]').first().waitFor();
+    check(await modal.locator('[data-copy-status="copied"]').count()===2,'The result shows a status for each copied file');
+    check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--staged-source-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
@@ -1801,7 +1886,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     const template='C:\\Fixture\\App_Data\\Controllers\\Templates\\Excel\\bophan_01.xlsx';
     const extra=page.getByRole('region',{name:'Source tìm thêm',exact:true});
     await extra.getByTitle(template,{exact:true}).click();
-    check(await extra.evaluate(element=>element.previousElementSibling?.classList.contains('project-file-tree') &&
+    check(await extra.evaluate(element=>element.previousElementSibling?.getAttribute('aria-label')==='Source chính' &&
       element.nextElementSibling?.classList.contains('controller-source-footer')), 'Related files appear below primary folders and above Find more');
     await page.waitForFunction(path=>window.__nativeCalls.some(call=>call.method==='workspace.openTemplate'&&call.payload.path===path),template);
     check(await page.getByRole('tab',{name:/nhanvien\.f/}).isVisible() &&

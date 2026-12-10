@@ -27,8 +27,7 @@
 .christmas-hat::after { inset: 74% 0 0 11%; border-radius: 27%; }
 
 .christmas-lights,
-.christmas-snow,
-.christmas-scene {
+.christmas-snow {
   position: absolute;
   pointer-events: none;
   user-select: none;
@@ -57,126 +56,77 @@
   overflow: hidden;
 }
 
+.christmas-lights-moving i { animation: christmas-light-glow 5s ease-in-out infinite; }
+
+@keyframes christmas-light-glow {
+  0%, 100% { opacity: .7; }
+  50% { opacity: 1; }
+}
+
 .christmas-snow i {
   position: absolute;
-  top: -8px;
-  width: var(--flake-size);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 4px #effbff;
-  opacity: .75;
-  animation: christmas-snowfall linear infinite;
+  top: var(--flake-top);
+  color: #fff;
+  font: normal var(--flake-size) / 1 "Segoe UI Symbol", sans-serif;
+  text-shadow: 0 1px 5px #28678880;
+  opacity: .8;
+}
+
+.christmas-snow-moving i {
+  top: -38px;
+  animation-name: christmas-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 @keyframes christmas-snowfall {
-  to { transform: translate3d(var(--flake-drift), var(--snow-travel, 100vh), 0); }
+  to { transform: translate3d(var(--flake-drift), var(--snow-travel, 100vh), 0) rotate(var(--flake-rotation)); }
 }
 
-.topbar > .christmas-snow { --snow-travel: 64px; opacity: .55; }
-:is(.welcome, .startup-splash) > :is(.christmas-snow, .christmas-scene) { z-index: -1; }
+.topbar > .christmas-snow { --snow-travel: 100px; opacity: .65; }
+:is(.welcome, .startup-splash) > .christmas-snow { z-index: -1; }
+
+.welcome-content { display: contents; }
+.welcome.christmas-welcome {
+  justify-content: safe center;
+  padding-block: 76px 48px;
+  overflow: auto;
+}
+.christmas-welcome > .welcome-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
 
 .christmas-scene {
+  position: absolute;
+  z-index: -1;
   inset: 0;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 54% 12% at 84% 100%, #f9fdff 98%, transparent 100%),
-    radial-gradient(ellipse 71% 9% at 17% 100%, #e5f7ff 98%, transparent 100%);
+  pointer-events: none;
+  user-select: none;
 }
 
-.christmas-crystals {
-  position: absolute;
-  inset: 0 5% auto;
-  color: #f6fdff;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  font: 600 clamp(24px, 7vw, 86px) / 1 "Segoe UI Symbol", sans-serif;
-  text-shadow: 0 2px 5px #2679aa80;
-  opacity: .83;
+.christmas-scene svg { position: absolute; display: block; }
+.christmas-tree-art { top: 4%; right: 4%; width: 25%; height: 23%; }
+.christmas-greeting-art { top: 5%; left: 7%; width: 52%; max-height: 62px; }
+.christmas-characters-art { bottom: 0; left: 4%; width: min(53%, 270px); max-height: 52px; }
+.christmas-welcome .welcome-mark { display: none; }
+
+@media (min-width: 1050px) {
+  .welcome.christmas-welcome { padding-block: 72px 40px; }
+  .christmas-tree-art { top: auto; bottom: 3%; right: 3%; width: 38%; height: min(92%, 470px); }
+  .christmas-greeting-art { top: 3%; left: 9%; width: min(33%, 290px); max-height: 98px; }
+  .christmas-characters-art { left: 0; width: min(34%, 350px); max-height: min(23%, 140px); }
+  .christmas-welcome .welcome-mark { display: grid; }
+  .christmas-welcome > .welcome-content { margin-right: 25%; gap: 15px; }
 }
 
-.christmas-crystals span { font-size: .50em; margin-top: .75em; }
-
-.christmas-tree,
-.christmas-snowman {
-  position: absolute;
-  display: block;
-  bottom: 4%;
-  width: clamp(62px, 14%, 160px);
-  aspect-ratio: .86;
-}
-
-.christmas-tree { left: 6%; }
-.christmas-tree i {
-  position: absolute;
-  z-index: 1;
-  inset: 7% 19% 48%;
-  background:
-    radial-gradient(circle at 45% 53%, #ffcf61 0 3%, transparent 4%),
-    radial-gradient(circle at 63% 68%, #ff6282 0 3%, transparent 4%),
-    linear-gradient(147deg, #c3f8ef 15%, #289b83 40%, #096349 67%, #034f42);
-  clip-path: polygon(50% 0, 100% 91%, 83% 94%, 58% 88%, 40% 99%, 19% 93%, 0 97%);
-}
-.christmas-tree i:nth-child(2) { inset: 27% 10% 27%; }
-.christmas-tree i:nth-child(3) { inset: 47% 1% 7%; }
-.christmas-tree b {
-  position: absolute;
-  inset: 79% 44% 0;
-  border-radius: 2px;
-  background: #805244;
-}
-.christmas-tree em {
-  position: absolute;
-  z-index: 2;
-  inset: 0 39% auto;
-  aspect-ratio: 1;
-  background: #ffde7b;
-  clip-path: polygon(50% 0, 62% 36%, 100% 36%, 69% 58%, 81% 96%, 50% 73%, 19% 96%, 31% 58%, 0 36%, 38% 36%);
-}
-
-.christmas-snowman { right: 6%; width: clamp(58px, 11%, 126px); aspect-ratio: .78; }
-.christmas-snowman::before,
-.christmas-snowman i {
-  position: absolute;
-  background: radial-gradient(circle at 36% 24%, #fff 15%, #f0faff 56%, #b2daf2 95%);
-  border-radius: 50%;
-  box-shadow: inset -2px -2px 5px #5096bd30;
-}
-.christmas-snowman::before { content: ""; inset: 43% 4% 0; }
-.christmas-snowman i { inset: 15% 19% 45%; }
-.christmas-snowman i::before {
-  content: "";
-  position: absolute;
-  inset: 29% 26% 36%;
-  background:
-    radial-gradient(circle at 24% 23%, #18394b 0 9%, transparent 11%),
-    radial-gradient(circle at 73% 23%, #18394b 0 9%, transparent 11%);
-  border-bottom: 2px dotted #36627d;
-  border-radius: 50%;
-}
-.christmas-snowman i::after {
-  content: "";
-  position: absolute;
-  inset: 47% 20% 34% 48%;
-  clip-path: polygon(0 0, 100% 55%, 0 100%);
-  background: #f47734;
-}
-.christmas-snowman b {
-  position: absolute;
-  inset: 42% 19% 41%;
-  border-radius: 30% 30% 29% 32%;
-  background: linear-gradient(170deg, #ff6f89, #ba1641);
-  transform: rotate(-9deg);
-}
-.christmas-snowman em {
-  position: absolute;
-  inset: 0 24% 79%;
-  border-radius: 17% 21% 8% 8%;
-  background: linear-gradient(#17496b 70%, #ef4368 70%);
-  border-bottom: 3px solid #14324b;
-  transform: rotate(10deg);
-}
+.startup-splash .christmas-tree-art { right: 3%; top: auto; bottom: 4%; height: min(72%, 480px); }
 
 .christmas-statusbar > .status-text { flex: 0 1 auto; max-width: 34%; }
 
@@ -201,15 +151,15 @@
   justify-content: space-around;
 }
 
-.christmas-village svg { width: 22px; height: 18px; }
-.christmas-village svg:nth-child(even) { width: 19px; height: 15px; }
+.christmas-village svg { width: 30px; height: 23px; }
+.christmas-village svg:nth-child(even) { width: 25px; height: 18px; }
 
 .christmas-sleigh {
   position: absolute;
   top: 1px;
   left: 50%;
-  width: min(76px, 100%);
-  height: 16px;
+  width: min(62px, 100%);
+  height: 25px;
   transform: translateX(-50%);
   filter: drop-shadow(0 0 1px #f1faff);
 }
@@ -219,9 +169,16 @@
   animation: christmas-sleigh-pass 22s linear -6s infinite;
 }
 
+@media (min-width: 1050px) {
+  .statusbar.christmas-statusbar { height: 38px; }
+  .christmas-village svg { width: 38px; height: 30px; }
+  .christmas-village svg:nth-child(even) { width: 32px; height: 23px; }
+  .christmas-sleigh { width: min(84px, 100%); height: 35px; }
+}
+
 @keyframes christmas-sleigh-pass {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100cqw); }
+  from { transform: translateX(100cqw); }
+  to { transform: translateX(-100%); }
 }
 
 @container (max-width: 100px) {
@@ -230,12 +187,8 @@
 
 .statusbar.christmas-statusbar > .status-cursor { display: inline; }
 
-@media (max-width: 600px), (max-height: 460px) {
-  .christmas-tree,
-  .christmas-snowman { bottom: 1%; scale: .52; transform-origin: bottom; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .christmas-snow { display: none; }
+  .christmas-snow-moving i { top: var(--flake-top); animation: none; }
+  .christmas-lights-moving i { animation: none; }
   .christmas-status-moving .christmas-sleigh { left: 50%; animation: none; }
 }

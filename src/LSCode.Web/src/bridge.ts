@@ -18,6 +18,7 @@ export type Project = {
   code: string;
   title: string;
   programPath: string;
+  mobilePath?: string | null;
   active: boolean;
 };
 export type Snippet = {

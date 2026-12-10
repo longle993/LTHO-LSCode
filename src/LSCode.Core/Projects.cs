@@ -95,10 +95,27 @@ public static class ProjectImporter
                 if (code.Length > 0) byCode[code] = index;
                 added++;
             }
-            else if (overwrite && result[index].RawXml != item.RawXml) { result[index] = item with { Id = result[index].Id }; updated++; }
+            else if (overwrite)
+            {
+                var existingProject = result[index];
+                var replacement = KeepMobilePath(existingProject, item);
+                if (existingProject.RawXml == replacement.RawXml) skipped++;
+                else { result[index] = replacement with { Id = existingProject.Id }; updated++; }
+            }
             else skipped++;
         }
         return new(result.OrderBy(p => ProjectCode(p), StringComparer.OrdinalIgnoreCase).ToList(), added, updated, skipped);
+    }
+
+    private static LegacyProject KeepMobilePath(LegacyProject original, LegacyProject incoming)
+    {
+        var mobilePath = original.Field("MobilePath");
+        if (mobilePath.Length == 0) return incoming;
+        var root = XmlTools.Parse(incoming.RawXml).Root!;
+        if (root.Elements().Any(field => field.Name.LocalName.Equals("MobilePath", StringComparison.OrdinalIgnoreCase)))
+            return incoming;
+        root.Add(new XElement("MobilePath", mobilePath));
+        return incoming with { RawXml = root.ToString(SaveOptions.DisableFormatting) };
     }
     public static string Export(IEnumerable<LegacyProject> projects, bool includeSensitive = false)
     {
