@@ -1005,14 +1005,52 @@ button.function-menu-id:focus-visible {
 .document-tabs {
   @apply [border-color:var(--border-strong)];
   @apply flex;
-  @apply items-center;
-  @apply [height:32px];
+  @apply flex-col;
+  @apply items-stretch;
   @apply [min-height:32px];
-  @apply [max-height:32px];
   @apply shrink-0;
   @apply overflow-x-auto;
   @apply [border-bottom:1px_solid_var(--border-strong)];
   @apply [background:var(--background)];
+}
+.document-tab-group-row {
+  @apply flex;
+  @apply items-center;
+  @apply shrink-0;
+  @apply [min-height:32px];
+  @apply [width:100%];
+  @apply overflow-x-auto;
+}
+.controller-tab-block {
+  @apply flex;
+  @apply flex-col;
+  @apply shrink-0;
+  @apply [border-right:1px_solid_var(--border)];
+  @apply [background:color-mix(in_srgb,_var(--primary)_8%,_var(--background))];
+}
+.controller-tab-block.expanded {
+  @apply [background:color-mix(in_srgb,_var(--primary)_5%,_var(--background))];
+}
+.controller-tab-files {
+  @apply flex;
+  @apply items-center;
+  @apply shrink-0;
+  @apply [width:100%];
+  @apply [min-height:32px];
+  @apply [border-top:1px_solid_var(--border)];
+  @apply [background:var(--background)];
+  @apply [overflow-x:auto];
+}
+.controller-tab-files .document-tab {
+  @apply [border-right:1px_solid_var(--border)];
+}
+.controller-document-group {
+  @apply [min-width:180px];
+  @apply [max-width:320px];
+}
+.controller-child-tab.active {
+  @apply [background:var(--surface)];
+  @apply [border-bottom-color:var(--primary)];
 }
 .document-tab {
   @apply flex;
@@ -1043,7 +1081,7 @@ button.function-menu-id:focus-visible {
   @apply [color:var(--foreground)];
 }
 .controller-document-group {
-  @apply [background:color-mix(in_srgb,_var(--primary)_14%,_var(--surface))];
+  @apply [background:color-mix(in_srgb,_var(--primary)_20%,_var(--surface))];
   @apply [border-bottom-color:color-mix(in_srgb,_var(--primary)_55%,_transparent)];
 }
 .controller-document-group > button:first-child {
@@ -1052,6 +1090,27 @@ button.function-menu-id:focus-visible {
 }
 .controller-document-group.active {
   @apply [background:color-mix(in_srgb,_var(--primary)_24%,_var(--surface))];
+}
+.document-tab-group-row > .controller-document-group:nth-child(3n + 1) {
+  background: color-mix(in srgb, #3b82f6 30%, var(--surface)) !important;
+  border-bottom-color: #60a5fa;
+}
+.document-tab-group-row > .controller-document-group:nth-child(3n + 2) {
+  background: color-mix(in srgb, #22c55e 30%, var(--surface)) !important;
+  border-bottom-color: #4ade80;
+}
+.document-tab-group-row > .controller-document-group:nth-child(3n) {
+  background: color-mix(in srgb, #f97316 30%, var(--surface)) !important;
+  border-bottom-color: #fb923c;
+}
+.document-tab-group-row > .controller-document-group:nth-child(3n + 1) .controller-tab-count {
+  background: color-mix(in srgb, #2563eb 48%, transparent);
+}
+.document-tab-group-row > .controller-document-group:nth-child(3n + 2) .controller-tab-count {
+  background: color-mix(in srgb, #16a34a 48%, transparent);
+}
+.document-tab-group-row > .controller-document-group:nth-child(3n) .controller-tab-count {
+  background: color-mix(in srgb, #ea580c 48%, transparent);
 }
 .controller-tab-count {
   @apply [min-width:18px];

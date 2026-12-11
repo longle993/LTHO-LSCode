@@ -268,3 +268,7 @@ Phạm vi hiện tại phát hiện lỗi XML/DTD, đặc biệt entity chưa kh
 ## Nguồn controller được tham chiếu qua entity — 10/12/2026
 
 Khi chọn một menu ERP, cây File phải xếp các nhánh chính theo **Dir → Filter → Grid → Lookup → Report** và lượt tải đầu tiên phải đọc các khai báo entity/DOCTYPE của source trực tiếp. Nếu entity gọi một controller có hậu tố `Filter`, cây phải tải cả họ `Form`, `MultiForm`, `Grid`, `MultiGrid`, `Lookup` chung tiền tố, gồm các file `.f` và `.xml` hiện có. Bộ dò đồng thời theo các quan hệ ngược `CheckRelativeParameter`, `ParentController`, controller được gọi qua entity và các tham chiếu controller có định danh đầy đủ để đưa các file lấy dữ liệu từ phiếu vào ngay khi bấm menu. Ví dụ `SVIssueFilter` kéo theo `SVIssueForm`, `SVIssueMultiForm`, `SVIssueGrid`, `SVIssueMultiGrid` và `SVIssueLookup` nếu source hiện có. Việc này không yêu cầu người dùng bấm **Tìm thêm**; nút đó chỉ tiếp tục dò include sâu và các tài nguyên mở rộng.
+
+## Tab nhóm controller — 11/12/2026
+
+Thanh tab tài liệu hiển thị một tab nhóm theo tên controller/menu và số file. Mỗi nhóm có màu nền riêng để phân biệt nhanh với nhóm khác và với tab file thường. Khi nhấn tab nhóm, các file liên quan mở thành một hàng tab phụ ngay bên dưới; nhấn lại sẽ thu gọn. Tab phụ vẫn giữ thao tác mở, đóng, chọn file và menu chuột phải bỏ nhóm như trước.
