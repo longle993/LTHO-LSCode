@@ -18,6 +18,10 @@
     .search { margin: 1px 13px 10px; display: flex; align-items: center; border: 1px solid #2e4c8c; border-radius: 16px; background: #111d3a; }
     .search input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 8px 11px; color: #eef4ff; background: transparent; } .search span { padding: 0 10px; color: #5975a7; }
     .hint { margin: -3px 14px 9px; color: #7890b8; font-size: 10px; }
+    .login-form { display: none; margin: 0 13px 12px; padding: 10px; border: 1px solid #2e4c8c; border-radius: 8px; background: #111d3a; }
+    .login-form.visible { display: block; } .login-form label { display: block; margin-bottom: 8px; color: #9eb3d8; font-size: 10px; }
+    .login-form input { display: block; width: 100%; margin-top: 4px; border: 1px solid #344d82; border-radius: 6px; padding: 7px 8px; color: #eef4ff; background: #0a1228; outline: 0; }
+    .login-form .login-submit { width: 100%; margin-top: 2px; }
     .actions { display: flex; gap: 9px; padding: 0 13px 11px; } button { border: 1px solid #2a3f70; border-radius: 7px; padding: 7px 11px; color: #dbe8ff; background: #162550; cursor: pointer; } button:hover { background: #203a78; }
     button.primary { color: #fff; background: #1269db; border-color: #3185ed; } button.icon { padding: 6px 9px; margin-left: auto; font-size: 16px; }
     .section { padding: 0 13px 13px; } .section-title { margin: 2px 0 7px; color: #7692c3; font-size: 10px; text-transform: uppercase; letter-spacing: .7px; }
@@ -28,9 +32,10 @@
   </style>
 </head>
 <body>
-  <main class="app"><header><img src="icon128.png" alt=""><div><h1>LSCode - Tiện ích FAST</h1><div class="subtitle">FAST BUSINESS ONLINE · v1.1.6</div></div><label class="toggle"><span id="toggleText">ON</span><span class="switch"><input id="enabled" type="checkbox" checked><span class="slider"></span></span></label></header>
+  <main class="app"><header><img src="icon128.png" alt=""><div><h1>LSCode - Tiện ích FAST</h1><div class="subtitle">FAST BUSINESS ONLINE · v1.1.8</div></div><label class="toggle"><span id="toggleText">ON</span><span class="switch"><input id="enabled" type="checkbox" checked><span class="slider"></span></span></label></header>
     <div class="search"><input id="search" type="search" placeholder="Tìm kiếm hệ thống..."><span>⌕</span></div>
     <div class="hint">Chuột trái icon: xóa cookie, nạp user hiện tại và tải lại FAST. Chuột phải trên trang: chọn Cài đặt.</div>
+    <form id="loginForm" class="login-form"><label>Tên đăng nhập<input id="loginUsername" autocomplete="username" required></label><label>Mật khẩu<input id="loginPassword" type="password" autocomplete="current-password" required></label><button class="primary login-submit" type="submit">OK - Đăng nhập</button></form>
     <div class="actions"><button class="primary" id="add">＋ Thêm mới</button><button id="clear">♲ Xóa Cookies</button><button class="icon" id="settings" title="Cài đặt">⚙</button></div>
     <section class="section"><div class="section-title">Truy cập gần đây</div><div id="recent" class="recent"></div></section><div id="status"></div>
   </main><script src="popup.js"></script>

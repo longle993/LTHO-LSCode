@@ -573,4 +573,4 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 - [x] Thêm bánh răng lưu tài khoản mặc định mã hóa theo user Windows và dùng lại khi đăng nhập.
 - [x] Tiện ích tự điền user/mật khẩu và dừng để người dùng chọn **Đơn vị** nếu trang đăng nhập có nhiều lựa chọn.
 - [x] TypeScript/Vite, build .NET, 194 WebView checks và publish Windows x64 self-contained đạt.
-- [x] Extension LSCode tự chọn đơn vị đầu tiên, tìm lại nút `LoginExtender_Ok`, tự bấm **Có** theo nội dung cảnh báo phiên đang dùng và thử lại mỗi 100 ms; bản 1.1.6 dùng popup native của Chrome dưới icon cho Cài đặt, còn click trái popup sẽ điều hướng `Main/Login.aspx` để tự đăng nhập lại user hiện tại.
+- [x] Extension LSCode tự chọn đơn vị đầu tiên, tìm lại nút `LoginExtender_Ok`, tự bấm **Có** theo nội dung cảnh báo phiên đang dùng và thử lại mỗi 100 ms; bản 1.1.8 mô phỏng sự kiện Tab/blur sau khi điền tên đăng nhập để FAST nạp danh sách Đơn vị trước khi điền mật khẩu.

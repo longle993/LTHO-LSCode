@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LSCode - Tiện ích FAST",
   "description": "Đăng nhập chương trình FAST từ LSCode bằng vé dùng một lần.",
-  "version": "1.1.6",
+  "version": "1.1.8",
   "background": {
     "scripts": ["background.js"]
   },

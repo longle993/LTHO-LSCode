@@ -177,6 +177,34 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ mode: "login" }));
     return true;
   }
+  if (message?.type === "lscode.prepareCurrentLogin") {
+    callChrome(extensionApi.tabs, "query", { active: true, currentWindow: true })
+      .then((tabs) => {
+        const tab = tabs?.[0];
+        if (!tab?.url || !/^https?:/i.test(tab.url)) throw new Error("Tab hiện tại không phải trang web FAST.");
+        const origin = new URL(tab.url).origin;
+        const value = sessionRead(`lastLogin:${origin}`);
+        return Promise.resolve(value).then((lastLogin) => ({ ok: true, hasCredentials: !!lastLogin?.username && !!lastLogin?.password && lastLogin.expiresAt > Date.now() }));
+      })
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (message?.type === "lscode.loginCurrent") {
+    callChrome(extensionApi.tabs, "query", { active: true, currentWindow: true })
+      .then(async (tabs) => {
+        const tab = tabs?.[0];
+        if (!tab?.url || !/^https?:/i.test(tab.url)) throw new Error("Tab hiện tại không phải trang web FAST.");
+        const username = String(message.username || "").trim();
+        const password = String(message.password || "");
+        if (!username || !password) throw new Error("Nhập đầy đủ tên đăng nhập và mật khẩu.");
+        await sessionSet(`lastLogin:${new URL(tab.url).origin}`, { username, password, expiresAt: Date.now() + 8 * 60 * 60 * 1000 });
+        return clearActiveTab(tab);
+      })
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
   if (message?.type === "lscode.clearCurrent") {
     clearActiveTab()
       .then((result) => sendResponse(result))

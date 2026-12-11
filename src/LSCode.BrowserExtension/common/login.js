@@ -42,6 +42,13 @@ function assign(input, value) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function commitUsername(input) {
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", keyCode: 9, which: 9, bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab", code: "Tab", keyCode: 9, which: 9, bubbles: true }));
+  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  input.blur();
+}
+
 function chooseFirstUnit(unit) {
   if (!unit || !unit.options?.length || unit.value) return false;
   const option = [...unit.options].find((item) => item.value);
@@ -112,8 +119,11 @@ function waitForUnitAndSubmit(credentials) {
       if (++attempts >= 20) window.clearInterval(timer);
       return;
     }
-    assign(elements.username, credentials.username);
-    assign(elements.password, credentials.password);
+    if (elements.username.dataset.lscodeCommitted !== "1") {
+      assign(elements.username, credentials.username);
+      commitUsername(elements.username);
+      elements.username.dataset.lscodeCommitted = "1";
+    }
     if (elements.unit) {
       const options = [...elements.unit.options];
       const signature = options.map((item) => `${item.value}:${item.textContent}`).join("|");
@@ -127,6 +137,7 @@ function waitForUnitAndSubmit(credentials) {
       if (!elements.unit.value && ++attempts < 40) return;
       if (stableOptions < 1 && attempts < 40) return;
     }
+    assign(elements.password, credentials.password);
     window.clearInterval(timer);
     window.setTimeout(retryLoginClick, 50);
   }, 150);
@@ -142,8 +153,6 @@ async function fillLogin() {
     if (!elements && Date.now() < deadline) return;
     clearInterval(timer);
     if (!elements) return;
-    assign(elements.username, result.username);
-    assign(elements.password, result.password);
     waitForUnitAndSubmit(result);
   }, 100);
 }
