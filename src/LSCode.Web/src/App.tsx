@@ -118,6 +118,7 @@ type ControllerGroup = {
   sourceState: "primary-loading" | "primary" | "loading" | "ready" | "incomplete";
   employeeTab?: boolean;
   sysId?: string;
+  menuName?: string;
 };
 const diagnosticPathKey = (path: string) => path.replaceAll("\\", "/").toLowerCase();
 function unionControllerFiles(first: string[], second: string[]) {
@@ -129,7 +130,7 @@ function unionControllerFiles(first: string[], second: string[]) {
   return [...paths.values()];
 }
 const controllerLabel = (group: ControllerGroup) =>
-  (group.file || group.link).split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "") ?? group.link;
+  `${group.menuName ? group.menuName + " (" : ""}${(group.file || group.link).split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "") ?? group.link}${group.menuName ? ")" : ""}`;
 function controllerForPath(path: string | null, groups: ControllerGroup[], ungrouped: Set<string>) {
   if (!path) return undefined;
   const key = diagnosticPathKey(path);
@@ -894,8 +895,6 @@ export default function App({
       emitted.add(owner.id);
       const members = tabsByController.get(owner.id)!;
       items.push({ kind: "controller", controller: owner, tabs: members });
-      if (expandedTabController === owner.id)
-        items.push(...members.map((member) => ({ kind: "file" as const, tab: member, controllerId: owner.id })));
     }
     return { items, ownerByTab };
   }, [tabs, controllers, ungroupedTabControllers, expandedTabController]);
@@ -2365,7 +2364,7 @@ export default function App({
     if (workspace) await request("project.controller.invalidate", { root: workspace });
   }
   async function openController(link: string, employeeTab = false, sysId = "", openSource = false,
-    preserveNavigation = false, menuType = "", findMore = false, kind: "web" | "mobile" = "web") {
+    preserveNavigation = false, menuType = "", findMore = false, kind: "web" | "mobile" = "web", menuName = "") {
     const root = workspace;
     if (!root) return;
     cancelControllerWork();
@@ -2382,7 +2381,7 @@ export default function App({
         kind, selectingFiles: previous?.selectingFiles, selectedFiles: previous?.selectedFiles,
         primaryFiles: previous?.primaryFiles, stores: [], problems: findMore ? previous?.problems ?? [] : [],
         sourceState: findMore ? "loading" : "primary-loading", menuType: menuType || previous?.menuType,
-        employeeTab: employeeTab || previous?.employeeTab, sysId,
+        employeeTab: employeeTab || previous?.employeeTab, sysId, menuName: menuName || previous?.menuName,
       };
       const paused = current.map(entry => ({ ...entry, diagnosticsLoading: false,
         sourceState: entry.sourceState === "loading" || entry.sourceState === "primary-loading"
@@ -2456,11 +2455,11 @@ export default function App({
         id: node.entry.id, caption: node.entry.caption, sysId: node.entry.sysId,
         link: node.entry.link, menuType: node.entry.menuType, menuKind, sequence: Date.now(),
       });
-      void guard(() => openController(node.entry.link, false, node.entry.sysId, false, true, node.entry.menuType, false, menuKind));
+      void guard(() => openController(node.entry.link, false, node.entry.sysId, false, true, node.entry.menuType, false, menuKind, node.entry.caption));
       return;
     }
     setSuppressControllerFileSelection(true);
-    void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType, false, menuKind));
+    void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType, false, menuKind, node.entry.caption));
   }
   function exportCsv() {
     if (!result?.tables[resultIndex]) return;
@@ -2673,6 +2672,25 @@ export default function App({
     setStatus("Đã nhân bản " + copied);
   }
   const [fileToDelete, setFileToDelete] = useState<string>();
+
+  const renderDocumentFileTab = (t: Tab, controllerId?: string) => <div className={`document-tab ${controllerId ? "controller-child-tab" : ""} ${!selectedTool && t.id === activeId ? "active" : ""}`}
+    key={`file:${t.id}`} data-tab-key={`file:${t.id}`} data-controller-owner={controllerId}
+    onContextMenu={(event) => {
+      if (!controllerForPath(t.path, controllers, new Set<string>())) return;
+      event.preventDefault();
+      setDocumentTabContext({ tabId: t.id, x: event.clientX, y: event.clientY });
+    }}>
+    <button role="tab" aria-selected={!selectedTool && t.id === activeId}
+      aria-label={tabDetails.get(t.id)?.label} title={t.path ?? t.name} onClick={() => setActiveId(t.id)}>
+      <FileIcon path={t.name} />
+      <span>{t.name}</span>
+      {tabDetails.get(t.id)?.folder && <small className="tab-folder">{tabDetails.get(t.id)?.folder}</small>}
+      {tabDetails.get(t.id)?.changed && <span className="dirty-dot" aria-label="Chưa lưu" />}
+    </button>
+    <IconButton label={"Đóng " + t.name} onClick={() => void guard(() => closeTab(t))}>
+      <X size={13} />
+    </IconButton>
+  </div>;
 
   async function deleteWorkspaceFile(path: string) {
     const matches = (candidate: string) => diagnosticPathKey(candidate) === diagnosticPathKey(path);
@@ -3317,7 +3335,7 @@ export default function App({
                       onSelect={setSelectedCommand}
                       onOpen={openFunctionController}
                       onOpenSource={(node) => void guard(() => openController(node.entry.link, false,
-                        node.entry.sysId, true, false, node.entry.menuType, false, menuKind))}
+                        node.entry.sysId, true, false, node.entry.menuType, false, menuKind, node.entry.caption))}
                       onEdit={openMenuEditor}
                       onScript={openMenuInsertScript}
                       onContext={(node, x, y) => setMenuContext({ command: node, x, y })}
@@ -3366,7 +3384,7 @@ export default function App({
                           event.stopPropagation();
                           setSelectedCommand(n.entry.id);
                           if (menuKind === "web") { openMenuEditor(n); return; }
-                          void guard(() => openController(n.entry.link, false, n.entry.sysId, true, false, n.entry.menuType, false, menuKind));
+                          void guard(() => openController(n.entry.link, false, n.entry.sysId, true, false, n.entry.menuType, false, menuKind, n.entry.caption));
                         }}
                       >{n.entry.id}</button> : <small className="function-menu-id">{n.entry.id}</small>}
                     </div>
@@ -3426,12 +3444,13 @@ export default function App({
             aria-label="File đang mở"
             ref={documentTabsRef}
           >
-            {documentTabStrip.items.map((item) => {
-              if (item.kind === "controller") {
+            <div className="document-tab-group-row">
+              {documentTabStrip.items.map((item) => {
+                if (item.kind === "file") return item.controllerId ? null : renderDocumentFileTab(item.tab);
                 const expanded = expandedTabController === item.controller.id,
                   groupActive = !expanded && item.tabs.some((tab) => tab.id === activeId),
                   label = controllerLabel(item.controller);
-                return <div className={`document-tab controller-document-group ${!selectedTool && groupActive ? "active" : ""}`}
+                return <div className={`document-tab controller-document-group ${expanded ? "expanded" : ""} ${!selectedTool && groupActive ? "active" : ""}`}
                   key={`controller:${item.controller.id}`} data-tab-key={`controller:${item.controller.id}`}>
                   <button role="tab" aria-selected={!selectedTool && groupActive} aria-expanded={expanded}
                     title={`${label} · ${item.tabs.length} file`} onClick={() => setExpandedTabController(current =>
@@ -3442,30 +3461,18 @@ export default function App({
                   <IconButton label={`Bỏ nhóm ${label}`} title={`Bỏ nhóm ${label}`}
                     onClick={() => ungroupControllerTabs(item.controller.id)}><Ungroup size={13} /></IconButton>
                 </div>;
-              }
-              const t = item.tab;
-              return <div className={`document-tab ${!selectedTool && t.id === activeId ? "active" : ""}`}
-                key={`file:${t.id}`} data-tab-key={`file:${t.id}`} data-controller-owner={item.controllerId}
-                onContextMenu={(event) => {
-                  if (!controllerForPath(t.path, controllers, new Set<string>())) return;
-                  event.preventDefault();
-                  setDocumentTabContext({ tabId: t.id, x: event.clientX, y: event.clientY });
-                }}>
-                <button role="tab" aria-selected={!selectedTool && t.id === activeId}
-                  aria-label={tabDetails.get(t.id)?.label} title={t.path ?? t.name} onClick={() => setActiveId(t.id)}>
-                  <FileIcon path={t.name} />
-                  <span>{t.name}</span>
-                  {tabDetails.get(t.id)?.folder && <small className="tab-folder">{tabDetails.get(t.id)?.folder}</small>}
-                  {tabDetails.get(t.id)?.changed && <span className="dirty-dot" aria-label="Chưa lưu" />}
-                </button>
-                <IconButton label={"Đóng " + t.name} onClick={() => void guard(() => closeTab(t))}>
-                  <X size={13} />
-                </IconButton>
-              </div>;
-            })}
-            <IconButton label="File mới" onClick={() => newDocument()}>
-              <FilePlus2 size={16} />
-            </IconButton>
+              })}
+              <IconButton label="File mới" onClick={() => newDocument()}>
+                <FilePlus2 size={16} />
+              </IconButton>
+            </div>
+            {expandedTabController && documentTabStrip.items.find((item): item is Extract<DocumentTabItem, { kind: "controller" }> =>
+              item.kind === "controller" && item.controller.id === expandedTabController) &&
+              <div className="controller-tab-files">
+                {documentTabStrip.items.find((item): item is Extract<DocumentTabItem, { kind: "controller" }> =>
+                  item.kind === "controller" && item.controller.id === expandedTabController)?.tabs.map((member) =>
+                    renderDocumentFileTab(member, expandedTabController))}
+              </div>}
           </div>
           {documentTabContext && documentTabContextController && <div ref={documentTabMenuRef}
             className="table-action-menu explorer-action-menu document-tab-action-menu" role="menu"

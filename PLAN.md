@@ -544,3 +544,11 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 - [x] Đối chiếu source thật DVCIQ4: lượt source chính của `socthda.aspx`/`SVTran` trả 76 đường dẫn theo source hiện tại, có đủ `Dir`, các nhóm `SVIssue`/`SVOrder`, bốn Lookup và các file Discount Promotion liên quan.
 - [x] Kiểm chứng TypeScript/Vite production build và publish đè Windows x64 self-contained vào `artifacts/publish-webview`.
 - [ ] Nghiệm thu lại bằng thao tác click menu ERP thật trên bản publish mới.
+
+## Tab nhóm controller — 11/12/2026
+
+- [x] Hiển thị tên controller/menu và số file trên tab nhóm.
+- [x] Tách file thành hàng tab phụ bên dưới khi nhóm được mở; nhấn lại để thu gọn.
+- [x] Phân màu các nhóm controller và giữ menu chuột phải bỏ nhóm.
+- [x] TypeScript/Vite production build đạt sau thay đổi giao diện.
+- [ ] Kiểm tra trực quan trên bản publish với nhiều nhóm controller thật.
