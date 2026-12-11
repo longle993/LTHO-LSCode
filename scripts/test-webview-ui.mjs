@@ -446,6 +446,7 @@ await page.addInitScript(()=>{
     } else if (request.method==='project.refreshConfig'&&window.__holdProjectRefresh) window.__releaseProjectRefresh=reply;
     else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
     else if (request.method==='project.commands'&&request.payload.kind==='web'&&window.__holdWebMenu) window.__releaseWebMenu=reply;
+    else if (request.method==='project.commands'&&request.payload.kind==='mobile'&&window.__holdMobileMenu) window.__releaseMobileMenu=reply;
     else if (request.method==='project.menu.resources'&&window.__holdMenuResources) window.__releaseMenuResources=reply;
     else if (request.method==='table.catalog'&&window.__holdTableCatalog) window.__releaseTableCatalog=reply;
     else if (request.method==='templateStudio.save'&&window.__holdStudioSave) window.__releaseStudioSave=reply;
@@ -2296,6 +2297,23 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await confirmation.getByRole('button',{name:'Tiếp tục',exact:true}).click();
     await page.getByRole('tab',{name:'Dynamic Template Studio',exact:true}).waitFor({state:'detached'});
     check(true,'Confirming discards the pending Studio edit and closes the tab');
+  } else if(process.argv.includes('--db-object-startup-regression')){
+    await page.evaluate(()=>{window.__holdWebMenu=true;window.__holdMobileMenu=true;});
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.waitForFunction(()=>window.__releaseWebMenu);
+    await page.getByRole('button',{name:'DB',exact:true}).click();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='schema.objects')),
+      'Opening DB Object during Web menu load waits for SYS');
+    await page.evaluate(()=>window.__releaseWebMenu());
+    await page.waitForFunction(()=>window.__releaseMobileMenu);
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='schema.objects')),
+      'App does not start while optional Mobile menu is pending');
+    await page.evaluate(()=>window.__releaseMobileMenu());
+    await page.getByRole('button',{name:/dbo\.DanhMuc/}).waitFor();
+    check(await page.evaluate(()=>{
+      const requests=window.__nativeCalls.filter(call=>call.method==='schema.objects');
+      return requests.length===1&&requests[0].payload.targetId==='project-app';
+    }),'DB Object shares the one prefetched first page from App');
   } else if(process.argv.includes('--cold-table-menu-regression')){
     await page.evaluate(()=>{window.__holdProjectTargets=true;window.__holdWebMenu=true;window.__holdTableCatalog=true;});
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
@@ -2490,8 +2508,11 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await workspacePath.click({button:'right'});
   await page.waitForFunction(()=>window.__nativeCalls.some(c=>c.method==='clipboard.write'&&c.payload.text==='C:\\Fixture'));
   check(true,'Project folder path opens on click and copies on right click');
-  check(await page.evaluate(()=>!window.__nativeCalls.some(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app')),'DB stays unloaded until its sidebar is opened');
-  await page.getByRole('button',{name:'DB',exact:true}).click();await page.waitForTimeout(100);check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app')),'Opening DB lazily loads current App target');
+  await page.waitForFunction(()=>window.__nativeCalls.some(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app'));
+  await page.getByRole('button',{name:'DB',exact:true}).click();
+  await page.getByRole('button',{name:/dbo\.DanhMuc/}).waitFor();
+  check(await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app').length===1),
+    'Opening DB reuses the prefetched page on the current App target');
   const countBefore=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects').length);await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'DB',exact:true}).click();await page.waitForTimeout(50);check(await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects').length)===countBefore,'Reopening DB retains already loaded objects');
   await page.getByRole('button',{name:'SQL mới',exact:true}).click();
   await page.keyboard.press('Control+Alt+d');await page.waitForTimeout(100);check((await page.getByRole('button',{name:'Database của tab',exact:true}).textContent()).includes('Fixture_Sys'),'Ctrl+Alt+D switches to SYS');check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='schema.objects'&&c.payload.targetId==='project-sys')),'Visible DB follows the current database after switching');

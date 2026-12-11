@@ -618,6 +618,7 @@ export default function App({
     dbGeneration = useRef(0),
     dbLoadedQuery = useRef(""),
     dbRequest = useRef<ReturnType<typeof operation<Table>>>(),
+    dbStartup = useRef<{ targetId: string; page: Promise<Table | undefined>; cancel: () => void }>(),
     dbTimer = useRef<number>(),
     dbCache = useRef(new Map<string, { table: Table; expires: number }>()),
     pendingController = useRef<ReturnType<typeof operation<ControllerSource>>>(),
@@ -2143,8 +2144,16 @@ export default function App({
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
   }, [guard, tableTab?.id]);
-  function dbQueryKey() {
-    return JSON.stringify([target?.id, objectQuery.trim(), contentSearch]);
+  function dbQueryKey(targetId = target?.id, query = objectQuery.trim(), content = contentSearch) {
+    return JSON.stringify([targetId, query, content]);
+  }
+  function rememberDbPage(key: string, table: Table) {
+    const cache = dbCache.current;
+    if (cache.size >= 24) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, { table, expires: Date.now() + 30_000 });
   }
   async function loadObjects(offset = 0, refresh = false) {
     if (!target) {
@@ -2167,22 +2176,23 @@ export default function App({
     }
     setDbBusy(true);
     try {
-      const op = operation<Table>("schema.objects", {
-        targetId: target.id,
-        query: objectQuery.trim(),
-        content: contentSearch,
-        offset,
-      });
-      dbRequest.current = op;
-      const table = await op.promise;
+      const startup = dbStartup.current;
+      const firstPage = startup?.targetId === target.id ? await startup.page : undefined;
+      if (generation !== dbGeneration.current) return;
+      let table = !refresh && offset === 0 && !objectQuery.trim() ? firstPage : undefined;
+      if (!table) {
+        const op = operation<Table>("schema.objects", {
+          targetId: target.id,
+          query: objectQuery.trim(),
+          content: contentSearch,
+          offset,
+        });
+        dbRequest.current = op;
+        table = await op.promise;
+      }
       if (generation === dbGeneration.current) {
         dbLoadedQuery.current = queryKey;
-        const cache = dbCache.current;
-        if (cache.size >= 24) {
-          const oldest = cache.keys().next().value;
-          if (oldest !== undefined) cache.delete(oldest);
-        }
-        cache.set(cacheKey, { table, expires: Date.now() + 30_000 });
+        rememberDbPage(cacheKey, table);
         setObjects(table);
         setObjectOffset(offset);
       }
@@ -2515,6 +2525,13 @@ export default function App({
   }
   async function openProject(p: Project, closingTargets: string[] = []) {
     const version = ++projectOpeningVersion.current;
+    dbStartup.current?.cancel();
+    dbStartup.current = undefined;
+    dbGeneration.current++;
+    window.clearTimeout(dbTimer.current);
+    void dbRequest.current?.cancel().catch(() => {});
+    dbRequest.current = undefined;
+    setDbBusy(false);
     const started = performance.now();
     const opened = await operation<{
       project: Project;
@@ -2569,9 +2586,10 @@ export default function App({
       setTargets(old => [...old, ...loadedTargets]);
       if (app) setSettings(old => ({ ...old, database: app.database }));
       projectSysTarget.current = sys;
+      let menusReady = Promise.resolve();
       if (sys) {
         setMenuLoadingByKind((current) => ({ ...current, web: true }));
-        void request<CommandNode[]>("project.commands", {
+        menusReady = request<CommandNode[]>("project.commands", {
           targetId: sys.id,
           appDatabase: app?.database ?? "",
           kind: "web",
@@ -2593,7 +2611,7 @@ export default function App({
             if (version !== projectOpeningVersion.current) return;
             setMenuLoadingByKind((current) => ({ ...current, web: false }));
             // Probe optional Mobile support after publishing the Web tree.
-            void request<CommandNode[]>("project.commands", {
+            return request<CommandNode[]>("project.commands", {
               targetId: sys.id,
               appDatabase: app?.database ?? "",
               kind: "mobile",
@@ -2608,6 +2626,20 @@ export default function App({
               // Mobile support is optional.
             });
           });
+      }
+      if (app) {
+        let prefetch: ReturnType<typeof operation<Table>> | undefined;
+        const page: Promise<Table | undefined> = menusReady.then(async () => {
+          if (version !== projectOpeningVersion.current) return undefined;
+          prefetch = operation<Table>("schema.objects", { targetId: app.id, query: "", content: false, offset: 0 });
+          const table = await prefetch.promise;
+          if (version !== projectOpeningVersion.current) return undefined;
+          rememberDbPage(JSON.stringify([dbQueryKey(app.id, "", false), 0]), table);
+          return table;
+        }).catch(() => undefined).finally(() => {
+          if (dbStartup.current?.page === page) dbStartup.current = undefined;
+        });
+        dbStartup.current = { targetId: app.id, page, cancel: () => { void prefetch?.cancel().catch(() => {}); } };
       }
       return app;
     }).catch((error: Error) => {

@@ -78,6 +78,14 @@ Từ 02/12/2026, nút tải lại sidebar phát `resetVersion` khi tab SQL Profi
 
 ## Tải menu ERP và Mobile
 
+Ngày 11/12/2026, luồng mở dự án từ WebView dùng `project.targets` để xác định App/SYS. Nếu App dùng `%Database` và hai cấu hình tương thích trên cùng máy chủ, phép dò App mở kết nối theo đúng cấu hình SYS và chạy trong ngữ cảnh `master`. Khi `project.commands` mở SYS, SqlClient lấy lại kết nối từ pool. Luồng vẫn kiểm tra quyền truy cập, ưu tiên `_A` rồi `_App` và có đường dò trực tiếp trên cấu hình App khi cần.
+
+Đo ngày 11/12/2026 trên cùng hồ sơ ERP, mỗi bản 7 tiến trình mới. Trung vị từ gọi `project.targets` đến khi trả cây Web giảm từ 7,47 xuống 2,55 giây. Số kết nối vật lý giảm từ 2 xuống 1. Nội dung cây và App DB đã chọn khớp ở cả 14 lượt. Phép đo dừng ở backend WebView, trước bước vẽ giao diện.
+
+DB Object dùng App của dự án để tải sẵn 200 dòng đầu sau khi các lượt menu Web và Mobile trên SYS kết thúc. Mở vùng DB Object sớm dùng chung lượt tải đang chờ. Đổi dự án hủy yêu cầu nền cũ. Tải lại tường minh vẫn truy vấn dữ liệu mới. Tìm nội dung so khớp tên trước và chỉ đọc định nghĩa SQL khi tên chưa khớp và object có định nghĩa. Nội dung tiếp tục dùng `OBJECT_DEFINITION` theo ngữ cảnh và quyền của kết nối hiện tại.
+
+Đo DB Object ngày 11/12/2026 trên cùng hồ sơ ERP. Mỗi bản đo 5 lượt menu Web/Mobile qua backend, trung vị 123 ms và 122 ms. Trong một lượt trên mỗi bản Windows, mở DB Object khoảng 3 giây sau menu, thời gian tới khi vẽ 200 dòng giảm từ 2.065 ms xuống 30 ms. Đây là thời gian chờ sau thao tác mở vùng DB Object, phần khởi tạo kết nối App vẫn xảy ra khi tải nền. Mỗi ca tìm nội dung đo 7 lần trên từng bản. Ca chuỗi có kết quả giảm từ 313 xuống 224 ms, ca không khớp giảm từ 1.387 xuống 1.266 ms. Kết quả và thứ tự trang khớp ở cả hai bản với từ khóa có kết quả, không khớp, Unicode và ký tự đại diện hiểu theo nghĩa chữ.
+
 ### Cây File và mẫu in của báo cáo
 
 Ngày 10/12/2026, LSCode mở rộng đợt chính dựa trên đường dẫn quy ước và tham chiếu nhận diện được từ khảo sát FCode. Controller được dò theo ASPX, hoặc theo `PageMetadata.xml` trong workspace với menu Mobile. Các mẫu in có đường dẫn xác định, Grid Detail trực tiếp và cấu hình Upload có khai báo được đưa vào **Source chính**. Include nhiều tầng và mẫu chỉ xác định được nhờ chỉ mục nằm trong **Tìm thêm**. Cây hợp nhất theo đường dẫn và lượt dò mở rộng dùng lại kết quả kiểm tra tồn tại của đường dẫn include. Phạm vi đối chiếu FCode là đọc mã và hai ảnh mẫu. Hồ sơ tách nguồn Mobile riêng vẫn cần đối chiếu khi chạy FCode và LSCode trên cùng dự án.

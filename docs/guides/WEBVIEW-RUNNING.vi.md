@@ -88,7 +88,7 @@ dotnet build LSCode.sln -c Release -m:1 -p:UseSharedCompilation=false
 dotnet run --project tests/LSCode.WebView.Tests/LSCode.WebView.Tests.csproj -c Release -- --sql --profiler
 ```
 
-SQL integration tạo database tên ngẫu nhiên `LSCodeWebViewTest_<GUID>` trên instance kiểm thử, mặc định là `.`, sau đó xóa đúng database do chính phép thử tạo. Dùng instance cục bộ hoặc LocalDB cho phép thử này. Lựa chọn `--profiler` dùng cùng cách tự chọn bộ thu với tab Profiler. Thêm `--profiler-ssms18` để kiểm tra riêng nhánh SSMS 18 trên server tương thích.
+SQL integration tạo cặp database tên ngẫu nhiên `LSCodeWebViewTest_<GUID>_Sys` và `LSCodeWebViewTest_<GUID>_App` trên instance kiểm thử, mặc định là `.`, rồi xóa các database do phép thử tạo. Dùng instance cục bộ hoặc LocalDB cho phép thử này. Lựa chọn `--profiler` dùng cùng cách tự chọn bộ thu với tab Profiler. Thêm `--profiler-ssms18` để kiểm tra riêng nhánh SSMS 18 trên server tương thích.
 
 Để chạy kiểm tra tương tác UI bằng fixture transport:
 

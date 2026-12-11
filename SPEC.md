@@ -42,6 +42,8 @@
 ## Tải cây chức năng và mở bảng SQL
 
 - Cây Chức năng Web hiển thị ngay khi dữ liệu Web sẵn sàng. Giữ phân quyền, Startup và cách chọn nguồn của menu Web/Mobile.
+- Khi mở dự án có App DB dạng `%Database`, App và SYS cùng máy chủ SQL và cấu hình kết nối tương thích, dùng lại kết nối SYS để tránh mở hai kết nối vật lý nối tiếp. Giữ thứ tự chọn `_A` rồi `_App` và đường tra cứu riêng khi cần.
+- DB Object tải sẵn trang đầu từ App sau khi luồng tải menu SYS hoàn tất. Giữ tìm chuỗi theo tên và định nghĩa, phân trang, quyền xem định nghĩa, tìm tự động khi gõ và tìm ngay bằng Enter.
 - Sau khi LSCode thay đổi cấu trúc database thành công, lần gọi IntelliSense tiếp theo thấy schema mới trên đúng kết nối.
 - Khi mở **Cấu trúc và dữ liệu** với tên bảng xác định, giữ yêu cầu trong lúc kết nối. Tự đọc bảng khi kết nối sẵn sàng, kể cả khi danh mục bảng chưa tải xong. Hiển thị lỗi đọc thật và không áp kết quả cũ lên tab đã đóng hoặc đổi kết nối.
 - Xác định các lượt chờ trong mã và kiểm chứng trên fixture. Ghi riêng thời gian đo được và phạm vi cần đo trên LAN.
