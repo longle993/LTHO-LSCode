@@ -14,16 +14,19 @@ public static class ProjectDatabase
     private static readonly TimeSpan CommandCacheLifetime = TimeSpan.FromMinutes(5);
     private const int CommandCacheLimit = 8;
 
-    public static async Task<IReadOnlyList<SqlTarget>> ConfiguredTargetsAsync(LegacyProject project)
+    public static async Task<IReadOnlyList<SqlTarget>> ConfiguredTargetsAsync(LegacyProject project,
+        bool reuseSysForAppProbe = false, CancellationToken token = default)
     {
         var connections = await ReadProjectConnectionsAsync(project);
         return await ResolveTargetsAsync(connections, async (target, candidates) =>
         {
-            var result = await ReadAsync(target,
-                "SELECT @a AS name WHERE DB_ID(@a) IS NOT NULL AND HAS_DBACCESS(@a)=1 UNION ALL SELECT @app WHERE DB_ID(@app) IS NOT NULL AND HAS_DBACCESS(@app)=1",
-                CancellationToken.None, new SqlParameter("@a", candidates[0]), new SqlParameter("@app", candidates[1]));
+            const string sql = "SELECT @a AS name WHERE DB_ID(@a) IS NOT NULL AND HAS_DBACCESS(@a)=1 UNION ALL SELECT @app WHERE DB_ID(@app) IS NOT NULL AND HAS_DBACCESS(@app)=1";
+            // Keep the permission check in master while opening with the exact SYS pool key.
+            var batch = target.Database.Equals("master", StringComparison.OrdinalIgnoreCase) ? sql : "USE [master];\n" + sql;
+            var result = await ReadAsync(target, batch, token,
+                new SqlParameter("@a", candidates[0]), new SqlParameter("@app", candidates[1]));
             return result.Rows.Cast<DataRow>().Select(r => (string)r[0]).ToList();
-        });
+        }, reuseSysForAppProbe);
     }
 
     private static async Task<IReadOnlyList<ProjectDiscovery.ConfiguredConnection>> ReadProjectConnectionsAsync(LegacyProject project)
@@ -51,7 +54,7 @@ public static class ProjectDatabase
     }
 
     internal static async Task<IReadOnlyList<SqlTarget>> ResolveTargetsAsync(IEnumerable<ProjectDiscovery.ConfiguredConnection> connections,
-        Func<SqlTarget, IReadOnlyList<string>, Task<IReadOnlyList<string>>> probe)
+        Func<SqlTarget, IReadOnlyList<string>, Task<IReadOnlyList<string>>> probe, bool reuseSysForAppProbe = false)
     {
         var entries = connections.ToList();
         string Required(string name) => entries.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.ConnectionString
@@ -70,12 +73,34 @@ public static class ProjectDatabase
             if (stem == sys.Database) throw new InvalidOperationException("Không xác định được App DB từ tên SYS: " + sys.Database);
             string[] candidates = [stem + "_A", stem + "_App"];
             app.InitialCatalog = "master";
-            var available = await probe(Target(app.ConnectionString), candidates);
+            IReadOnlyList<string> available = [];
+            if (reuseSysForAppProbe && CanUseSysForAppProbe(app, identity))
+            {
+                try
+                {
+                    available = await probe(sys, candidates);
+                }
+                catch (SqlException)
+                {
+                    // Some servers or logins require a separate connection to master.
+                }
+            }
+            if (available.Count == 0)
+                available = await probe(Target(app.ConnectionString), candidates);
             app.InitialCatalog = candidates.FirstOrDefault(c => available.Contains(c, StringComparer.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException("Không truy cập được App DB: " + string.Join(" hoặc ", candidates));
         }
         return [Target(app.ConnectionString), sys];
     }
+
+    private static bool CanUseSysForAppProbe(SqlConnectionStringBuilder app, SqlConnectionStringBuilder sys) =>
+        sys.Pooling && app.DataSource.Trim().Equals(sys.DataSource.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        app.ApplicationIntent == ApplicationIntent.ReadWrite && sys.ApplicationIntent == ApplicationIntent.ReadWrite &&
+        app.FailoverPartner.Length == 0 && sys.FailoverPartner.Length == 0 &&
+        app.AttachDBFilename.Length == 0 && sys.AttachDBFilename.Length == 0 &&
+        !app.UserInstance && !sys.UserInstance &&
+        app.Encrypt == sys.Encrypt && app.TrustServerCertificate == sys.TrustServerCertificate &&
+        app.HostNameInCertificate == sys.HostNameInCertificate && app.ServerCertificate == sys.ServerCertificate;
     public static IReadOnlyList<SqlTarget> ConcreteTargets(IEnumerable<ProjectDiscovery.ConfiguredConnection> connections)
     {
         var entries = connections.ToList();

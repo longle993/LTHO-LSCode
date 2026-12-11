@@ -1323,9 +1323,9 @@ if (args.Contains("--sql"))
         sql = "DECLARE @id int = 7; DECLARE @items table (id int); INSERT @items VALUES (@id);\n;\nSELECT (@id + 1) AS Watch; SELECT * FROM @items;" }))!;
     Check(watchResult.Tables.Count() == 2 && watchResult.Tables[0].Rows[0][0] == "8" && watchResult.Tables[1].Rows[0][0] == "7",
         "SQL Watch context and scalar/table queries share variable scope in a single execution");
-    var database = "LSCodeWebViewTest_" + Guid.NewGuid().ToString("N");
-    if (!Regex.IsMatch(database, "^LSCodeWebViewTest_[a-f0-9]{32}$")) throw new Exception("Unsafe fixture database name");
-    var menuAppDatabase = database + "_App";
+    var database = "LSCodeWebViewTest_" + Guid.NewGuid().ToString("N") + "_Sys";
+    if (!Regex.IsMatch(database, "^LSCodeWebViewTest_[a-f0-9]{32}_Sys$")) throw new Exception("Unsafe fixture database name");
+    var menuAppDatabase = database[..^4] + "_App";
     var menuAppCreated = false;
     var qlycSettingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
     var qlycSettingsCreated = false;
@@ -1432,7 +1432,15 @@ if (args.Contains("--sql"))
                 ('M.1.1', 'M.1', N'Phiếu bán', N'', 'MobileVoucher', 0),
                 ('M.1.1.1', 'M.1.1', N'Chi tiết', N'', 'MobileDetail', 0);
             """ });
-        var menu = (List<CommandNode>)(await Call("project.commands", new { targetId = target.Id, appDatabase = menuAppDatabase }))!;
+        var appPlaceholder = new SqlConnectionStringBuilder(qlycConnection.ConnectionString) { InitialCatalog = "%Database" };
+        var menuProfile = new LegacyProject("menu-fixture", "Menu fixture", new System.Xml.Linq.XElement("project",
+            new System.Xml.Linq.XElement("SysConnectionString", qlycConnection.ConnectionString),
+            new System.Xml.Linq.XElement("AppConnectionString", appPlaceholder.ConnectionString)).ToString());
+        ProjectStore.Save(ProjectStore.Load().Append(menuProfile));
+        var menuTargets = (List<TargetInfo>)(await Call("project.targets", new { id = menuProfile.Id }))!;
+        Check(menuTargets.Select(item => item.Database).SequenceEqual([menuAppDatabase, database]),
+            "Deferred menu resolves the App placeholder and registers SYS on the same SQL endpoint");
+        var menu = (List<CommandNode>)(await Call("project.commands", new { targetId = menuTargets[1].Id, appDatabase = menuTargets[0].Database }))!;
         var loadedRoot = menu.Single(node => node.Entry.Id == "root");
         Check(loadedRoot.Children.Single().Children.Single().Entry is { Id: "leaf", Caption: "Startup", Link: "leaf.aspx", CommandId: "leaf", SysId: "ControllerLeaf", MenuType: "V" } &&
             menu.Any(node => node.Entry is { Id: "standalone", MenuType: "D" } && node.Children.Count == 0),

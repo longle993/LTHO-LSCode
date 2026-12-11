@@ -341,7 +341,8 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 var available = new List<TargetInfo>();
                 var deferTargets = method == "project.open" && B("deferTargets");
                 if (!deferTargets && (!string.IsNullOrWhiteSpace(project.Field("SysConnectionString")) || !string.IsNullOrWhiteSpace(project.Field("WebConfigPath"))))
-                    available.AddRange((await ProjectDatabase.ConfiguredTargetsAsync(project).WaitAsync(TimeSpan.FromSeconds(30), ct))
+                    available.AddRange((await ProjectDatabase.ConfiguredTargetsAsync(project, reuseSysForAppProbe: method == "project.targets", token: ct)
+                        .WaitAsync(TimeSpan.FromSeconds(30), ct))
                         .Select((target, index) => Register(target, isProjectSys: index == 1)));
                 else if (!deferTargets && !string.IsNullOrWhiteSpace(project.Server) && !string.IsNullOrWhiteSpace(project.Database)) {
                     var legacyConnection = new SqlConnectionStringBuilder { DataSource = project.Server, InitialCatalog = project.Database, IntegratedSecurity = string.IsNullOrWhiteSpace(project.User), UserID = project.User, Password = project.Field("Password"), Encrypt = SqlConnectionEncryptOption.Optional, ConnectTimeout = 12, ApplicationName = "LS Code" };
@@ -562,7 +563,13 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 var objectOffset = Math.Max(0, I("offset"));
                 // Metadata-only searches avoid reading module definitions on every keystroke.
                 var filter = search.Length == 0 ? "" : B("content")
-                    ? "AND (CHARINDEX(@q, o.name) > 0 OR CHARINDEX(@q, OBJECT_DEFINITION(o.object_id)) > 0)"
+                    ? """
+                        AND CASE
+                            WHEN CHARINDEX(@q, o.name) > 0 THEN 1
+                            WHEN o.type <> 'U' AND CHARINDEX(@q, OBJECT_DEFINITION(o.object_id)) > 0 THEN 1
+                            ELSE 0
+                        END = 1
+                        """
                     : "AND CHARINDEX(@q, o.name) > 0";
                 return Table(await ProjectDatabase.ReadAsync(Target(p), """
                     WITH matching AS (

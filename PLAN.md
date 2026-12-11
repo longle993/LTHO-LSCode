@@ -1,5 +1,18 @@
 # Kế hoạch và nghiệm thu
 
+## Tải trang đầu DB Object và tìm nội dung — 11/12/2026
+
+- [x] Dùng chung yêu cầu tải trang App đầu tiên sau khi menu Web và Mobile đã xử lý xong trên SYS.
+- [x] So khớp tên trước và bỏ qua việc đọc định nghĩa với bảng, giữ hàm tìm nội dung, quyền và thứ tự phân trang hiện tại.
+- [x] Đối chiếu kết quả trên cùng hồ sơ ERP và kiểm tra thứ tự App/SYS bằng fixture Playwright. Đo từ lúc mở DB Object đến khi hiển thị dữ liệu trên cả hai bản Windows, rồi xác minh EXE trong `artifacts/publish-webview/db-object`.
+
+## Dùng lại kết nối SQL khi tải cây menu — 11/12/2026
+
+- [x] Đo thời gian xác định App/SYS và tải Web qua bridge trên dự án đang mở.
+- [x] Dùng pool SYS cho phép dò App trên cùng máy chủ SQL tương thích, giữ phép dò ở `master` và đường kết nối riêng dự phòng.
+- [x] Đo lại cùng dự án trong 7 tiến trình mới cho mỗi bản. Trung vị từ xác định App/SYS đến khi backend trả cây giảm từ 7,47 xuống 2,55 giây. Đối chiếu nội dung cây Web và App DB đã chọn.
+- [x] Publish Windows x64 và chạy 13 kiểm tra khởi động từ bản xuất. Đạt 194 kiểm tra WebView và 169 Core. Các kiểm tra menu trên SQL LocalDB đạt. Bộ SQL đầy đủ dừng ở ca tìm controller chỉ có file `.f` trên cả thư viện cũ và mới.
+
 ## Source chính theo FCode và sao chép file — 10/12/2026
 
 - [ ] **Senior dev — Đối chiếu FCode.** Dùng danh sách đường dẫn tương đối từ menu chứng từ, báo cáo và Mobile để dựng fixture có ASPX, controller, mẫu Excel/Crystal, mẫu nhập và file cùng tên không liên quan. Đối chiếu quy tắc tìm mặc định từ `urMainWCommand`, `urMainDvCommand`, `urFileLookup` và `SearchSource`. Giữ riêng những quy tắc chưa thể xác nhận từ chuỗi đã làm rối và kết quả mẫu.
