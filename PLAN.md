@@ -569,5 +569,8 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 ## Mở chương trình bằng Host cố định — 11/12/2026
 
 - [x] Nút **Mở chương trình** đọc và mở trường **Web Host 2** của profile dự án đang chọn.
-- [x] Gỡ menu đăng ký/chọn user khỏi nút mở chương trình.
-- [ ] Xác nhận thao tác mở trình duyệt bằng Web Host 2 trên máy người dùng.
+- [x] Click trái mở trực tiếp; click phải có **Mở chương trình** và **Mở với user mặc định**.
+- [x] Thêm bánh răng lưu tài khoản mặc định mã hóa theo user Windows và dùng lại khi đăng nhập.
+- [x] Tiện ích tự điền user/mật khẩu và dừng để người dùng chọn **Đơn vị** nếu trang đăng nhập có nhiều lựa chọn.
+- [x] TypeScript/Vite, build .NET, 194 WebView checks và publish Windows x64 self-contained đạt.
+- [x] Extension LSCode tự chọn đơn vị đầu tiên, tìm lại nút `LoginExtender_Ok`, tự bấm **Có** theo nội dung cảnh báo phiên đang dùng và thử lại mỗi 100 ms; bản 1.1.6 dùng popup native của Chrome dưới icon cho Cài đặt, còn click trái popup sẽ điều hướng `Main/Login.aspx` để tự đăng nhập lại user hiện tại.

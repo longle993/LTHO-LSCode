@@ -2041,7 +2041,7 @@ body.entity-peek-scroll-locked {
   background: var(--surface);
   box-shadow: 0 14px 38px #0005;
 }
-.program-menu > button {
+.program-menu-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2053,11 +2053,26 @@ body.entity-peek-scroll-locked {
   background: transparent;
   text-align: left;
 }
-.program-menu > button:hover,
-.program-menu > button:focus-visible { background: var(--item-hover); }
-.program-menu > button > span:not(.program-menu-check) { display: grid; flex: 1; min-width: 0; gap: 2px; }
-.program-menu > button strong { font-size: 12px; font-weight: 650; }
-.program-menu > button small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.program-menu-item:hover,
+.program-menu-item:focus-visible,
+.program-menu-settings:hover,
+.program-menu-settings:focus-visible { background: var(--item-hover); }
+.program-menu-item > span { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.program-menu-item strong { font-size: 12px; font-weight: 650; }
+.program-menu-item small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.program-menu-account { display: flex; align-items: stretch; gap: 3px; }
+.program-menu-account .program-menu-item { flex: 1; min-width: 0; }
+.program-menu-settings {
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  place-items: center;
+  margin: 6px 4px 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+}
 .program-menu-check {
   display: grid;
   flex: 0 0 16px;

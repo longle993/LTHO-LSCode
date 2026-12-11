@@ -3,18 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LS - Tiện ích</title>
+  <title>LSCode - Tiện ích FAST</title>
   <style>
-    body { width: 280px; margin: 0; padding: 18px; color: #e8eaf0; background: #17191f; font: 13px/1.5 system-ui, sans-serif; }
-    header { display: flex; align-items: center; gap: 10px; }
-    img { width: 32px; height: 32px; }
-    h1 { margin: 0; font-size: 15px; }
-    p { margin: 14px 0 0; color: #b9bdc9; }
-    strong { color: #80bfff; }
+    :root { color-scheme: dark; } * { box-sizing: border-box; }
+    body { width: 390px; margin: 0; padding: 0; color: #e8edf8; background: #080d1d; font: 12px/1.35 system-ui, -apple-system, sans-serif; }
+    .app { overflow: hidden; border: 1px solid #26375e; border-radius: 10px; background: linear-gradient(180deg,#101c3a 0,#080d1d 38%); }
+    header { display: flex; align-items: center; gap: 10px; padding: 13px 14px 9px; } header img { width: 31px; height: 31px; border-radius: 8px; }
+    h1 { margin: 0; font-size: 16px; } .subtitle { color: #7890b8; font-size: 10px; }
+    .toggle { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #6df0bd; font-size: 10px; }
+    .switch { position: relative; width: 38px; height: 21px; } .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; border-radius: 20px; background: #35405a; cursor: pointer; transition: .15s; }
+    .slider:before { content: ""; position: absolute; width: 17px; height: 17px; left: 2px; top: 2px; border-radius: 50%; background: #b9c5dc; transition: .15s; }
+    input:checked + .slider { background: #087a9c; box-shadow: 0 0 0 1px #0bc9d9 inset; } input:checked + .slider:before { transform: translateX(17px); background: #fff; }
+    .search { margin: 1px 13px 10px; display: flex; align-items: center; border: 1px solid #2e4c8c; border-radius: 16px; background: #111d3a; }
+    .search input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 8px 11px; color: #eef4ff; background: transparent; } .search span { padding: 0 10px; color: #5975a7; }
+    .hint { margin: -3px 14px 9px; color: #7890b8; font-size: 10px; }
+    .actions { display: flex; gap: 9px; padding: 0 13px 11px; } button { border: 1px solid #2a3f70; border-radius: 7px; padding: 7px 11px; color: #dbe8ff; background: #162550; cursor: pointer; } button:hover { background: #203a78; }
+    button.primary { color: #fff; background: #1269db; border-color: #3185ed; } button.icon { padding: 6px 9px; margin-left: auto; font-size: 16px; }
+    .section { padding: 0 13px 13px; } .section-title { margin: 2px 0 7px; color: #7692c3; font-size: 10px; text-transform: uppercase; letter-spacing: .7px; }
+    .recent { display: grid; gap: 6px; max-height: 230px; overflow-y: auto; } .item { display: flex; align-items: center; gap: 9px; padding: 9px; border: 1px solid #26365c; border-radius: 8px; background: #121a31; }
+    .badge { display: grid; place-items: center; flex: 0 0 27px; height: 27px; border-radius: 8px; color: white; font-weight: 700; background: linear-gradient(135deg,#2b8cf5,#7f35cf); }
+    .item-main { min-width: 0; flex: 1; } .label,.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .label { font-weight: 600; } .url { color: #7385a9; font-size: 10px; }
+    .empty { padding: 15px 4px; color: #7181a3; text-align: center; } #status { min-height: 18px; padding: 0 14px 10px; color: #8de5c5; font-size: 10px; }
   </style>
 </head>
 <body>
-  <header><img src="icon128.png" alt=""><h1>LS - Tiện ích</h1></header>
-  <p>Tiện ích đang hoạt động. Chọn <strong>Mở chương trình</strong> trong LSCode để đăng nhập tự động.</p>
+  <main class="app"><header><img src="icon128.png" alt=""><div><h1>LSCode - Tiện ích FAST</h1><div class="subtitle">FAST BUSINESS ONLINE · v1.1.6</div></div><label class="toggle"><span id="toggleText">ON</span><span class="switch"><input id="enabled" type="checkbox" checked><span class="slider"></span></span></label></header>
+    <div class="search"><input id="search" type="search" placeholder="Tìm kiếm hệ thống..."><span>⌕</span></div>
+    <div class="hint">Chuột trái icon: xóa cookie, nạp user hiện tại và tải lại FAST. Chuột phải trên trang: chọn Cài đặt.</div>
+    <div class="actions"><button class="primary" id="add">＋ Thêm mới</button><button id="clear">♲ Xóa Cookies</button><button class="icon" id="settings" title="Cài đặt">⚙</button></div>
+    <section class="section"><div class="section-title">Truy cập gần đây</div><div id="recent" class="recent"></div></section><div id="status"></div>
+  </main><script src="popup.js"></script>
 </body>
 </html>

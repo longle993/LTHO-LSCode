@@ -194,6 +194,26 @@ public sealed class ProgramLoginManager : IDisposable
         this.tickets = tickets ?? new();
     }
 
+    public (string Username, bool HasPassword) CredentialInfo(LegacyProject project, string mode)
+    {
+        mode = Mode(mode);
+        var saved = credentials.Load(project.Id, mode);
+        var username = saved?.Username.Trim() is { Length: > 0 } stored
+            ? stored
+            : project.Field("DefaultUser").Trim();
+        return (username, saved is { Password.Length: > 0 });
+    }
+
+    public void SaveCredential(LegacyProject project, string mode, string username, string password)
+    {
+        mode = Mode(mode);
+        username = username.Trim();
+        ValidateUsername(username);
+        if (password.Length == 0) throw new ArgumentException("Nhập mật khẩu đăng nhập chương trình.");
+        if (password.Length > 256) throw new ArgumentException("Mật khẩu tối đa 256 ký tự.");
+        credentials.Save(project.Id, mode, username, password);
+    }
+
     public async Task<ProgramLoginPreparation> PrepareAsync(LegacyProject project, string mode, StudioSettings settings, CancellationToken token)
     {
         mode = Mode(mode);
@@ -254,12 +274,29 @@ public sealed class ProgramLoginManager : IDisposable
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    public static void OpenExtensionInstall()
+    {
+        var path = Path.Combine(ExtensionPath(), "Chromium");
+        if (!Directory.Exists(path)) throw new DirectoryNotFoundException("Không tìm thấy gói Chromium của LS - Tiện ích.");
+        try
+        {
+            Process.Start(new ProcessStartInfo("chrome.exe", "--new-window chrome://extensions/") { UseShellExecute = true });
+        }
+        catch
+        {
+            Process.Start(new ProcessStartInfo("chrome://extensions/") { UseShellExecute = true });
+        }
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+
     public static void OpenProgramHost(LegacyProject project)
     {
-        var host = project.Field("WebHost2").Trim();
-        if (host.Length == 0) throw new InvalidOperationException("Profile chưa khai báo Web Host 2.");
+        var host = new[] { project.Field("WebHost2"), project.Field("WebHost1") }
+            .Select(value => value.Trim())
+            .FirstOrDefault(value => value.Length > 0) ?? "";
+        if (host.Length == 0) throw new InvalidOperationException("Profile chưa khai báo Web Host 1 hoặc Web Host 2.");
         if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            throw new InvalidOperationException("Web Host 2 phải là một đường dẫn HTTP(S) hợp lệ.");
+            throw new InvalidOperationException("Web Host 1/2 phải là một đường dẫn HTTP(S) hợp lệ.");
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
 
@@ -274,6 +311,10 @@ public sealed class ProgramLoginManager : IDisposable
     private static Uri ResolveProgram(LegacyProject project)
     {
         var path = project.Field("ProgramPath").Trim();
+        if (path.Length == 0)
+            path = new[] { project.Field("WebHost1"), project.Field("WebHost2") }
+                .Select(value => value.Trim())
+                .FirstOrDefault(value => value.Length > 0) ?? "";
         if (path.Length == 0) throw new InvalidOperationException("Khai báo đường dẫn chương trình trong chi tiết dự án.");
         if (Uri.TryCreate(path, UriKind.Absolute, out var uri) && !uri.IsFile)
         {

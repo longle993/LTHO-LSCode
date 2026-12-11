@@ -330,11 +330,21 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     return await programLogin.PrepareAsync(programProject, S("mode"), programSettings, ct);
                 return await programLogin.LaunchAsync(programProject, S("mode", "default"), S("username"), S("password"),
                     B("admin"), programSettings, ct);
+            case "project.program.credentials.read":
+                var credentialProject = ProjectStore.Load().First(x => x.Id == S("id"));
+                var credential = programLogin.CredentialInfo(credentialProject, S("mode", "default"));
+                return new { username = credential.Username, hasPassword = credential.HasPassword };
+            case "project.program.credentials.save":
+                var saveCredentialProject = ProjectStore.Load().First(x => x.Id == S("id"));
+                programLogin.SaveCredential(saveCredentialProject, S("mode", "default"), S("username"), S("password"));
+                return true;
             case "project.program.openHost":
                 var hostProject = ProjectStore.Load().First(x => x.Id == S("id"));
                 ProgramLoginManager.OpenProgramHost(hostProject); return true;
             case "project.extension.open":
                 ProgramLoginManager.OpenExtensionFolder(); return true;
+            case "project.extension.install":
+                ProgramLoginManager.OpenExtensionInstall(); return true;
             case "project.open":
             case "project.targets":
                 var project = ProjectStore.Load().First(x => x.Id == S("id"));
