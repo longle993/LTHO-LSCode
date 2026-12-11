@@ -250,3 +250,5 @@ Fixture dùng entity ngoài file gọi `zcBIPSalesOrderFilter`, với các contr
 ## Tab nhóm controller
 
 `App.tsx` vẫn giữ một mục nhóm cho mỗi controller, nhưng nhóm được render thành khối dọc: hàng trên là tab tên controller và số file, hàng dưới là các tab file liên quan khi nhóm mở. `styles.css` dùng màu xen kẽ theo vị trí nhóm để người dùng phân biệt nhiều controller; file thường không bị đổi hành vi. Trạng thái bỏ nhóm và menu chuột phải dùng lại state hiện có, nên không phát sinh mô hình lưu cấu hình mới.
+
+Nút `ProgramLauncher` không còn đi qua `ProgramLoginManager.PrepareAsync` hoặc tạo user SYS. Native action `project.program.openHost` nhận project id, đọc trường `WebHost2`, kiểm tra URL HTTP(S) rồi mở bằng shell mặc định của Windows.

@@ -552,3 +552,9 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 - [x] Phân màu các nhóm controller và giữ menu chuột phải bỏ nhóm.
 - [x] TypeScript/Vite production build đạt sau thay đổi giao diện.
 - [ ] Kiểm tra trực quan trên bản publish với nhiều nhóm controller thật.
+
+## Mở chương trình bằng Host cố định — 11/12/2026
+
+- [x] Nút **Mở chương trình** đọc và mở trường **Web Host 2** của profile dự án đang chọn.
+- [x] Gỡ menu đăng ký/chọn user khỏi nút mở chương trình.
+- [ ] Xác nhận thao tác mở trình duyệt bằng Web Host 2 trên máy người dùng.

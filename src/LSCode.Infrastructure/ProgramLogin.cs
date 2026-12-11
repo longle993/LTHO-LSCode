@@ -254,6 +254,15 @@ public sealed class ProgramLoginManager : IDisposable
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    public static void OpenProgramHost(LegacyProject project)
+    {
+        var host = project.Field("WebHost2").Trim();
+        if (host.Length == 0) throw new InvalidOperationException("Profile chưa khai báo Web Host 2.");
+        if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            throw new InvalidOperationException("Web Host 2 phải là một đường dẫn HTTP(S) hợp lệ.");
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
     internal static string LoginUrl(Uri program)
     {
         var path = program.AbsolutePath;

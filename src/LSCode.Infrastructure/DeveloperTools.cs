@@ -330,6 +330,9 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     return await programLogin.PrepareAsync(programProject, S("mode"), programSettings, ct);
                 return await programLogin.LaunchAsync(programProject, S("mode", "default"), S("username"), S("password"),
                     B("admin"), programSettings, ct);
+            case "project.program.openHost":
+                var hostProject = ProjectStore.Load().First(x => x.Id == S("id"));
+                ProgramLoginManager.OpenProgramHost(hostProject); return true;
             case "project.extension.open":
                 ProgramLoginManager.OpenExtensionFolder(); return true;
             case "project.open":

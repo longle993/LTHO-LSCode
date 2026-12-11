@@ -270,3 +270,7 @@ Khi chọn một menu ERP, cây File phải xếp các nhánh chính theo **Dir 
 ## Tab nhóm controller — 11/12/2026
 
 Thanh tab tài liệu hiển thị một tab nhóm theo tên controller/menu và số file. Mỗi nhóm có màu nền riêng để phân biệt nhanh với nhóm khác và với tab file thường. Khi nhấn tab nhóm, các file liên quan mở thành một hàng tab phụ ngay bên dưới; nhấn lại sẽ thu gọn. Tab phụ vẫn giữ thao tác mở, đóng, chọn file và menu chuột phải bỏ nhóm như trước.
+
+## Mở chương trình — Host cố định — 11/12/2026
+
+Nút **Mở chương trình** đọc trường **Web Host 2** của profile dự án đang chọn (ví dụ `http://172.168.5.14/DVCIQ4/`) và mở bằng trình duyệt hệ thống. Nút không còn hiển thị menu chọn tài khoản, đăng ký user, quyền Admin hay luồng đăng nhập tự động.
