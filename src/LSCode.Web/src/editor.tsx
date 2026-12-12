@@ -8,6 +8,7 @@ import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
 import { operation, request } from "./bridge";
 import type { DocumentInfo, Snippet, Target } from "./bridge";
 import { xmlLanguage } from "./xmlLanguage";
+import { language } from "./fileLabels";
 
 type XmlProblem = { line: number; column: number; message: string };
 export type EditorDiagnostic = XmlProblem & { severity: "error" | "warning"; owner?: string };
@@ -52,21 +53,6 @@ const toDiagnostic = (marker: monaco.editor.IMarker): EditorDiagnostic => ({
             ? new CssWorker()
             : new EditorWorker(),
 };
-export const language = (name: string) =>
-  ({
-    sql: "sql",
-    xml: "xml",
-    f: "xml",
-    ent: "xml",
-    xaml: "xml",
-    config: "xml",
-    aspx: "html",
-    json: "json",
-    js: "javascript",
-    ts: "typescript",
-    cs: "csharp",
-    md: "markdown",
-  })[name.split(".").pop()?.toLowerCase() ?? ""] ?? "plaintext";
 const editorLanguage = (name: string) => {
   const id = language(name);
   return id === "xml" ? xmlLanguage : id;

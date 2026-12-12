@@ -1,5 +1,11 @@
 # Kế hoạch và nghiệm thu
 
+## Nạp theo thao tác khi khởi động — 12/12/2026
+
+- [x] Tách Monaco và các công cụ lớn khỏi mã được nạp khi vào workspace.
+- [x] Dời dò kết nối App/Sys, menu Web/Mobile, DB Object và snippet sang thao tác sử dụng.
+- [x] Kiểm tra yêu cầu bridge và tài nguyên thực tải của bản production bằng fixture.
+
 ## Tải trang đầu DB Object và tìm nội dung — 11/12/2026
 
 - [x] Dùng chung yêu cầu tải trang App đầu tiên sau khi menu Web và Mobile đã xử lý xong trên SYS.

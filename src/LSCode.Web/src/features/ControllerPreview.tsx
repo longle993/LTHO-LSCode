@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Copy, Download, Eye, FileOutput, Lock, Pencil, Plus, Printer, Save, Search, Trash2, Upload } from "lucide-react";
 import { request } from "../bridge";
 import { Modal, Select } from "../ui";
-import { xmlIncludeBuffers } from "../editor";
+import { xmlIncludeBuffers } from "../editorLoader";
 
 type Column = { name: string; label: string; width: number; numeric?: boolean };
 type DirControl = { kind: "text" | "boolean" | "date" | "number" | "multiline" | "select" | "lookup";

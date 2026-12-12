@@ -2298,44 +2298,71 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.getByRole('tab',{name:'Dynamic Template Studio',exact:true}).waitFor({state:'detached'});
     check(true,'Confirming discards the pending Studio edit and closes the tab');
   } else if(process.argv.includes('--db-object-startup-regression')){
-    await page.evaluate(()=>{window.__holdWebMenu=true;window.__holdMobileMenu=true;});
-    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
-    await page.waitForFunction(()=>window.__releaseWebMenu);
+    const codeAssets=()=>page.evaluate(()=>performance.getEntriesByType('resource')
+      .map(entry=>new URL(entry.name).pathname));
+    const loadedModule=(assets,name)=>assets.some(asset=>new RegExp('/'+name+'(?:-[^/]+)?\\.(?:tsx?|js)$').test(asset));
+    const projectRow=page.locator('.project-row').filter({hasText:'Dự án thử UI'});
+    await projectRow.waitFor();
+    check(!loadedModule(await codeAssets(),'App'),'Project picker leaves the workbench unloaded');
+    await page.evaluate(()=>{window.__holdProjectTargets=true;window.__holdWebMenu=true;window.__holdMobileMenu=true;});
+    await projectRow.click();
+    await page.getByRole('button',{name:'SQL mới',exact:true}).waitFor();
+    await page.getByText('Đã kết nối .NET',{exact:true}).waitFor();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>
+      ['project.targets','project.commands','schema.objects','snippet.list'].includes(call.method))),
+      'Idle project leaves SQL targets, menus, DB Object and snippets unloaded');
+    const workbenchAssets=await codeAssets();
+    check(!['editor','ProfilerTool','TemplateStudio','TableTool','AdvanceNote'].some(name=>loadedModule(workbenchAssets,name)),
+      'Idle project leaves Monaco and optional tools unloaded');
     await page.getByRole('button',{name:'DB',exact:true}).click();
-    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='schema.objects')),
-      'Opening DB Object during Web menu load waits for SYS');
-    await page.evaluate(()=>window.__releaseWebMenu());
-    await page.waitForFunction(()=>window.__releaseMobileMenu);
-    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='schema.objects')),
-      'App does not start while optional Mobile menu is pending');
-    await page.evaluate(()=>window.__releaseMobileMenu());
+    await page.waitForFunction(()=>window.__releaseProjectTargets);
+    await page.evaluate(()=>window.__releaseProjectTargets());
     await page.getByRole('button',{name:/dbo\.DanhMuc/}).waitFor();
     check(await page.evaluate(()=>{
       const requests=window.__nativeCalls.filter(call=>call.method==='schema.objects');
-      return requests.length===1&&requests[0].payload.targetId==='project-app';
-    }),'DB Object shares the one prefetched first page from App');
+      return requests.length===1&&requests[0].payload.targetId==='project-app'
+        &&!window.__nativeCalls.some(call=>call.method==='project.commands');
+    }),'DB loads App directly on first use without loading Web or Mobile');
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.waitForFunction(()=>window.__releaseWebMenu);
+    await page.evaluate(()=>window.__releaseWebMenu());
+    await page.getByRole('button',{name:'Nhân viên',exact:true}).waitFor();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.commands'&&call.payload.kind==='mobile')),
+      'Loading Web leaves Mobile unloaded');
+    await page.getByRole('tab',{name:'Mobile',exact:true}).click();
+    await page.waitForFunction(()=>window.__releaseMobileMenu);
+    await page.evaluate(()=>window.__releaseMobileMenu());
+    await page.getByRole('button',{name:'Mobile bán hàng',exact:true}).waitFor();
+    await page.getByRole('button',{name:'SQL mới',exact:true}).click();
+    await page.locator('.monaco-editor').first().waitFor();
+    check(loadedModule(await codeAssets(),'editor'),'The first file tab loads Monaco');
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='project.targets').length===1),
+      'DB, menus and editor reuse the same project targets');
+    check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--cold-table-menu-regression')){
     await page.evaluate(()=>{window.__holdProjectTargets=true;window.__holdWebMenu=true;window.__holdTableCatalog=true;});
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor({state:'detached'});
-    await page.waitForFunction(()=>window.__releaseProjectTargets);
+    await page.getByText('Đã kết nối .NET',{exact:true}).waitFor();
     await page.keyboard.press('Control+Shift+t');
+    await page.waitForFunction(()=>window.__releaseProjectTargets);
     const tablePanel=page.locator('.table-inspection:visible');
     await tablePanel.getByRole('combobox',{name:'FROM',exact:true}).fill('[hr].[NhanVien]');
     await tablePanel.getByRole('combobox',{name:'FROM',exact:true}).press('Enter');
     check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='table.view'||call.method==='schema.objects')),
       'Table request waits for the App target without opening the database sidebar');
     await page.evaluate(()=>window.__releaseProjectTargets());
-    await page.waitForFunction(()=>window.__releaseWebMenu&&window.__releaseTableCatalog);
+    await page.waitForFunction(()=>window.__releaseTableCatalog);
     await tablePanel.locator('.data-grid td').first().waitFor();
     check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='table.view').map(call=>call.payload)
       .some(payload=>payload.targetId==='project-app'&&payload.schema==='hr'&&payload.table==='NhanVien')),
       'Typed qualified table runs on App before the full table catalog responds');
-    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.commands'&&call.payload.kind==='mobile')),
-      'Web menu has priority over the optional Mobile probe');
-    await page.evaluate(()=>{window.__releaseWebMenu();window.__releaseTableCatalog();});
-    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='project.commands'&&call.payload.kind==='mobile'));
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.commands')),
+      'Table inspection leaves Web and Mobile menus unloaded');
+    await page.evaluate(()=>window.__releaseTableCatalog());
     await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.waitForFunction(()=>window.__releaseWebMenu);
+    await page.evaluate(()=>window.__releaseWebMenu());
     await page.getByRole('button',{name:'Nhân viên',exact:true}).waitFor();
     await page.locator('.menu-kind-tabs').getByRole('tab',{name:'Mobile',exact:true}).click();
     await page.getByRole('button',{name:'Mobile bán hàng',exact:true}).waitFor();
@@ -2352,8 +2379,8 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.evaluate(()=>window.__holdProjectTargets=true);
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor({state:'detached'});
-    await page.waitForFunction(()=>window.__releaseProjectTargets);
     await page.getByRole('button',{name:'SQL mới',exact:true}).click();
+    await page.waitForFunction(()=>window.__releaseProjectTargets);
     await page.getByRole('button',{name:'Chạy SQL',exact:true}).click();
     await page.getByText('Đang chờ kết nối SQL App…',{exact:true}).waitFor();
     check(await page.getByRole('dialog').count()===0 &&
@@ -2490,7 +2517,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await page.getByRole('button',{name:'Chọn dự án',exact:true}).click();await page.getByRole('button').filter({hasText:'Dự án thử UI'}).click({button:'right'});await page.getByRole('textbox',{name:'Đường dẫn chương trình',exact:true}).waitFor();check(await page.getByRole('textbox',{name:'Đường dẫn chương trình',exact:true}).inputValue().then(v=>v.endsWith('program.exe')),'Project right click opens editable details');await page.getByRole('button',{name:'Danh sách',exact:true}).click();await page.getByRole('button').filter({hasText:'Dự án thử UI'}).click();await page.locator('dialog').waitFor({state:'detached'});await page.waitForTimeout(150);
   check(await page.locator('.document-tabs [role="tab"]').count()===openTabsBeforeProject &&
     await page.getByRole('button',{name:'SQL mới',exact:true}).isVisible(),'Opening a project starts with an empty editor and creates no query tab');
-  check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='project.commands'&&c.payload.targetId==='project-sys')),'Project selection automatically loads SYS functions');
+  check(await page.evaluate(()=>!window.__nativeCalls.some(c=>c.method==='project.commands')),'Project selection leaves SYS functions unloaded');
   await page.getByRole('button',{name:'Thao tác dự án',exact:true}).click();
   await page.getByRole('button',{name:'Làm mới web.config',exact:true}).click();
   await page.getByText('Đã lưu lại web.config',{exact:true}).waitFor();
@@ -2508,11 +2535,10 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await workspacePath.click({button:'right'});
   await page.waitForFunction(()=>window.__nativeCalls.some(c=>c.method==='clipboard.write'&&c.payload.text==='C:\\Fixture'));
   check(true,'Project folder path opens on click and copies on right click');
-  await page.waitForFunction(()=>window.__nativeCalls.some(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app'));
   await page.getByRole('button',{name:'DB',exact:true}).click();
   await page.getByRole('button',{name:/dbo\.DanhMuc/}).waitFor();
   check(await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app').length===1),
-    'Opening DB reuses the prefetched page on the current App target');
+    'Opening DB loads the first page on the current App target');
   const countBefore=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects').length);await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'DB',exact:true}).click();await page.waitForTimeout(50);check(await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects').length)===countBefore,'Reopening DB retains already loaded objects');
   await page.getByRole('button',{name:'SQL mới',exact:true}).click();
   await page.keyboard.press('Control+Alt+d');await page.waitForTimeout(100);check((await page.getByRole('button',{name:'Database của tab',exact:true}).textContent()).includes('Fixture_Sys'),'Ctrl+Alt+D switches to SYS');check(await page.evaluate(()=>window.__nativeCalls.some(c=>c.method==='schema.objects'&&c.payload.targetId==='project-sys')),'Visible DB follows the current database after switching');
@@ -2522,6 +2548,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   check(await page.evaluate(()=>!window.__nativeCalls.some(c=>c.method==='schema.objects'&&['D','Da'].includes(c.payload.query))),'Live DB search debounces intermediate text');
   const openedBefore=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='document.open').length);
   await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+  await page.getByRole('button',{name:'Nhân viên',exact:true}).waitFor();
   const menuOrder=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='project.commands').map(c=>c.payload.kind));
   check(menuOrder[0]==='web','Web menu takes priority over optional Mobile discovery');
   await page.locator('.menu-kind-tabs').getByRole('tab',{name:'Mobile',exact:true}).click();

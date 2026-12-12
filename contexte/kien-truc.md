@@ -22,6 +22,13 @@ Provider Monaco kích hoạt gợi ý SQL khi gõ `@` hoặc `#` và lấy ký h
 Từ 27/11/2026, `sourceCollection.versions` giữ thêm mã phân hệ/sản phẩm của phiên bản. Catalog dùng trực tiếp `Entry.Group`; đường dẫn dự án nằm dưới `SourceCollection` lấy folder mẹ kế tiếp làm phân hệ, còn nguồn ngoài cấu trúc này vào nhóm **Khác**. Dropdown Source Collection sắp phân hệ theo tên, để **Khác** ở cuối, rồi sắp phiên bản giảm dần bằng so sánh số tự nhiên. `Select` dùng ARIA tree khi bật `treeGroups`: phân hệ là nút cha in đậm/có nền và mũi tên đóng/mở, phiên bản là treeitem con thụt vào; nhánh chứa lựa chọn hiện tại tự mở. Ô tìm khớp cả tên phân hệ và tự mở nhánh khớp. Popover phiên bản yêu cầu rộng 420 px nhưng vẫn co theo viewport. `SourceVersionCatalog` và giao diện đều loại phòng vệ folder con bắt đầu bằng `ZZZ`, nên dữ liệu hướng dẫn cũ trong JSON cũng không xuất hiện. Các phân hệ đồng bộ gồm FAP, FastFE, FAW, FBFE, FBO-FBI, FE_TT78, HDDV, QLTB và HRM. Phạm vi kiểm chứng ngày 27/11/2026 gồm 120 WebView checks, TypeScript/Vite production build và 9 kiểm tra Chrome chuyên biệt bằng fixture phân hệ/phiên bản giả; chưa đồng bộ lại toàn bộ thư mục mạng thực tế.
 
 Chi tiết luồng request ở [Clean Architecture và MediatR](../docs/architecture/CLEAN-ARCHITECTURE-MEDIATR.vi.md).
+
+## Nạp theo thao tác khi khởi động
+
+Từ 12/12/2026, màn chọn dự án nạp [Startup](../src/LSCode.Web/src/Startup.tsx). Workspace được nhập khi người dùng đi tiếp. [Editor loader](../src/LSCode.Web/src/editorLoader.ts) giữ luồng đọc tài liệu bằng text gốc cho đến khi tab file cần Monaco. App chỉ gọi `project.targets` khi một thao tác cần SQL và dùng chung yêu cầu đó. Menu Web và Mobile chỉ tải cây đang chọn. DB Object gọi trực tiếp App khi mở tab DB và dùng cache trang hiện có cho những lần sau.
+
+Fixture Playwright kiểm tra tài nguyên thực tải và các yêu cầu bridge của bản production. WebView2 vẫn khởi tạo tiến trình hệ thống để hiển thị giao diện ngay từ màn chọn dự án.
+
 ## Hiệu ứng nền màn chào và khởi động
 
 [WelcomeFlow](../src/LSCode.Web/src/features/WelcomeFlow.tsx) dùng Canvas 2D để biến dạng các hạt theo những vị trí chuột gần đây. Vòng vẽ chỉ chạy khi còn vệt chuyển động. Lớp hạt nằm trong màn chào, dưới nút thao tác, và dùng màu nhấn của theme WebView. Chế độ giảm chuyển động giữ trường hạt đứng yên. Theme tương phản cao ẩn lớp hạt.

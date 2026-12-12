@@ -1,5 +1,11 @@
 # Mục tiêu LSCode
 
+## Nạp theo thao tác khi khởi động — 12/12/2026
+
+- Màn chọn dự án chỉ dùng thông tin hồ sơ. Khi vào dự án chưa mở file hoặc công cụ, LSCode chưa nạp Monaco, snippet, kết nối SQL, menu ERP hay danh sách DB Object.
+- Monaco nạp ở tab file đầu tiên. Các công cụ tách gói nạp khi mở. Tab DB nạp trang đầu trực tiếp từ App. Tab Chức năng nạp Web hoặc Mobile theo lựa chọn, giữ kết quả của mỗi loại trong phiên và cho tải lại thủ công. Các thao tác dùng chung kết nối App/Sys của dự án.
+- Nghiệm thu trên bản production bằng fixture qua bridge. Kiểm tra tài nguyên tải ở màn chọn dự án, các yêu cầu ở workspace trống và lần mở đầu tiên của DB, Web, Mobile và Monaco.
+
 ## Source chính theo FCode và sao chép file — đặc tả đã chốt 10/12/2026
 
 - Khi nhấp đúp chức năng ERP, cây **File** ghim file chính lên đầu nếu xác định được. Nhóm **Source chính** dùng quy tắc tìm mặc định của FCode đã đối chiếu, gồm controller và mẫu in hoặc mẫu nhập được tham chiếu. File xuất hiện có thể mở ngay. Các quy tắc còn chưa xác minh được bằng mã FCode cần đối chiếu bằng danh sách file thực tế từ bộ menu mẫu.
