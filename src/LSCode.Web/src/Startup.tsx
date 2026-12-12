@@ -4,8 +4,7 @@ import { request, native, subscribe, notifyWindowReady } from "./bridge";
 import type { Bootstrap } from "./bridge";
 import { ProjectDialog } from "./features/ProjectDialog";
 import { WelcomeFlow } from "./features/WelcomeFlow";
-const load = () => import("./App");
-const App = lazy(load);
+const App = lazy(() => import("./App"));
 
 function StartupSplash({ label, particles = true, christmas = false }: { label: string; particles?: boolean; christmas?: boolean }) {
   return (
@@ -50,7 +49,6 @@ export default function Startup() {
           "startup.begin",
           "startup.picker",
         );
-        requestAnimationFrame(() => void load());
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -77,7 +75,7 @@ export default function Startup() {
   if (entered)
     return (
       <Suspense
-        fallback={<StartupSplash label={projectId ? "Đang mở dự án…" : "Đang mở trình soạn thảo…"}
+        fallback={<StartupSplash label={projectId ? "Đang mở dự án…" : "Đang mở không gian làm việc…"}
           particles={bootstrap?.settings.particleEffectsEnabled} christmas={bootstrap?.settings.theme === "Christmas"} />}
       >
         <App bootstrap={bootstrap} initialProjectId={projectId} />

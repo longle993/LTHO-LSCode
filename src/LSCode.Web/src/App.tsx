@@ -1,16 +1,8 @@
 import { lazy, Suspense } from "react";
-const CheckMail = lazy(() => import("./features/CheckMail"));
 import ControllerExplorer, { FileIcon } from "./ControllerExplorer";
-import { SourceCollectionDialog } from "./features/SourceCollectionDialog";
-import { CopyControllerFilesDialog } from "./features/CopyControllerFilesDialog";
-import { pathIsWithin, rebasePath, tabFolderLabel } from "./fileLabels";
-import { FileSections } from "./features/FileSections";
-import { CommandBox } from "./features/CommandBox";
-import { RequestTracking } from "./features/RequestTracking";
-import { ControllerPreview } from "./features/ControllerPreview";
+import { language, pathIsWithin, rebasePath, tabFolderLabel } from "./fileLabels";
 import { ProjectHistory } from "./features/ProjectHistory";
 import { EmployeeFunctionTabs } from "./features/EmployeeFunctionTabs";
-import { CodexPanel } from "./features/CodexPanel";
 import { ControllerInfoPanel, type ControllerSourceInfo } from "./features/ControllerInfoPanel";
 import { ChristmasLights, ChristmasScene, ChristmasSnow, ChristmasStatusScene, StudioLogo } from "./features/ChristmasDecor";
 import { LoadingLine } from "./LoadingLine";
@@ -58,12 +50,7 @@ import {
 } from "lucide-react";
 import { native, request, operation, subscribe, quoteSqlName, notifyWindowReady, writeClipboard } from "./bridge";
 import { PanelResizeHandle, WorkspaceResizeHandle } from "./PanelResizeHandle";
-import { ProfilerTool } from "./features/ProfilerTool";
-import { invalidateTableCatalog, TableTool, TableToolErrorBoundary } from "./features/TableTool";
-import { TemplateStudio } from "./features/TemplateStudio";
-import { SqlWatchTool } from "./features/SqlWatchTool";
-import { MenuEditor } from "./features/MenuEditor";
-import { AdvanceNote, type AdvanceNoteDataCapture, type AdvanceNoteMenu } from "./features/AdvanceNote";
+import type { AdvanceNoteDataCapture, AdvanceNoteMenu } from "./features/AdvanceNote";
 import type {
   Bootstrap,
   ControllerSource,
@@ -78,24 +65,39 @@ import type {
 import { commands as commandList, keyboardGesture, migratePreferences } from "./commands";
 import {
   CodeEditor,
-  modelFor,
+  loadEditor,
   textOf,
   syncSavedText,
   disposeModel,
-  language,
   markSqlErrors,
   setEditorSnippets,
   xmlIncludeBuffers,
-} from "./editor";
+} from "./editorLoader";
 import type { EditorDiagnostic, EditorHandle } from "./editor";
 import { Button, IconButton, Select, Modal, DataGrid, WorkbenchNotice, ConfirmDialog } from "./ui";
 import { applyButtonTheme, themes } from "./buttonTheme";
-import {
-  ToolDialog,
-  ProjectDialog,
-  ConnectionDialog,
-  SettingsDialog,
-} from "./tools";
+import { ProjectDialog } from "./features/ProjectDialog";
+
+const CheckMail = lazy(() => import("./features/CheckMail"));
+const ControllerPreview = lazy(() => import("./features/ControllerPreview").then(m => ({ default: m.ControllerPreview })));
+const CodexPanel = lazy(() => import("./features/CodexPanel").then(m => ({ default: m.CodexPanel })));
+const ProfilerTool = lazy(() => import("./features/ProfilerTool").then(m => ({ default: m.ProfilerTool })));
+const TemplateStudio = lazy(() => import("./features/TemplateStudio").then(m => ({ default: m.TemplateStudio })));
+const SqlWatchTool = lazy(() => import("./features/SqlWatchTool").then(m => ({ default: m.SqlWatchTool })));
+const MenuEditor = lazy(() => import("./features/MenuEditor").then(m => ({ default: m.MenuEditor })));
+const AdvanceNote = lazy(() => import("./features/AdvanceNote").then(m => ({ default: m.AdvanceNote })));
+const ToolDialog = lazy(() => import("./tools").then(m => ({ default: m.ToolDialog })));
+const SourceCollectionDialog = lazy(() => import("./features/SourceCollectionDialog").then(m => ({ default: m.SourceCollectionDialog })));
+const CopyControllerFilesDialog = lazy(() => import("./features/CopyControllerFilesDialog").then(m => ({ default: m.CopyControllerFilesDialog })));
+const FileSections = lazy(() => import("./features/FileSections").then(m => ({ default: m.FileSections })));
+const CommandBox = lazy(() => import("./features/CommandBox").then(m => ({ default: m.CommandBox })));
+const RequestTracking = lazy(() => import("./features/RequestTracking").then(m => ({ default: m.RequestTracking })));
+const ConnectionDialog = lazy(() => import("./features/ConnectionDialog").then(m => ({ default: m.ConnectionDialog })));
+const SettingsDialog = lazy(() => import("./features/SettingsDialog").then(m => ({ default: m.SettingsDialog })));
+let tableTools: typeof import("./features/TableTool") | undefined;
+const loadTableTools = async () => tableTools ??= await import("./features/TableTool");
+const TableTool = lazy(() => loadTableTools().then(m => ({ default: m.TableTool })));
+const TableToolErrorBoundary = lazy(() => loadTableTools().then(m => ({ default: m.TableToolErrorBoundary })));
 
 type Tab = DocumentInfo & { saved: string; target?: Target; project?: string };
 type SqlRunResult = QueryResult & { failed?: true };
@@ -598,6 +600,7 @@ export default function App({
     };
   }, [peeks.length > 0]);
   const scriptToFocus = useRef<string>();
+  const pendingEditorJump = useRef<{ id: string; lineNumber: number; column: number }>();
   const editor = useRef<EditorHandle>(),
     latest = useRef({ tabs, activeId, settings, profilerDebugActive, projectId: project?.id }),
     runRef = useRef<ReturnType<typeof operation<QueryResult>>>(),
@@ -619,7 +622,6 @@ export default function App({
     dbGeneration = useRef(0),
     dbLoadedQuery = useRef(""),
     dbRequest = useRef<ReturnType<typeof operation<Table>>>(),
-    dbStartup = useRef<{ targetId: string; page: Promise<Table | undefined>; cancel: () => void }>(),
     dbTimer = useRef<number>(),
     dbCache = useRef(new Map<string, { table: Table; expires: number }>()),
     pendingController = useRef<ReturnType<typeof operation<ControllerSource>>>(),
@@ -1061,7 +1063,17 @@ export default function App({
       const existing = latest.current.tabs.find(
         (t) => t.path?.toLowerCase() === key,
       );
-      if (existing) setActiveId(existing.id);
+      if (existing) {
+        if (line) {
+          const jump = { id: existing.id, lineNumber: line, column: column ?? 1 };
+          const instance = editor.current;
+          if (instance?.getModel()?.uri.path === "/" + existing.id) {
+            instance.setPosition(jump);
+            instance.revealLineInCenter(line);
+          } else pendingEditorJump.current = jump;
+        }
+        setActiveId(existing.id);
+      }
       else {
         const work = (async () => {
           const started = performance.now();
@@ -1069,6 +1081,7 @@ export default function App({
             path,
           });
           if (d) {
+            if (line) pendingEditorJump.current = { id: d.id, lineNumber: line, column: column ?? 1 };
             addDocument({ ...d, project: projectId }, defaultTarget.current ??
               (projectId || latest.current.projectId ? undefined : targets[0]));
             requestAnimationFrame(() => requestAnimationFrame(() => performance.measure("erp.file.editor", { start: started })));
@@ -1081,14 +1094,6 @@ export default function App({
           pendingOpens.current.delete(key);
         }
       }
-      if (line)
-        setTimeout(() => {
-          editor.current?.setPosition({
-            lineNumber: line,
-            column: column ?? 1,
-          });
-          editor.current?.revealLineInCenter(line);
-        }, 50);
     },
     [addDocument, targets],
   );
@@ -1155,6 +1160,9 @@ export default function App({
     setTabs(remaining);
     if (activeId === t.id) setActiveId(remaining.at(-1)?.id ?? "");
     disposeModel(t);
+    // Query results can contain thousands of rows; release them together with the tab.
+    resultsByTab.current.delete(t.id);
+    queryDurationByTab.current.delete(t.id);
     if (native) await request("document.close", { id: t.id });
   }
   const closingSession = useRef(false);
@@ -1247,12 +1255,7 @@ export default function App({
       setProfilerDebugActive(preferences.profilerDebugPreference ?? false);
       setProjects(b.projects);
       setWorkspace(b.settings.workspace ?? "");
-      if (bootstrap) {
-        setSnippets(b.snippets);
-        void request<Snippet[]>("snippet.list")
-          .then((loaded) => setSnippets((current) => current === b.snippets ? loaded : current))
-          .catch(() => {});
-      } else setSnippets(b.snippets);
+      setSnippets(b.snippets);
       const selected = b.projects.find((p) => p.id === initialProjectId);
       const opening = guard(async () => {
         if (!selected) return;
@@ -1288,6 +1291,15 @@ export default function App({
       );
     }).finally(() => setOpeningInitialProject(false));
   }, [guard]);
+  const snippetsRequested = useRef(false);
+  const needsSnippets = tabs.length > 0 || dialog === "snippets";
+  useEffect(() => {
+    if (!bootstrap || !ready || !needsSnippets || snippetsRequested.current) return;
+    snippetsRequested.current = true;
+    void request<Snippet[]>("snippet.list")
+      .then((loaded) => setSnippets((current) => current === bootstrap.snippets ? loaded : current))
+      .catch(() => { snippetsRequested.current = false; });
+  }, [bootstrap, ready, needsSnippets]);
   useEffect(() => {
     if (native && window.__LSCODE_SMOKE__ && ready) return notifyWindowReady();
   }, [ready]);
@@ -1536,9 +1548,15 @@ export default function App({
       delete window.lscodeSmoke;
     };
   }, [ready, newDocument, workspace, addDocument]);
-  const projectConnectionLoad = useRef<Promise<Target | undefined>>();
+  const projectConnectionLoad = useRef<() => Promise<Target | undefined>>();
   const projectOpeningVersion = useRef(0);
   const waitingForSqlApp = useRef<number>();
+  const needsProjectTargets = (side && nav === "database") || dialog === "catalog" ||
+    selectedTool === "profiler" || selectedTool === "sql-watch" || selectedTool === "advance-note" ||
+    (!!active && (language(active.name) === "sql" || language(active.name) === "xml"));
+  useEffect(() => {
+    if (project && needsProjectTargets) void projectConnectionLoad.current?.();
+  }, [project, needsProjectTargets]);
   async function runSql() {
     const version = projectOpeningVersion.current;
     if (!active || runRef.current || waitingForSqlApp.current === version || closingSession.current) return;
@@ -1555,7 +1573,7 @@ export default function App({
     if (!sqlTarget && projectConnectionLoad.current) {
       waitingForSqlApp.current = version;
       setStatus("Đang chờ kết nối SQL App…");
-      try { sqlTarget = await projectConnectionLoad.current; }
+      try { sqlTarget = await projectConnectionLoad.current(); }
       finally {
         if (waitingForSqlApp.current === version) waitingForSqlApp.current = undefined;
       }
@@ -1658,7 +1676,7 @@ export default function App({
       }
       if (latest.current.activeId === queryDocument.id) setQueryElapsedMs(elapsed);
     } finally {
-      invalidateTableCatalog(targetId);
+      tableTools?.invalidateTableCatalog(targetId);
       window.clearInterval(queryTimer.current);
       queryTimer.current = undefined;
       if (latest.current.activeId !== queryDocument.id)
@@ -1674,7 +1692,7 @@ export default function App({
       text: textOf(active),
       language: kind ?? language(active.name),
     });
-    const model = modelFor(active);
+    const model = (await loadEditor()).modelFor(active);
     editor.current?.executeEdits("format", [
       {
         range: model.getFullModelRange(),
@@ -1817,7 +1835,7 @@ export default function App({
     const currentEditor = peekEditors.current.get(id);
     if (!current || !currentEditor || !current.source.path) return;
     const displayed = current.fullFile ? current.source : current.snippet;
-    const model = modelFor(displayed);
+    const model = (await loadEditor()).modelFor(displayed);
     const localOffset = model.getOffsetAt(
       currentEditor.getPosition() ?? { lineNumber: 1, column: 1 },
     );
@@ -1887,7 +1905,7 @@ export default function App({
         const id = "table-" + crypto.randomUUID();
         const number = ++tableNumber.current;
         const version = projectOpeningVersion.current;
-        const connection = !target && project ? projectConnectionLoad.current : undefined;
+        const connection = !target && project ? projectConnectionLoad.current?.() : undefined;
         setTableTabs((tabs) => [...tabs, { id, number, target, projectConnection: connection ? "pending" : undefined }]);
         setSelectedTool(id);
         if (connection) {
@@ -2013,7 +2031,7 @@ export default function App({
         }
         if (!active?.path)
           throw new Error("Lưu file trước khi điều hướng include.");
-        const model = modelFor(active);
+        const model = (await loadEditor()).modelFor(active);
         const activeText = textOf(active);
         const found = await findInclude(
           active.path,
@@ -2175,20 +2193,14 @@ export default function App({
     }
     setDbBusy(true);
     try {
-      const startup = dbStartup.current;
-      const firstPage = startup?.targetId === target.id ? await startup.page : undefined;
-      if (generation !== dbGeneration.current) return;
-      let table = !refresh && offset === 0 && !objectQuery.trim() ? firstPage : undefined;
-      if (!table) {
-        const op = operation<Table>("schema.objects", {
-          targetId: target.id,
-          query: objectQuery.trim(),
-          content: contentSearch,
-          offset,
-        });
-        dbRequest.current = op;
-        table = await op.promise;
-      }
+      const op = operation<Table>("schema.objects", {
+        targetId: target.id,
+        query: objectQuery.trim(),
+        content: contentSearch,
+        offset,
+      });
+      dbRequest.current = op;
+      const table = await op.promise;
       if (generation === dbGeneration.current) {
         dbLoadedQuery.current = queryKey;
         rememberDbPage(cacheKey, table);
@@ -2205,7 +2217,12 @@ export default function App({
     }
   }
   async function loadCommands(kind: "web" | "mobile" = menuKind, refresh = false) {
-    const context = projectTargetIds.current.join("|");
+    const version = projectOpeningVersion.current;
+    const started = performance.now();
+    setMenuLoadingByKind((current) => ({ ...current, [kind]: true }));
+    setMenuLoadErrors((current) => ({ ...current, [kind]: "" }));
+    if (project) await projectConnectionLoad.current?.();
+    if (version !== projectOpeningVersion.current) return;
     const scoped = projectTargetIds.current.length
       ? targets.filter((t) => projectTargetIds.current.includes(t.id))
       : targets.filter(
@@ -2215,14 +2232,13 @@ export default function App({
               target?.database.replace(/_(?:A|App|S|Sys)$/i, ""),
         );
     const sys =
-      scoped.find((t) => /_S(?:ys)?$/i.test(t.database)) ??
+      projectSysTarget.current ?? scoped.find((t) => /_S(?:ys)?$/i.test(t.database)) ??
       (projectTargetIds.current.length > 1 ? scoped[1] : undefined);
     if (!sys) {
       setMenuLoadErrors((current) => ({ ...current, [kind]: "Mở dự án có kết nối SYS để tải chức năng." }));
+      setMenuLoadingByKind((current) => ({ ...current, [kind]: false }));
       return;
     }
-    setMenuLoadingByKind((current) => ({ ...current, [kind]: true }));
-    setMenuLoadErrors((current) => ({ ...current, [kind]: "" }));
     try {
       const loaded = await request<CommandNode[]>("project.commands", {
         targetId: sys.id,
@@ -2231,18 +2247,19 @@ export default function App({
         refresh,
         context: project?.id ?? workspace,
       });
-      if (context === projectTargetIds.current.join("|")) {
+      if (version === projectOpeningVersion.current) {
         setCommandsByKind((current) => ({ ...current, [kind]: loaded }));
         setMenuLoaded((current) => ({ ...current, [kind]: true }));
-        if (kind === "mobile" && loaded.length === 0) setMenuKind("web");
+        requestAnimationFrame(() => performance.measure("erp.project." + kind, { start: started }));
+        return loaded;
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (context === projectTargetIds.current.join("|"))
+      if (version === projectOpeningVersion.current)
         setMenuLoadErrors((current) => ({ ...current, [kind]: message }));
       throw error;
     } finally {
-      if (context === projectTargetIds.current.join("|"))
+      if (version === projectOpeningVersion.current)
         setMenuLoadingByKind((current) => ({ ...current, [kind]: false }));
     }
   }
@@ -2250,8 +2267,12 @@ export default function App({
     setMenuKind(kind);
     setMenuIndex(-1);
     setMenuContext(undefined);
-    if (!menuLoaded[kind]) void guard(() => loadCommands(kind));
   }
+  const standaloneTargetId = project ? undefined : target?.id;
+  useEffect(() => {
+    if (side && nav === "functions" && !menuLoaded[menuKind] && !menuLoadingByKind[menuKind])
+      void guard(() => loadCommands(menuKind));
+  }, [side, nav, menuKind, project, standaloneTargetId]);
   const commandSearch = useMemo(() => {
     const index: { node: CommandNode; fields: string[] }[] = [];
     function visit(nodes: CommandNode[]) {
@@ -2512,7 +2533,11 @@ export default function App({
         setTabs((current) => current.filter((tab) => !closingIds.has(tab.id)));
         setActiveIdRaw((current) => closingIds.has(current) ? "" : current);
         setPaneIds((current) => current.map((id) => closingIds.has(id) ? "" : id));
-        closing.forEach(disposeModel);
+        closing.forEach((tab) => {
+          disposeModel(tab);
+          resultsByTab.current.delete(tab.id);
+          queryDurationByTab.current.delete(tab.id);
+        });
       } else if (!project) {
         await openProject(p);
       }
@@ -2524,14 +2549,11 @@ export default function App({
   }
   async function openProject(p: Project, closingTargets: string[] = []) {
     const version = ++projectOpeningVersion.current;
-    dbStartup.current?.cancel();
-    dbStartup.current = undefined;
     dbGeneration.current++;
     window.clearTimeout(dbTimer.current);
     void dbRequest.current?.cancel().catch(() => {});
     dbRequest.current = undefined;
     setDbBusy(false);
-    const started = performance.now();
     const opened = await operation<{
       project: Project;
       targets: Target[];
@@ -2573,75 +2595,22 @@ export default function App({
     setControllers([]);
     setExpandedController(undefined);
     setDialog("");
-    const loading = opened.targetsDeferred
-      ? operation<Target[]>("project.targets", { id: p.id }, 31_000).promise
-      : Promise.resolve(opened.targets);
-    projectConnectionLoad.current = loading.then(loadedTargets => {
+    let targetsPromise: Promise<Target | undefined> | undefined;
+    projectConnectionLoad.current = () => targetsPromise ??= (
+      opened.targetsDeferred
+        ? operation<Target[]>("project.targets", { id: p.id }, 31_000).promise
+        : Promise.resolve(opened.targets)
+    ).then(loadedTargets => {
       if (version !== projectOpeningVersion.current) return undefined;
-      const app = loadedTargets[0];
-      const sys = loadedTargets[1];
+      const [app, sys] = loadedTargets;
       defaultTarget.current = app;
+      projectSysTarget.current = sys;
       projectTargetIds.current = loadedTargets.map(item => item.id);
       setTargets(old => [...old, ...loadedTargets]);
       if (app) setSettings(old => ({ ...old, database: app.database }));
-      projectSysTarget.current = sys;
-      let menusReady = Promise.resolve();
-      if (sys) {
-        setMenuLoadingByKind((current) => ({ ...current, web: true }));
-        menusReady = request<CommandNode[]>("project.commands", {
-          targetId: sys.id,
-          appDatabase: app?.database ?? "",
-          kind: "web",
-          context: p.id,
-        })
-          .then((loaded) => {
-            if (version === projectOpeningVersion.current) {
-              setCommandsByKind((current) => ({ ...current, web: loaded }));
-              setMenuLoaded((current) => ({ ...current, web: true }));
-              requestAnimationFrame(() => performance.measure("erp.project.web", { start: started }));
-            }
-          })
-          .catch((e) => {
-            if (version !== projectOpeningVersion.current) return;
-            setMenuLoadErrors((current) => ({ ...current, web: e.message }));
-            setError(e.message);
-          })
-          .finally(() => {
-            if (version !== projectOpeningVersion.current) return;
-            setMenuLoadingByKind((current) => ({ ...current, web: false }));
-            // Probe optional Mobile support after publishing the Web tree.
-            return request<CommandNode[]>("project.commands", {
-              targetId: sys.id,
-              appDatabase: app?.database ?? "",
-              kind: "mobile",
-              context: p.id,
-            }).then((loaded) => {
-              if (version === projectOpeningVersion.current) {
-                setCommandsByKind((current) => ({ ...current, mobile: loaded }));
-                setMenuLoaded((current) => ({ ...current, mobile: true }));
-                requestAnimationFrame(() => performance.measure("erp.project.mobile", { start: started }));
-              }
-            }).catch(() => {
-              // Mobile support is optional.
-            });
-          });
-      }
-      if (app) {
-        let prefetch: ReturnType<typeof operation<Table>> | undefined;
-        const page: Promise<Table | undefined> = menusReady.then(async () => {
-          if (version !== projectOpeningVersion.current) return undefined;
-          prefetch = operation<Table>("schema.objects", { targetId: app.id, query: "", content: false, offset: 0 });
-          const table = await prefetch.promise;
-          if (version !== projectOpeningVersion.current) return undefined;
-          rememberDbPage(JSON.stringify([dbQueryKey(app.id, "", false), 0]), table);
-          return table;
-        }).catch(() => undefined).finally(() => {
-          if (dbStartup.current?.page === page) dbStartup.current = undefined;
-        });
-        dbStartup.current = { targetId: app.id, page, cancel: () => { void prefetch?.cancel().catch(() => {}); } };
-      }
       return app;
     }).catch((error: Error) => {
+      targetsPromise = undefined;
       if (version === projectOpeningVersion.current) {
         setError(error.message);
         setStatus("Không tải được kết nối SQL App.");
@@ -2986,10 +2955,7 @@ export default function App({
                     if (nav === "files") await refreshControllerIndex();
                     if (nav === "files" && controller) await openController(controller.link, controller.employeeTab,
                       controller.sysId, false, false, controller.menuType, false, controller.kind);
-                    if (nav === "functions") {
-                      if (menuKind === "web") void loadCommands("mobile", true).catch(() => {});
-                      await loadCommands(menuKind, true);
-                    }
+                    if (nav === "functions") await loadCommands(menuKind, true);
                     if (nav === "database") await loadObjects(0, true);
                   })
                 }
@@ -3334,7 +3300,7 @@ export default function App({
             )}
             <div aria-hidden={nav !== "functions"}
               style={{ display: nav === "functions" ? "contents" : "none" }}>
-                {(commandsByKind.mobile.length > 0 || menuKind === "mobile") && (
+                {(project || commandsByKind.mobile.length > 0 || menuKind === "mobile") && (
                 <div className="menu-kind-tabs" role="tablist" aria-label="Loại chức năng ERP">
                   <button type="button" role="tab" aria-selected={menuKind === "web"}
                     onClick={() => switchMenuKind("web")}>Web</button>
@@ -3358,6 +3324,8 @@ export default function App({
                   onScroll={event => { menuScroll.current[menuKind] = event.currentTarget.scrollTop; }}>
                   <LoadingLine busy={menuLoading} label={`Đang tải chức năng ${menuKind === "web" ? "Web" : "Mobile"}…`} />
                   {menuLoadError && <div className="tree-message error-text">{menuLoadError}</div>}
+                  {menuKind === "mobile" && menuLoaded.mobile && commands.length === 0 &&
+                    <div className="tree-message">Dự án chưa có chức năng Mobile.</div>}
                   {!menuQuery && (
                     <FunctionTree
                       nodes={commands}
@@ -3718,6 +3686,7 @@ export default function App({
           </div>
           {active && !selectedTool && controllerSourceInfo && controllerInfoVisible &&
             <ControllerInfoPanel info={controllerSourceInfo} menuType={activeController?.menuType} onCopy={copyWorkspaceText} />}
+          <Suspense fallback={<div className="empty" role="status">Đang nạp công cụ…</div>}>
           {watchTab && <section id="sql-watch-panel" className="profiler-panel" role="tabpanel" aria-labelledby="sql-watch-tab" hidden={selectedTool !== "sql-watch"}>
             <SqlWatchTool targets={targets} initialTarget={watchTab.target}
               onFromEditor={() => active ? textOf(active) : ""} onBusyChange={value => { watchBusy.current = value; }} />
@@ -3772,12 +3741,15 @@ export default function App({
                 stores: controller.stores, kind: controller.kind, menuType: controller.menuType, state: controller.sourceState,
                 primaryFile: controller.file } : undefined}
               onFindMore={controller ? () => findMoreController(controller, true) : undefined}
-              onLoadMenu={(menu: AdvanceNoteMenu) => {
+              onLoadMenu={(menu: AdvanceNoteMenu) => void guard(async () => {
                 const kind = menu.menuKind ?? "web";
-                const command = findFunctionCommand(commandsByKind[kind], menu.id);
+                const nodes = menu.menuType == null && !menuLoaded[kind]
+                  ? await loadCommands(kind).catch(() => undefined) ?? []
+                  : commandsByKind[kind];
+                const command = findFunctionCommand(nodes, menu.id);
                 const menuType = menu.menuType ?? command?.entry.menuType ?? "";
-                void guard(() => openController(menu.link, false, menu.sysId, false, true, menuType, false, kind));
-              }}
+                await openController(menu.link, false, menu.sysId, false, true, menuType, false, kind);
+              })}
               onCopy={copyWorkspaceText} onReveal={revealWorkspacePath}
               onDirtyChange={(dirty) => { advanceNoteDirty.current = dirty; }} onStatus={setStatus} />
           </section>}
@@ -3819,6 +3791,7 @@ export default function App({
               </TableToolErrorBoundary>
             </section>
           ))}
+          </Suspense>
           <div className="editor-content" hidden={!!selectedTool}>
           <div className={`editors ${split ? "split" : ""}`}>
             {active ? (
@@ -3866,7 +3839,7 @@ export default function App({
                           </span>
                         </div>
                       )}
-                      <CodeEditor
+                      <Suspense fallback={<div className="empty" role="status">Đang nạp trình soạn thảo…</div>}><CodeEditor
                         viewId={String(pane)}
                         document={doc}
                         theme={settings.theme}
@@ -3877,6 +3850,13 @@ export default function App({
                           ? defaultTarget.current : undefined)}
                         onMount={(e) => {
                           if (pane === 0) primaryEditor.current = e;
+                          const jump = pendingEditorJump.current;
+                          if (jump?.id === doc.id && paneRef.current === pane &&
+                              e.getModel()?.uri.path === "/" + jump.id) {
+                            pendingEditorJump.current = undefined;
+                            e.setPosition(jump);
+                            e.revealLineInCenter(jump.lineNumber);
+                          }
                           if (scriptToFocus.current === doc.id && paneRef.current === pane) {
                             scriptToFocus.current = undefined;
                             const lineNumber = e.getModel()?.getLineCount() ?? 1;
@@ -3904,7 +3884,7 @@ export default function App({
                               ),
                             );
                         }}
-                      />
+                      /></Suspense>
                     </div>
                   );
                 })}
@@ -4006,7 +3986,7 @@ export default function App({
                       </IconButton>
                     </header>
                     <div className="entity-peek-editor">
-                      <CodeEditor
+                      <Suspense fallback={null}><CodeEditor
                         viewId={`entity-peek-${peek.id}`}
                         document={peek.fullFile ? peek.source : peek.snippet}
                         theme={settings.theme}
@@ -4026,7 +4006,7 @@ export default function App({
                           instance.revealLineInCenter(peek.fullFile ? peek.location.line : 1);
                           instance.focus();
                         }}
-                      />
+                      /></Suspense>
                     </div>
                     <footer className="entity-peek-hint">
                       <span><kbd>F12</kbd> mở entity con</span>
@@ -4204,6 +4184,7 @@ export default function App({
           }}
         />
       )}
+      <Suspense fallback={<div className="empty" role="status">Đang nạp công cụ…</div>}>
       {dialog === "connection" && (
         <ConnectionDialog
           settings={settings}
@@ -4296,8 +4277,8 @@ export default function App({
         onClose={() => setAdvanceNoteCloseConfirm(false)} />}
       {dialog === "editor.sections" && active && (
         <FileSections name={active.name} text={textOf(active)} onClose={() => setDialog("")}
-          onJump={(offset) => {
-            const position = modelFor(active).getPositionAt(offset);
+          onJump={(offset) => void guard(async () => {
+            const position = (await loadEditor()).modelFor(active).getPositionAt(offset);
             setDialog("");
             requestAnimationFrame(() => {
               const instance = editor.current;
@@ -4310,7 +4291,7 @@ export default function App({
               instance.setScrollTop(instance.getTopForLineNumber(Math.max(1, position.lineNumber - 10)));
               instance.focus();
             });
-          }} />
+          })} />
       )}
       {dialog === "request.command" && <CommandBox onClose={() => setDialog("")}
         onOpenRequestTracking={() => setDialog("request.tracking")} />}
@@ -4370,6 +4351,7 @@ export default function App({
           onOpen={(p) => void guard(() => open(p))}
         />
       )}
+      </Suspense>
       {studioConfirmation && <ConfirmDialog title="Dynamic Template Studio" message={studioConfirmation.message}
         onConfirm={() => finishStudioConfirmation(true)} onClose={() => finishStudioConfirmation(false)} />}
       {unsavedPrompt && (
@@ -4425,7 +4407,6 @@ export default function App({
                   const d = await request<DocumentInfo>("document.open", {
                     path: external.path,
                   });
-                  modelFor(d);
                   setTabs((old) =>
                     old.map((t) =>
                       t.id === external.id

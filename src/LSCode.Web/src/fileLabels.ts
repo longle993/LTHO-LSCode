@@ -24,3 +24,18 @@ export function tabFolderLabel(tab: FileTab, peers: FileTab[]): string {
   }
   return parts.join("/");
 }
+export const language = (name: string) =>
+  ({
+    sql: "sql",
+    xml: "xml",
+    f: "xml",
+    ent: "xml",
+    xaml: "xml",
+    config: "xml",
+    aspx: "html",
+    json: "json",
+    js: "javascript",
+    ts: "typescript",
+    cs: "csharp",
+    md: "markdown",
+  })[name.split(".").pop()?.toLowerCase() ?? ""] ?? "plaintext";
