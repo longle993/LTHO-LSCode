@@ -20,7 +20,7 @@ public sealed record StandardProjectPlan(StandardProjectSummary Summary, List<Le
 
 public static class StandardProjectSync
 {
-    private static readonly IStandardCatalogConnectionProvider ConnectionProvider = new EmbeddedStandardCatalogConnectionProvider();
+    private static readonly IStandardCatalogConnectionProvider ConnectionProvider = new StandardCatalogConnectionProvider();
 
     internal static string FindFsdUser()
     {

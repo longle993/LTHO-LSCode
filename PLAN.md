@@ -1,5 +1,10 @@
 # Kế hoạch và nghiệm thu
 
+## Cấu hình kết nối đồng bộ dự án
+
+- [x] Dùng chung bộ đọc với QLYC và bỏ resource nhúng. Đối chiếu mã FCode để chọn khóa giải mã riêng cho `ConnectStr`.
+- [x] Giữ nguyên giá trị `ConnectStrEncrypted` do người dùng điền. Xác nhận đọc được cả hai cấu hình và mở được SQL danh mục có thủ tục `dbo.ns_getListDept`. Build giao diện, chạy 199 kiểm tra WebView, publish và xác nhận `LSCode.WebView.exe` trong bản staging.
+
 ## Chọn trình duyệt — 14/12/2026
 
 - [x] Thêm lựa chọn trình duyệt vào cài đặt user mặc định và dùng cho hai lệnh mở web. Kiểm tra lưu riêng theo dự án và giữ lựa chọn khi đăng nhập lại trong bộ 198 kiểm tra WebView.

@@ -1,7 +1,4 @@
 using System.Data;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using LSCode.Shell.Services;
 using Microsoft.Data.SqlClient;
 
@@ -11,53 +8,9 @@ internal static class RequestTracking
 {
     public static SqlTarget Resolve()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty("ConnectionStrings", out var connections) &&
-                connections.ValueKind == JsonValueKind.Object)
-            {
-                var encrypted = connections.TryGetProperty("QLYCEncrypted", out var encryptedValue)
-                    ? encryptedValue.GetString()?.Trim() : null;
-                var raw = !string.IsNullOrEmpty(encrypted)
-                    ? DecryptLegacyConnection(encrypted)
-                    : connections.TryGetProperty("QLYC", out var value) ? value.GetString() ?? "" : "";
-                var builder = new SqlConnectionStringBuilder(raw);
-                if (!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog))
-                {
-                    if (!new System.Data.Common.DbConnectionStringBuilder { ConnectionString = raw }.ContainsKey("Encrypt"))
-                        builder.Encrypt = SqlConnectionEncryptOption.Optional;
-                    builder.ApplicationName = "LS Code";
-                    return new SqlTarget(builder.DataSource, builder.InitialCatalog, builder.ConnectionString);
-                }
-            }
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            throw new InvalidOperationException($"Chưa có cấu hình QLYC. Tạo tệp {path} và điền ConnectionStrings.QLYC hoặc ConnectionStrings.QLYCEncrypted.");
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException
-            or FormatException or CryptographicException or InvalidOperationException)
-        {
-            throw new InvalidOperationException($"Không đọc được cấu hình QLYC: {path}.");
-        }
-        throw new InvalidOperationException($"Điền ConnectionStrings.QLYC hoặc ConnectionStrings.QLYCEncrypted trong {path}.");
-    }
-
-    private static string DecryptLegacyConnection(string encoded)
-    {
-        // FCode Qlcv compatibility. The original derivation is required to read existing strings.
-#pragma warning disable SYSLIB0041
-        using var derive = new PasswordDeriveBytes("QLcv", new byte[33]);
-#pragma warning restore SYSLIB0041
-        using var algorithm = Aes.Create();
-        algorithm.Key = derive.GetBytes(32);
-        algorithm.IV = derive.GetBytes(16);
-        using var decryptor = algorithm.CreateDecryptor();
-        var encrypted = Convert.FromBase64String(encoded);
-        return Encoding.Unicode.GetString(decryptor.TransformFinalBlock(encrypted, 0, encrypted.Length));
+        var builder = AppConnectionSettings.ReadQlyc();
+        builder.ApplicationName = "LS Code";
+        return new SqlTarget(builder.DataSource, builder.InitialCatalog, builder.ConnectionString);
     }
 
     public static async Task<DataTable> ReadAsync(

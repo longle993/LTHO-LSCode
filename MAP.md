@@ -32,6 +32,6 @@ Triển khai mới: [tối ưu menu và tích hợp Mobile](docs/specifications/
 
 [Trang trí Giáng sinh](src/LSCode.Web/src/features/ChristmasDecor.tsx), [CSS](src/LSCode.Web/src/features/christmasDecor.css) và [đường viền](src/LSCode.Web/src/features/christmasElementOutlines.json) bố trí các phần tách từ [tranh Giáng sinh](assets/christmas-illustration.png) và [tranh làng tuyết](assets/christmas-village.png) do người dùng cung cấp.
 
-[Cấu hình QLYC](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-qlyc) hướng dẫn điền kết nối trong [appsettings.json](src/LSCode.Desktop/appsettings.json) của dự án Desktop.
+[Cấu hình đồng bộ dự án](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-đồng-bộ-dự-án) và [cấu hình QLYC](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-qlyc) dùng [appsettings.json](src/LSCode.Desktop/appsettings.json) của dự án Desktop và bộ đọc chung [AppConnectionSettings](src/LSCode.Infrastructure/AppConnectionSettings.cs).
 
 [IntelliSense XML theo FcodeViewer](contexte/kien-truc.md#intellisense-xml-theo-fcodeviewer) liên kết khảo sát nguồn với [bộ phân tích ngữ cảnh](src/LSCode.Core/FastXmlCompletion.cs), [bộ nạp danh mục](src/LSCode.Infrastructure/FastEditorCompletion.cs) và danh mục dự phòng [XML](src/LSCode.Shell/Assets/htmlsnippet.xml), [CSS](src/LSCode.Shell/Assets/csssnippet.xml).

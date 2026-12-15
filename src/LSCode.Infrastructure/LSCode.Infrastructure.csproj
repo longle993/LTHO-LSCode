@@ -14,9 +14,6 @@
     <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" Version="180.117.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="Resources/standard-catalog.connection" LogicalName="LSCode.Infrastructure.StandardCatalogConnection" />
-  </ItemGroup>
   <!-- Transitional adapters reuse the canonical implementations without referencing the WPF assembly. -->
   <ItemGroup>
     <Compile Include="../LSCode.Shell/Services/SqlRunner.cs" Link="Legacy/SqlRunner.cs" />

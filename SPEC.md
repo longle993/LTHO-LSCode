@@ -1,5 +1,10 @@
 # Mục tiêu LSCode
 
+## Cấu hình kết nối đồng bộ dự án
+
+- WebView đọc kết nối danh mục dự án từ `appsettings.json` cạnh EXE. Ưu tiên `ConnectionStrings.ConnectStrEncrypted` theo định dạng FCode `ConnectStr`, rồi dùng `ConnectionStrings.ConnectStr` nếu ô mã hóa để trống.
+- Khi cấu hình thiếu hoặc sai định dạng, thông báo chỉ rõ tệp và khóa cần kiểm tra. Bản mẫu trong mã nguồn để trống cả hai khóa.
+
 ## Trình duyệt mở chương trình
 
 Mục **Mở trên** lưu theo dự án và người dùng Windows. Mở trực tiếp và mở với user mặc định cùng dùng lựa chọn này. Có thể giữ mật khẩu đã lưu khi đổi trình duyệt cho cùng tài khoản.
