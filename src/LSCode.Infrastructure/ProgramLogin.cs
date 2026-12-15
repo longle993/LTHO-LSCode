@@ -22,11 +22,11 @@ public sealed record ProgramLoginPreparation(
 
 public sealed record ProgramLaunchResult(bool AutoLogin, string Username, bool AccountCreated);
 
-internal sealed record ProgramLoginTicket(string LoginUrl, string Username, string Password);
+internal sealed record ProgramLoginTicket(string LoginUrl, string Username, string Password, string? AlternateLoginUrl);
 
 public sealed class ProgramCredentialStore
 {
-    private sealed record Credential(string Username, string Password);
+    private sealed record Credential(string Username, string Password, string Browser = "default");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string path;
 
@@ -35,14 +35,14 @@ public sealed class ProgramCredentialStore
 
     private static string Key(string projectId, string mode) => projectId + "|" + mode.ToLowerInvariant();
 
-    public (string Username, string Password)? Load(string projectId, string mode)
+    public (string Username, string Password, string Browser)? Load(string projectId, string mode)
     {
         try
         {
             if (!File.Exists(path)) return null;
             var plaintext = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
             var values = JsonSerializer.Deserialize<Dictionary<string, Credential>>(plaintext, Json) ?? [];
-            return values.TryGetValue(Key(projectId, mode), out var value) ? (value.Username, value.Password) : null;
+            return values.TryGetValue(Key(projectId, mode), out var value) ? (value.Username, value.Password, value.Browser) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
         {
@@ -51,7 +51,7 @@ public sealed class ProgramCredentialStore
         }
     }
 
-    public void Save(string projectId, string mode, string username, string password)
+    public void Save(string projectId, string mode, string username, string password, string? browser = null)
     {
         Dictionary<string, Credential> values = [];
         try
@@ -67,7 +67,8 @@ public sealed class ProgramCredentialStore
             Trace.TraceWarning("Tạo lại kho tài khoản mở chương trình: " + ex.Message);
         }
 
-        values[Key(projectId, mode)] = new(username, password);
+        var key = Key(projectId, mode);
+        values[key] = new(username, password, browser ?? values.GetValueOrDefault(key)?.Browser ?? "default");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var encrypted = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(values, Json), null, DataProtectionScope.CurrentUser);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -98,10 +99,10 @@ public sealed class ProgramLoginTicketServer : IDisposable
         acceptLoop = AcceptLoopAsync();
     }
 
-    public string Issue(string loginUrl, string username, string password)
+    public string Issue(string loginUrl, string username, string password, string? alternateLoginUrl = null)
     {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        tickets[token] = new(new(loginUrl, username, password), DateTimeOffset.UtcNow.AddSeconds(90));
+        tickets[token] = new(new(loginUrl, username, password, alternateLoginUrl), DateTimeOffset.UtcNow.AddSeconds(90));
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         return $"http://127.0.0.1:{port}/lscode-login/{token}";
     }
@@ -169,7 +170,7 @@ public sealed class ProgramLoginTicketServer : IDisposable
         var reason = status switch { 200 => "OK", 204 => "No Content", 404 => "Not Found", 405 => "Method Not Allowed", _ => "Error" };
         var headers = Encoding.ASCII.GetBytes(
             $"HTTP/1.1 {status} {reason}\r\nContent-Type: {contentType}\r\nContent-Length: {bytes.Length}\r\n" +
-            "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+            "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(headers).ConfigureAwait(false);
         if (bytes.Length > 0) await stream.WriteAsync(bytes).ConfigureAwait(false);
     }
@@ -194,24 +195,28 @@ public sealed class ProgramLoginManager : IDisposable
         this.tickets = tickets ?? new();
     }
 
-    public (string Username, bool HasPassword) CredentialInfo(LegacyProject project, string mode)
+    public (string Username, bool HasPassword, string Browser) CredentialInfo(LegacyProject project, string mode)
     {
         mode = Mode(mode);
         var saved = credentials.Load(project.Id, mode);
         var username = saved?.Username.Trim() is { Length: > 0 } stored
             ? stored
             : project.Field("DefaultUser").Trim();
-        return (username, saved is { Password.Length: > 0 });
+        return (username, saved is { Password.Length: > 0 }, saved?.Browser ?? "default");
     }
 
-    public void SaveCredential(LegacyProject project, string mode, string username, string password)
+    public void SaveCredential(LegacyProject project, string mode, string username, string password, string browser = "default")
     {
         mode = Mode(mode);
         username = username.Trim();
         ValidateUsername(username);
+        BrowserExecutable(browser);
+        if (password.Length == 0 && credentials.Load(project.Id, mode) is { } saved &&
+            saved.Username.Equals(username, StringComparison.OrdinalIgnoreCase))
+            password = saved.Password;
         if (password.Length == 0) throw new ArgumentException("Nhập mật khẩu đăng nhập chương trình.");
         if (password.Length > 256) throw new ArgumentException("Mật khẩu tối đa 256 ký tự.");
-        credentials.Save(project.Id, mode, username, password);
+        credentials.Save(project.Id, mode, username, password, browser);
     }
 
     public async Task<ProgramLoginPreparation> PrepareAsync(LegacyProject project, string mode, StudioSettings settings, CancellationToken token)
@@ -259,9 +264,11 @@ public sealed class ProgramLoginManager : IDisposable
         credentials.Save(project.Id, mode, username, password);
 
         var loginUrl = LoginUrl(program);
-        var endpoint = tickets.Issue(loginUrl, username, password);
-        var launch = new UriBuilder(program) { Fragment = "lscode-login=" + Uri.EscapeDataString(endpoint) }.Uri.AbsoluteUri;
-        Process.Start(new ProcessStartInfo(launch) { UseShellExecute = true });
+        var alternate = Uri.TryCreate(project.Field("WebHost1").Trim(), UriKind.Absolute, out var host1) && host1.Scheme is "http" or "https"
+            ? LoginUrl(host1) : null;
+        var endpoint = tickets.Issue(loginUrl, username, password, alternate);
+        var launch = new UriBuilder(loginUrl) { Fragment = "lscode-login=" + Uri.EscapeDataString(endpoint) }.Uri.AbsoluteUri;
+        OpenBrowser(saved?.Browser ?? "default", launch);
         return new(true, username, !exists);
     }
 
@@ -274,34 +281,99 @@ public sealed class ProgramLoginManager : IDisposable
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
-    public static void OpenExtensionInstall()
+    private static string? BrowserExecutable(string browser) => browser switch
     {
-        var path = Path.Combine(ExtensionPath(), "Chromium");
-        if (!Directory.Exists(path)) throw new DirectoryNotFoundException("Không tìm thấy gói Chromium của LS - Tiện ích.");
+        "default" => null,
+        "chrome" => "chrome.exe",
+        "edge" => "msedge.exe",
+        "firefox" => "firefox.exe",
+        "brave" => "brave.exe",
+        "opera" => "opera.exe",
+        "coccoc" => "browser.exe",
+        _ => throw new ArgumentException("Trình duyệt không hợp lệ.")
+    };
+
+    private static void OpenBrowser(string browser, string url)
+    {
+        var executable = BrowserExecutable(browser);
+        if (executable is not null)
+        {
+            var appKey = @"\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + executable;
+            var registered = new[] { "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE" }
+                .Select(hive => (Microsoft.Win32.Registry.GetValue(hive + appKey, "", null) as string)?.Trim('"'));
+            var folders = new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles,
+                Environment.SpecialFolder.ProgramFilesX86 };
+            var relative = browser switch
+            {
+                "chrome" => @"Google\Chrome\Application\chrome.exe",
+                "edge" => @"Microsoft\Edge\Application\msedge.exe",
+                "firefox" => @"Mozilla Firefox\firefox.exe",
+                "brave" => @"BraveSoftware\Brave-Browser\Application\brave.exe",
+                "opera" => @"Opera\launcher.exe",
+                "coccoc" => @"CocCoc\Browser\Application\browser.exe",
+                _ => throw new ArgumentException("Trình duyệt không hợp lệ.")
+            };
+            executable = registered.Concat(folders.Select(folder => Path.Combine(Environment.GetFolderPath(folder), relative)))
+                .FirstOrDefault(path => path is not null && Path.IsPathFullyQualified(path) && File.Exists(path) &&
+                    (browser != "coccoc" || path.Contains(@"\CocCoc\", StringComparison.OrdinalIgnoreCase)))
+                ?? throw new FileNotFoundException("Không tìm thấy trình duyệt đã chọn. Hãy chọn lại mục Mở trên.");
+        }
+        var start = new ProcessStartInfo(executable ?? url) { UseShellExecute = true };
+        if (executable is not null) start.ArgumentList.Add(url);
         try
         {
-            Process.Start(new ProcessStartInfo("chrome.exe", "--new-window chrome://extensions/") { UseShellExecute = true });
+            Process.Start(start);
         }
-        catch
+        catch (System.ComponentModel.Win32Exception ex)
         {
-            Process.Start(new ProcessStartInfo("chrome://extensions/") { UseShellExecute = true });
+            throw new InvalidOperationException("Không mở được trình duyệt đã chọn. Kiểm tra cài đặt trình duyệt hoặc chọn lại mục Mở trên.", ex);
         }
+    }
+
+    public static void OpenExtensionInstall(string browser = "default")
+    {
+        if (browser == "default")
+        {
+            var handler = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice",
+                "ProgId", null) as string;
+            browser = handler?.ToLowerInvariant() switch
+            {
+                string id when id.StartsWith("firefox") => "firefox",
+                string id when id.StartsWith("msedge") => "edge",
+                string id when id.StartsWith("brave") => "brave",
+                string id when id.StartsWith("opera") => "opera",
+                string id when id.StartsWith("coccoc") => "coccoc",
+                _ => "chrome"
+            };
+        }
+        var path = Path.Combine(ExtensionPath(), browser == "firefox" ? "Firefox" : "Chromium");
+        if (!Directory.Exists(path)) throw new DirectoryNotFoundException("Không tìm thấy gói tiện ích LSCode.");
+        OpenBrowser(browser, browser switch
+        {
+            "firefox" => "about:debugging#/runtime/this-firefox",
+            "edge" => "edge://extensions/",
+            "brave" => "brave://extensions/",
+            "opera" => "opera://extensions/",
+            _ => "chrome://extensions/"
+        });
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
-    public static void OpenProgramHost(LegacyProject project)
+    public void OpenProgramHost(LegacyProject project)
     {
         var host = project.Field("WebHost2").Trim();
         if (host.Length == 0) throw new InvalidOperationException("Profile chưa khai báo Web Host 2.");
         if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new InvalidOperationException("Web Host 2 phải là một đường dẫn HTTP(S) hợp lệ.");
-        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        OpenBrowser(credentials.Load(project.Id, "default")?.Browser ?? "default", uri.AbsoluteUri);
     }
 
     internal static string LoginUrl(Uri program)
     {
         var path = program.AbsolutePath;
-        var main = path.IndexOf("/Main/", StringComparison.OrdinalIgnoreCase);
+        var main = path.EndsWith("/Main", StringComparison.OrdinalIgnoreCase) ? path.Length - 5
+            : path.IndexOf("/Main/", StringComparison.OrdinalIgnoreCase);
         path = main >= 0 ? path[..(main + 1)] : path.TrimEnd('/') + "/";
         return new UriBuilder(program) { Path = path + "Main/Login.aspx", Query = "", Fragment = "" }.Uri.AbsoluteUri;
     }

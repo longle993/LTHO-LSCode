@@ -1,5 +1,27 @@
 # Mục tiêu LSCode
 
+## Trình duyệt mở chương trình
+
+Mục **Mở trên** lưu theo dự án và người dùng Windows. Mở trực tiếp và mở với user mặc định cùng dùng lựa chọn này. Có thể giữ mật khẩu đã lưu khi đổi trình duyệt cho cùng tài khoản.
+
+## Hiện sớm cây file của chức năng ERP — 14/12/2026
+
+- Khi chọn chức năng, hiển thị Main và các file controller trực tiếp ngay khi tìm thấy. Người dùng có thể mở các file này trong lúc LSCode dò quan hệ và bổ sung phần còn lại vào **Source chính**.
+- Danh sách hoàn tất vẫn gồm các file liên quan qua entity, họ Filter/Grid/Lookup và mẫu đã khai báo. **Tìm thêm** tiếp tục dò các tài nguyên mở rộng. Đổi chức năng hoặc dự án hủy lượt dò cũ.
+- Đo riêng thời gian đến nhóm file đầu tiên và đến khi hoàn tất **Source chính**. Đối chiếu tập đường dẫn với bản trước trên cùng menu nguồn mạng.
+- Lượt mở đầu dò đồng thời các chuỗi entity độc lập trong giới hạn số luồng đọc. Các chuỗi trong cùng lượt dùng lại kết quả kiểm tra và đọc đường dẫn trùng.
+- Với source nhiều file, hiển thị kết quả đã xác định được trong khoảng hai giây đầu nếu nguồn đáp ứng, rồi thêm dần khi tìm được file. Hiện số file đã tìm ở đầu cây trong lúc đang dò. File đã hiện có thể mở ngay và vẫn giữ được khi nhận đợt tiếp theo.
+
+## Tiện ích FAST theo luồng AutoLoginFBO v4 — 14/12/2026
+
+- Quản lý danh sách hệ thống FAST trong popup LSCode. Tìm theo tên, Web Host hoặc tài khoản. Cho thêm, sửa, ghim, nhân bản, xóa và mở lại từ lịch sử. Web Host 2 là đích chính, Web Host 1 là đích tùy chọn.
+- Từ icon, tab FAST dùng lại tài khoản của chính hệ thống trong phiên trình duyệt hoặc hiện form nhập tài khoản. Quản lý hệ thống mở từ mục Cài đặt của tiện ích. Xóa cookie chỉ áp dụng cho cookie của host khớp với URL FAST trong kho cookie của tab.
+- Chế độ chỉ điền giữ bước Nhận cho người dùng. Chế độ tự đăng nhập đợi Đơn vị sẵn sàng, chọn mã hoặc tên đã cấu hình, mặc định chọn đơn vị hợp lệ có sẵn. Vé desktop chỉ cấp thông tin cho đúng Web Host của dự án và tab yêu cầu.
+- Hồ sơ hệ thống lưu lâu dài. Mật khẩu nhập từ popup giữ trong phiên trình duyệt. Tài khoản mặc định của desktop tiếp tục dùng kho mã hóa theo user Windows.
+- Trên Fast Accounting có ô Công ty, tiện ích đợi form tải Công ty. Nếu tên đăng nhập đã được điền sẵn còn Đơn vị trống, nhập lại tên qua luồng focus/blur của FAST trước khi tự bấm Nhận.
+- Nhấp trái icon trên tab FAST có tài khoản trong phiên sẽ xóa cookie và tự đăng nhập ngay trên tab đó. Chỉ mở form khi thiếu tài khoản. Chuột phải chọn Cài đặt để quản lý hệ thống. Trang `Default.aspx` của hệ thống đã biết cũng hỗ trợ thao tác đăng nhập lại.
+- Nếu FAST báo tài khoản đang có phiên đăng nhập, luồng tự đăng nhập chỉ xác nhận **Có** trong hộp thoại đóng phiên cũ của chính form đang chạy.
+
 ## Nạp theo thao tác khi khởi động — 12/12/2026
 
 - Màn chọn dự án chỉ dùng thông tin hồ sơ. Khi vào dự án chưa mở file hoặc công cụ, LSCode chưa nạp Monaco, snippet, kết nối SQL, menu ERP hay danh sách DB Object.

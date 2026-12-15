@@ -1,36 +1,193 @@
-const extensionApi = globalThis.browser ?? globalThis.chrome;
-function sendMessage(message) {
-  if (globalThis.browser) return extensionApi.runtime.sendMessage(message);
-  return new Promise((resolve, reject) => extensionApi.runtime.sendMessage(message, (value) => { const error = globalThis.chrome?.runtime?.lastError; if (error) reject(new Error(error.message)); else resolve(value); }));
+const api = globalThis.browser ?? globalThis.chrome;
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const sourceTab = params.get("tab");
+let state;
+let editedId;
+let busy = false;
+
+async function send(type, fields = {}) {
+  const message = { type: "lscode." + type, ...fields };
+  const result = globalThis.browser ? await api.runtime.sendMessage(message)
+    : await new Promise((resolve, reject) => api.runtime.sendMessage(message, value => {
+      const error = globalThis.chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve(value);
+    }));
+  if (!result?.ok) throw new Error(result?.error || "Tiện ích chưa phản hồi.");
+  return result;
 }
-const state = { enabled: true, recent: [] }; const $ = (id) => document.getElementById(id);
-function setStatus(message, error = false) { const node = $("status"); node.textContent = message; node.style.color = error ? "#ff9a9a" : "#8de5c5"; }
-function showLoginForm() { $("loginForm").classList.add("visible"); $("loginUsername").focus(); }
+
+function status(message, error = false) {
+  $("status").textContent = message;
+  $("status").classList.toggle("error", error);
+}
+
+async function run(work) {
+  if (busy) return;
+  busy = true;
+  document.querySelector("main")?.setAttribute("aria-busy", "true");
+  status("");
+  try { await work(); }
+  catch (error) { status(error.message, true); }
+  finally {
+    document.querySelector("main")?.removeAttribute("aria-busy");
+    busy = false;
+  }
+}
+
+function button(label, action, caption = label) {
+  const control = document.createElement("button");
+  control.type = "button";
+  control.textContent = caption;
+  control.title = label;
+  control.setAttribute("aria-label", label);
+  control.addEventListener("click", () => void run(action));
+  return control;
+}
+
+function show(form) {
+  $("catalog").hidden = !!form;
+  $("siteForm").hidden = form !== "siteForm";
+  $("loginForm").hidden = form !== "loginForm";
+  if (form !== "siteForm") $("sitePassword").value = "";
+  if (form !== "loginForm") $("loginPassword").value = "";
+}
+
+function openForm(site, copy = false) {
+  editedId = copy ? undefined : site?.id;
+  $("siteForm").reset();
+  $("siteHeading").textContent = editedId ? "Sửa hệ thống" : copy ? "Nhân bản hệ thống" : "Thêm hệ thống";
+  $("siteLabel").value = copy ? site.label + " (bản sao)" : site?.label ?? state.current?.label ?? "";
+  $("host2").value = site?.host2 ?? state.current?.url ?? "";
+  $("host1").value = site?.host1 ?? "";
+  $("siteUsername").value = site?.username ?? state.current?.username ?? "";
+  $("siteUnit").value = site?.unit ?? "";
+  $("siteAuto").checked = site?.auto !== false;
+  show("siteForm");
+  $("siteLabel").select();
+}
+
+async function currentAction(login, account = {}) {
+  const { tabId, key } = state.current;
+  await send("current", { tabId, key, login, ...account });
+  window.close();
+}
+
+function prepareCurrent() {
+  if (state.current.canLogin) return currentAction(true);
+  $("loginForm").reset();
+  $("loginUsername").value = state.current.username;
+  show("loginForm");
+  (state.current.username ? $("loginPassword") : $("loginUsername")).focus();
+}
+
 function render() {
-  const query = ($("search").value || "").trim().toLowerCase(); const items = state.recent.filter(item => !query || `${item.label} ${item.url}`.toLowerCase().includes(query)); const root = $("recent"); root.replaceChildren();
-  if (!items.length) { const empty = document.createElement("div"); empty.className = "empty"; empty.textContent = query ? "Không tìm thấy phiên phù hợp." : "Chưa có phiên FAST nào được mở từ LSCode."; root.append(empty); return; }
-  for (const item of items) { const row = document.createElement("div"); row.className = "item"; const badge = document.createElement("div"); badge.className = "badge"; badge.textContent = (item.label || "F").slice(0, 2).toUpperCase(); const main = document.createElement("div"); main.className = "item-main"; const label = document.createElement("div"); label.className = "label"; label.textContent = item.label || item.origin; const url = document.createElement("div"); url.className = "url"; url.textContent = item.url || item.origin; main.append(label, url); row.append(badge, main); root.append(row); }
+  $("enabled").checked = state.enabled;
+  $("currentTitle").hidden = !state.current;
+  $("currentTitle").textContent = state.current?.url ?? "";
+  $("currentLogin").hidden = !state.current || !state.enabled;
+  $("clear").hidden = !state.current;
+  const query = $("search").value.trim().toLocaleLowerCase("vi");
+  const matches = item => [item.label, item.url, item.host2, item.host1, item.username]
+    .some(value => value?.toLocaleLowerCase("vi").includes(query));
+  const recent = state.recent.filter(matches).slice(0, 5);
+  $("recent").replaceChildren(...recent.map(item => button("Mở gần đây: " + item.label, async () => {
+    await send("openSite", { recentKey: item.key ?? item.url });
+    window.close();
+  }, item.label)));
+  if (!recent.length) $("recent").textContent = query ? "Không có kết quả." : "Chưa có truy cập.";
+  const sites = state.sites.filter(matches).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.label.localeCompare(b.label, "vi"));
+  const cards = sites.map(site => {
+    const row = document.createElement("div");
+    row.className = site.pinned ? "system pinned" : "system";
+    const open = async host => { await send("openSite", { id: site.id, host }); window.close(); };
+    const title = button("Mở " + site.label + " bằng Web Host 2", () => open(2));
+    title.className = "system-title";
+    const name = document.createElement("strong");
+    name.textContent = site.label;
+    const detail = document.createElement("small");
+    detail.textContent = [new URL(site.host2).host, site.username, site.auto ? "Tự đăng nhập" : "Chỉ điền"].filter(Boolean).join(" · ");
+    title.replaceChildren(name, detail);
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    if (site.host1) actions.append(button("Mở " + site.label + " bằng Web Host 1", () => open(1), "Host 1"));
+    actions.append(
+      button((site.pinned ? "Bỏ ghim " : "Ghim ") + site.label, async () => {
+        await send("pinSite", { id: site.id });
+        await refresh();
+      }, site.pinned ? "★" : "☆"),
+      button("Sửa " + site.label, () => openForm(site), "Sửa"),
+      button("Nhân bản " + site.label, () => openForm(site, true), "Sao"),
+      button("Xóa " + site.label, async () => {
+        if (!window.confirm("Xóa hệ thống " + site.label + "?")) return;
+        await send("deleteSite", { id: site.id });
+        await refresh();
+        status("Đã xóa hệ thống.");
+      }, "×"),
+    );
+    row.append(title, actions);
+    return row;
+  });
+  $("sites").replaceChildren(...cards);
+  if (!cards.length) $("sites").textContent = query ? "Không có hệ thống phù hợp." : "Chưa lưu hệ thống nào.";
 }
-async function load() {
-  try {
-    const mode = await sendMessage({ type: "lscode.getPopupMode" });
-    if (mode?.mode === "login" && !location.search.includes("settings=1")) {
-      const prepared = await sendMessage({ type: "lscode.prepareCurrentLogin" });
-      if (!prepared?.ok) throw new Error(prepared?.error || "Không thể đọc tab hiện tại.");
-      if (!prepared.hasCredentials) { showLoginForm(); setStatus("Web này chưa có user. Nhập tài khoản để đăng nhập."); return; }
-      const result = await sendMessage({ type: "lscode.clearCurrent" });
-      if (!result?.ok) throw new Error(result?.error || "Không thể xóa cookies.");
-      setStatus("Đã xóa cookies và mở lại màn hình đăng nhập.");
-      setTimeout(() => window.close(), 250);
-      return;
+
+async function refresh() {
+  state = await send("state", { tabId: state?.current?.tabId ?? (/^\d+$/.test(sourceTab ?? "") ? Number(sourceTab) : undefined) });
+  render();
+}
+
+$("enabled").addEventListener("change", () => void run(async () => {
+  try { await send("enabled", { enabled: $("enabled").checked }); }
+  finally { await refresh(); }
+}));
+$("search").addEventListener("input", () => { if (state) render(); });
+$("add").addEventListener("click", () => { if (state) openForm(); });
+$("currentLogin").addEventListener("click", () => void run(prepareCurrent));
+$("clear").addEventListener("click", () => void run(() => currentAction(false)));
+for (const control of document.querySelectorAll("[data-close-form]"))
+  control.addEventListener("click", () => { if (!busy) show(); });
+
+$("siteForm").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    const result = await send("saveSite", {
+      site: {
+        id: editedId, label: $("siteLabel").value, host2: $("host2").value, host1: $("host1").value,
+        username: $("siteUsername").value, unit: $("siteUnit").value, auto: $("siteAuto").checked,
+      },
+      password: $("sitePassword").value,
+    });
+    editedId = result.site.id;
+    $("sitePassword").value = "";
+    if (event.submitter?.value === "open") {
+      await send("openSite", { id: editedId });
+      window.close();
+    } else {
+      show();
+      await refresh();
+      status("Đã lưu hệ thống.");
     }
-    const result = await sendMessage({ type: "lscode.getPopupState" });
-    state.enabled = result?.enabled !== false; state.recent = Array.isArray(result?.recent) ? result.recent : [];
-    $("enabled").checked = state.enabled; $("toggleText").textContent = state.enabled ? "ON" : "OFF"; render();
-  } catch (error) { setStatus(error.message, true); }
-}
-$("enabled").addEventListener("change", async (event) => { state.enabled = event.target.checked; $("toggleText").textContent = state.enabled ? "ON" : "OFF"; await sendMessage({ type: "lscode.setEnabled", enabled: state.enabled }); setStatus(state.enabled ? "Đã bật tự động đăng nhập." : "Đã tắt tự động đăng nhập."); });
-$("search").addEventListener("input", render); $("add").addEventListener("click", () => setStatus("Thêm phiên mới bằng nút Mở với user mặc định trong LSCode.")); $("settings").addEventListener("click", () => setStatus("Cài đặt tài khoản thực hiện trong LSCode."));
-$("loginForm").addEventListener("submit", async (event) => { event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true; try { const result = await sendMessage({ type: "lscode.loginCurrent", username: $("loginUsername").value, password: $("loginPassword").value }); if (!result?.ok) throw new Error(result?.error || "Không thể đăng nhập."); setStatus("Đã mở màn hình đăng nhập và đang tự điền user."); setTimeout(() => window.close(), 250); } catch (error) { setStatus(error.message, true); button.disabled = false; } });
-$("clear").addEventListener("click", async () => { try { const result = await sendMessage({ type: "lscode.clearCurrent" }); if (!result?.ok) throw new Error(result?.error || "Không thể xóa cookies."); setStatus("Đã xóa cookies và mở lại màn hình đăng nhập."); } catch (error) { setStatus(error.message, true); } });
-void load();
+  });
+});
+$("loginForm").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(() => currentAction(true, {
+    username: $("loginUsername").value, password: $("loginPassword").value,
+    unit: $("loginUnit").value, auto: $("loginAuto").checked,
+  }));
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "F4" && state && !busy) {
+    event.preventDefault();
+    openForm();
+  }
+});
+
+void run(async () => {
+  await refresh();
+  const mode = params.get("mode");
+  if (mode === "login" && state.enabled && state.current) await prepareCurrent();
+  if (mode === "error") status("Chưa đăng nhập lại được. Kiểm tra tab FAST rồi thử lại.", true);
+});

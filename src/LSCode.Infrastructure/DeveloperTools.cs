@@ -333,18 +333,21 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
             case "project.program.credentials.read":
                 var credentialProject = ProjectStore.Load().First(x => x.Id == S("id"));
                 var credential = programLogin.CredentialInfo(credentialProject, S("mode", "default"));
-                return new { username = credential.Username, hasPassword = credential.HasPassword };
+                return new { credential.Username, credential.HasPassword, credential.Browser };
             case "project.program.credentials.save":
                 var saveCredentialProject = ProjectStore.Load().First(x => x.Id == S("id"));
-                programLogin.SaveCredential(saveCredentialProject, S("mode", "default"), S("username"), S("password"));
+                programLogin.SaveCredential(saveCredentialProject, S("mode", "default"), S("username"), S("password"), S("browser", "default"));
                 return true;
             case "project.program.openHost":
                 var hostProject = ProjectStore.Load().First(x => x.Id == S("id"));
-                ProgramLoginManager.OpenProgramHost(hostProject); return true;
+                programLogin.OpenProgramHost(hostProject); return true;
             case "project.extension.open":
                 ProgramLoginManager.OpenExtensionFolder(); return true;
             case "project.extension.install":
-                ProgramLoginManager.OpenExtensionInstall(); return true;
+                var installBrowser = S("browser");
+                if (installBrowser.Length == 0 && ProjectStore.Load().FirstOrDefault(x => x.Id == S("id")) is { } installProject)
+                    installBrowser = programLogin.CredentialInfo(installProject, "default").Browser;
+                ProgramLoginManager.OpenExtensionInstall(installBrowser.Length == 0 ? "default" : installBrowser); return true;
             case "project.open":
             case "project.targets":
                 var project = ProjectStore.Load().First(x => x.Id == S("id"));

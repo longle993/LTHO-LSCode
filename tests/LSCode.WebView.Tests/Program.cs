@@ -22,6 +22,10 @@ var programCredentialPath = Path.Combine(root, "program-credentials.test.dat");
 var programCredentials = new ProgramCredentialStore(programCredentialPath);
 programCredentials.Save("project-01", "default", "fixture-user", "fixture-password");
 var loadedProgramCredential = programCredentials.Load("project-01", "default");
+programCredentials.Save("project-02", "default", "fixture-user", "fixture-password", "firefox");
+programCredentials.Save("project-02", "default", "fixture-user", "fixture-password");
+Check(loadedProgramCredential?.Browser == "default" && programCredentials.Load("project-02", "default")?.Browser == "firefox",
+    "Program browser is project-specific and survives a subsequent login");
 var encryptedProgramCredential = File.ReadAllBytes(programCredentialPath);
 Check(loadedProgramCredential is { Username: "fixture-user", Password: "fixture-password" } &&
     !Encoding.UTF8.GetString(encryptedProgramCredential).Contains("fixture-password", StringComparison.Ordinal),
@@ -29,20 +33,25 @@ Check(loadedProgramCredential is { Username: "fixture-user", Password: "fixture-
 using (var loginTickets = new ProgramLoginTicketServer())
 using (var ticketHttp = new HttpClient())
 {
-    var endpoint = loginTickets.Issue("https://erp.example.test/Project/Main/Login.aspx", "fixture-user", "fixture-password");
+    const string alternateLogin = "https://erp-alt.example.test/Project/Main/Login.aspx";
+    var endpoint = loginTickets.Issue("https://erp.example.test/Project/Main/Login.aspx", "fixture-user", "fixture-password", alternateLogin);
     using var firstTicketResponse = await ticketHttp.GetAsync(endpoint);
     var firstTicket = JsonDocument.Parse(await firstTicketResponse.Content.ReadAsStringAsync()).RootElement;
     using var secondTicketResponse = await ticketHttp.GetAsync(endpoint);
     Check(firstTicketResponse.IsSuccessStatusCode &&
         firstTicket.GetProperty("username").GetString() == "fixture-user" &&
         firstTicket.GetProperty("password").GetString() == "fixture-password" &&
+        firstTicket.GetProperty("alternateLoginUrl").GetString() == alternateLogin &&
+        !firstTicketResponse.Headers.Contains("Access-Control-Allow-Origin") &&
         secondTicketResponse.StatusCode == System.Net.HttpStatusCode.NotFound,
         "Program login ticket is available on loopback exactly once");
 }
 var loginUrlMethod = typeof(ProgramLoginManager).GetMethod("LoginUrl", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
 Check((string)loginUrlMethod.Invoke(null, [new Uri("https://erp.example.test/Project/Main/Feature.aspx?id=1")])! ==
+    "https://erp.example.test/Project/Main/Login.aspx" &&
+    (string)loginUrlMethod.Invoke(null, [new Uri("https://erp.example.test/Project/Main")])! ==
     "https://erp.example.test/Project/Main/Login.aspx",
-    "Program login derives the FAST login page from a feature URL");
+    "Program login derives the FAST login page from a feature URL or Main directory");
 var codexThread = CodexCliAgent.ParseLine("{\"type\":\"thread.started\",\"thread_id\":\"thread-01\"}");
 var codexMessage = CodexCliAgent.ParseLine("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Xin chào\"}}");
 Check(codexThread.ThreadId == "thread-01" && codexMessage.Message == "Xin chào",
@@ -787,6 +796,24 @@ await using (var projectTools = new DeveloperTools())
         .Select(item => item.GetString()!).ToArray();
     var earlyPaths = SourcePaths(stages.Single());
     var expandedPaths = SourcePaths(stagesResult);
+    var primaryPreviews = new List<JsonElement>();
+    var previewPayload = JsonSerializer.SerializeToElement(
+        new { root = stagedRoot, link = "ReportPage.aspx", sysId = "Other", primaryOnly = true }, Protocol.Json);
+    var completedPrimary = JsonSerializer.SerializeToElement(await projectTools.ExecuteAsync("project.controller", previewPayload, default,
+        new ControllerProgress(value => primaryPreviews.Add(JsonSerializer.SerializeToElement(value, Protocol.Json)))), Protocol.Json);
+    var firstFiles = SourcePaths(primaryPreviews.First());
+    Check(firstFiles[0] == stagedReportPage && firstFiles.All(earlyPaths.Contains) && firstFiles.Length < earlyPaths.Length &&
+        SourcePaths(completedPrimary).SequenceEqual(earlyPaths),
+        "Controller streams ASPX and direct files first, then returns the complete FCode primary tree");
+    var batches = primaryPreviews.Select(SourcePaths).ToArray();
+    Check(batches.Length >= 2 && batches.Zip(batches.Skip(1)).All(pair =>
+            pair.First.Length < pair.Second.Length && pair.First.All(pair.Second.Contains)) &&
+        batches.Last().Any(path => Path.GetFileName(path) == "FixtureReportIdentity.f") &&
+        batches.Last().All(earlyPaths.Contains) && batches.Last().Length < earlyPaths.Length,
+        "Primary source adds confirmed controllers in cumulative batches before completing template discovery");
+    using (var cancelPreview = new CancellationTokenSource())
+        await Reject<OperationCanceledException>(() => projectTools.ExecuteAsync("project.controller", previewPayload, cancelPreview.Token,
+            new ControllerProgress(_ => cancelPreview.Cancel())), "Controller stops after preview when a different menu is opened");
     Check(SourcePaths(primaryResult).SequenceEqual(earlyPaths) && primaryResult.GetProperty("stores").GetArrayLength() == 0 &&
         primaryResult.GetProperty("file").GetString() == stagedReportPage && earlyPaths[0] == stagedReportPage &&
         earlyPaths.All(path => Path.GetExtension(path) != ".ent") && earlyPaths.All(expandedPaths.Contains),

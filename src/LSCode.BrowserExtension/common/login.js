@@ -1,165 +1,151 @@
-const lsApi = globalThis.browser ?? globalThis.chrome;
+const api = globalThis.browser ?? globalThis.chrome;
+const isLoginPage = () => /\/Main\/Login\.aspx$/i.test(location.pathname);
 
 function send(message) {
-  if (globalThis.browser) return lsApi.runtime.sendMessage(message);
-  return new Promise((resolve, reject) => {
-    lsApi.runtime.sendMessage(message, (response) => {
-      const error = globalThis.chrome?.runtime?.lastError;
-      if (error) reject(new Error(error.message)); else resolve(response);
-    });
-  });
+  if (globalThis.browser) return api.runtime.sendMessage(message);
+  return new Promise((resolve, reject) => api.runtime.sendMessage(message, value => {
+    const error = globalThis.chrome.runtime.lastError;
+    if (error) reject(new Error(error.message));
+    else resolve(value);
+  }));
 }
 
-function ticketEndpoint() {
-  const parameters = new URLSearchParams(location.hash.startsWith("#") ? location.hash.slice(1) : location.hash);
-  return parameters.get("lscode-login");
+function elements() {
+  const username = document.querySelector("input[id$='_txtUserName']");
+  const password = document.querySelector("input[type=password][id$='_txtPassword']");
+  const submit = document.querySelector("input[id$='_Ok'], button[id$='_Ok']");
+  const unit = document.querySelector("select[id$='_cboUnit']");
+  if (!username || !password || !submit) return undefined;
+  const prefix = username.id.slice(0, -"_txtUserName".length);
+  if (password.id !== prefix + "_txtPassword" || submit.id !== prefix + "_Ok") return undefined;
+  const company = document.getElementById(prefix + "_cboEntity");
+  return { username, password, submit, unit, company, prefix };
 }
 
-async function consumeFromAddress() {
-  const endpoint = ticketEndpoint();
-  if (!endpoint) return false;
-  history.replaceState(null, "", location.pathname + location.search);
-  const result = await send({ type: "lscode.consumeTicket", endpoint });
-  if (!result?.ok) throw new Error(result?.error || "Không nhận được vé đăng nhập từ LSCode.");
-  location.replace(result.loginUrl);
-  return true;
-}
-
-function findLoginElements() {
-  const username = document.querySelector("#LoginExtender_txtUserName, input[id$='txtUserName'], input[name$='txtUserName']");
-  const password = document.querySelector("#LoginExtender_txtPassword, input[id$='txtPassword'], input[name$='txtPassword']");
-  const submit = document.querySelector("#LoginExtender_Ok, input[id$='_Ok'], button[id$='_Ok']");
-  const unit = document.querySelector("#LoginExtender_cboUnit, select[id$='_cboUnit'], select[name$='cboUnit'], select[id*='Unit'], select[name*='Unit']");
-  return username && password && submit ? { username, password, submit, unit } : null;
-}
-
-function assign(input, value) {
-  input.focus();
-  const nextValue = value ?? "";
-  if (input.value === nextValue) return;
-  input.value = nextValue;
+function update(input, value) {
+  if (input.value === value) return;
+  input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function commitUsername(input) {
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", keyCode: 9, which: 9, bubbles: true }));
-  input.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab", code: "Tab", keyCode: 9, which: 9, bubbles: true }));
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
-  input.blur();
-}
-
-function chooseFirstUnit(unit) {
-  if (!unit || !unit.options?.length || unit.value) return false;
-  const option = [...unit.options].find((item) => item.value);
-  if (!option) return false;
-  unit.value = option.value;
-  unit.dispatchEvent(new Event("input", { bubbles: true }));
-  unit.dispatchEvent(new Event("change", { bubbles: true }));
-  return true;
-}
-
-function clickLoginButton() {
-  const submit = document.getElementById("LoginExtender_Ok")
-    || document.querySelector("input[id$='_Ok'], button[id$='_Ok']");
-  if (!submit || submit.disabled) return false;
-  submit.focus();
-  if (typeof submit.click === "function") submit.click();
-  else submit.dispatchEvent(new MouseEvent("click", {
-    bubbles: true,
-    cancelable: true,
-    view: window,
-  }));
-  return true;
-}
-
-function clickLoginConfirmation() {
-  const attention = document.getElementById("LoginExtender_Attention")
-    || [...document.querySelectorAll("[role='dialog'], [id*='Attention']")]
-      .find((item) => /Tài khoản.*đăng nhập.*sử dụng/i.test(item.textContent || ""));
-  const warningVisible = /Tài khoản[\s\S]*đăng nhập[\s\S]*sử dụng[\s\S]*Bạn có muốn đóng không?/i.test(document.body?.innerText || "");
-  if (!attention && !warningVisible) return false;
-  const selector = "button, input[type='button'], input[type='submit'], a, span";
-  const candidates = [
-    ...(attention ? [...attention.querySelectorAll(selector)] : []),
-    ...(warningVisible ? [...document.querySelectorAll(selector)] : []),
-  ];
-  const isAnswer = (item) => /^(Có|Yes)$/i.test((item.value || item.textContent || "").trim());
-  const answer = candidates.find((item) => isAnswer(item)
-    && (item.offsetWidth || item.offsetHeight || item.getClientRects().length))
-    || candidates.find(isAnswer);
-  if (!answer) return false;
-  answer.click();
-  return true;
-}
-
-function retryLoginClick() {
-  let attempts = 0;
-  const timer = window.setInterval(() => {
-    if (!/\/Main\/Login\.aspx$/i.test(location.pathname)) {
-      window.clearInterval(timer);
-      return;
-    }
-    if (clickLoginConfirmation()) {
-      window.clearInterval(timer);
-      return;
-    }
-    clickLoginButton();
-    if (++attempts >= 30) window.clearInterval(timer);
-  }, 100);
-}
-
-function waitForUnitAndSubmit(credentials) {
-  let attempts = 0;
-  let stableOptions = 0;
-  let previousOptions = "";
-  const timer = window.setInterval(() => {
-    const elements = findLoginElements();
-    if (!elements) {
-      if (++attempts >= 20) window.clearInterval(timer);
-      return;
-    }
-    if (elements.username.dataset.lscodeCommitted !== "1") {
-      assign(elements.username, credentials.username);
-      commitUsername(elements.username);
-      elements.username.dataset.lscodeCommitted = "1";
-    }
-    if (elements.unit) {
-      const options = [...elements.unit.options];
-      const signature = options.map((item) => `${item.value}:${item.textContent}`).join("|");
-      stableOptions = signature && signature === previousOptions ? stableOptions + 1 : 0;
-      previousOptions = signature;
-      if (!options.some((item) => item.value)) {
-        if (++attempts < 40) return;
-      } else if (!elements.unit.value) {
-        chooseFirstUnit(elements.unit);
-      }
-      if (!elements.unit.value && ++attempts < 40) return;
-      if (stableOptions < 1 && attempts < 40) return;
-    }
-    assign(elements.password, credentials.password);
-    window.clearInterval(timer);
-    window.setTimeout(retryLoginClick, 50);
-  }, 150);
-}
-
-async function fillLogin() {
-  if (!/\/Main\/Login\.aspx$/i.test(location.pathname)) return;
-  const result = await send({ type: "lscode.takeLogin", origin: location.origin });
-  if (!result?.ok) return;
-  const deadline = Date.now() + 15000;
-  const timer = setInterval(() => {
-    const elements = findLoginElements();
-    if (!elements && Date.now() < deadline) return;
-    clearInterval(timer);
-    if (!elements) return;
-    waitForUnitAndSubmit(result);
-  }, 100);
-}
-
-consumeFromAddress().then((redirecting) => {
-  if (!redirecting) {
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fillLogin, { once: true });
-    else void fillLogin();
+async function until(check, timeout) {
+  const end = performance.now() + timeout;
+  let value;
+  while (isLoginPage() && performance.now() < end) {
+    value = check();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 60));
   }
-}).catch((error) => console.error("LSCode - Tiện ích FAST:", error));
+}
+
+function visible(control) {
+  return control?.isConnected && control.getClientRects().length > 0 && !control.disabled;
+}
+
+function unitOption(unit, preferred) {
+  const options = [...unit.options].filter(option => !option.disabled && option.value && option.textContent.trim());
+  if (!preferred) return options.find(option => option.selected) ?? options[0];
+  const term = preferred.toLowerCase();
+  return options.find(option => option.value.toLowerCase() === term || option.textContent.trim().toLowerCase() === term);
+}
+
+function commitUsername(form, username) {
+  if (form.username.value === username && form.unit && !unitOption(form.unit)) {
+    form.username.blur();
+    if (form.submit.disabled || unitOption(form.unit)) return;
+    // FAST compares the value at focus and blur. Re-enter a prefilled name so it loads Đơn vị.
+    form.username.value = "";
+  }
+  form.username.focus();
+  update(form.username, username);
+  form.username.blur();
+}
+
+function activeSessionConfirmation(prefix) {
+  const modal = document.getElementById(prefix + "_backgroundElement");
+  const alert = visible(modal) ? modal : document.getElementById(prefix + "_Attention");
+  if (!visible(alert) ||
+      !/tài khoản[\s\S]*đăng nhập[\s\S]*sử dụng|account[\s\S]*(?:has been accessed|logged in|in use)/i.test(alert.textContent))
+    return undefined;
+  if (alert === modal && !/có muốn đóng không|terminate the previous session/i.test(alert.textContent))
+    return undefined;
+  return [...alert.querySelectorAll("button,input[type=button],a,[role=button],.Attention span")]
+    .find(control => visible(control) && /^(có|yes)$/i.test((control.value || control.textContent).trim()));
+}
+
+async function fill(credentials) {
+  const form = await until(() => {
+    const current = elements();
+    if (!current || !visible(current.username)) return undefined;
+    if (current.company?.getClientRects().length && (!current.company.value || current.submit.disabled)) return undefined;
+    return current;
+  }, 12000);
+  if (!form) return;
+  commitUsername(form, credentials.username);
+  const account = credentials.username.trim().toLowerCase();
+  const isCurrentAccount = input => input.value.trim().toLowerCase() === account;
+
+  let stable = "";
+  let observedAt = 0;
+  const ready = await until(() => {
+    const current = elements();
+    if (!current || !isCurrentAccount(current.username) || !visible(current.password)) return undefined;
+    update(current.password, credentials.password);
+    if (current.submit.disabled) return undefined;
+    if (!current.unit) return current;
+    const option = unitOption(current.unit, credentials.unit);
+    if (!option || current.unit.disabled) return undefined;
+    const signature = [...current.unit.options].map(item => item.value + ":" + item.textContent).join("|");
+    if (signature !== stable) {
+      stable = signature;
+      observedAt = performance.now();
+      return undefined;
+    }
+    if (performance.now() - observedAt < 100) return undefined;
+    update(current.unit, option.value);
+    return current;
+  }, 6500);
+
+  if (!ready || credentials.auto === false) return;
+  const submit = await until(() => {
+    const current = elements();
+    if (!current || !visible(current.submit) ||
+        !isCurrentAccount(current.username) || current.password.value !== credentials.password)
+      return undefined;
+    if (current.unit && !unitOption(current.unit, credentials.unit)?.selected) return undefined;
+    return current.submit;
+  }, 2500);
+  if (!submit) return;
+  submit.click();
+  const confirmation = await until(() => activeSessionConfirmation(ready.prefix), 15000);
+  const current = confirmation && elements();
+  if (current && isCurrentAccount(current.username) && current.password.value === credentials.password)
+    confirmation.click();
+}
+
+async function start() {
+  const endpoint = new URLSearchParams(location.hash.slice(1)).get("lscode-login");
+  if (endpoint) {
+    history.replaceState(null, "", location.pathname + location.search);
+    const result = await send({ type: "lscode.consumeTicket", endpoint });
+    if (!result?.ok) throw new Error(result?.error || "Không nhận được vé đăng nhập.");
+    location.replace(result.loginUrl);
+    return;
+  }
+  if (!isLoginPage()) return;
+  const result = await send({ type: "lscode.takeLogin" });
+  if (!result?.ok || !result.username || !result.password) return;
+  if (document.readyState === "loading")
+    await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+  await fill(result);
+}
+
+function run() {
+  void start().catch(error => console.warn("LSCode - Tiện ích FAST:", error.message));
+}
+
+window.addEventListener("hashchange", () => {
+  if (new URLSearchParams(location.hash.slice(1)).has("lscode-login")) run();
+});
+run();

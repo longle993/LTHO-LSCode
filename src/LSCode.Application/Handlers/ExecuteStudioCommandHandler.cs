@@ -34,7 +34,7 @@ internal sealed class ExecuteStudioCommandHandler(
                     opened.Add(await documents.OpenAsync(file, cancellationToken));
                 return opened;
             case "file.pick":
-                return dialogs.OpenFile();
+                return await dialogs.PickFileAsync();
             case "project.import.choose":
                 return dialogs.OpenFile("LSCode Project Catalog (*.xml)|*.xml|Tất cả file|*.*");
             case "project.export.choose":
