@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { Button, IconButton, Modal, Select } from "../ui";
 import { request } from "../bridge";
@@ -33,12 +33,14 @@ export function SettingsDialog({
   commands,
   onSave,
   onClose,
+  onInstallUpdate,
   initialSection = "general",
 }: {
   settings: Settings;
   commands: string[][];
   onSave: (s: Settings) => Promise<void>;
   onClose: () => void;
+  onInstallUpdate: (token: string) => Promise<void>;
   initialSection?: "general" | "shortcuts";
 }) {
   const [draft, setDraft] = useState({
@@ -48,6 +50,53 @@ export function SettingsDialog({
     [section, setSection] = useState<string>(initialSection),
     [shortcutQuery, setShortcutQuery] = useState("");
   const task = useTask();
+  const [update, setUpdate] = useState<{ currentVersion: string; availableVersion?: string | null }>();
+  const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "latest" | "available" | "preparing" | "closing" | "error">("idle");
+  const [cancellingUpdate, setCancellingUpdate] = useState(false);
+  const cancelRequested = useRef(false);
+  const [updateError, setUpdateError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void request<{ currentVersion: string }>("update.info").then(info => {
+      if (active) setUpdate(previous => previous ?? info);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  async function checkUpdate() {
+    setUpdateStatus("checking");
+    try {
+      const info = await request<NonNullable<typeof update>>("update.check");
+      setUpdate(info);
+      setUpdateStatus(info.availableVersion ? "available" : "latest");
+    } catch (error) {
+      setUpdateError(String(error));
+      setUpdateStatus("error");
+    }
+  }
+  async function installUpdate() {
+    setUpdateStatus("preparing");
+    try {
+      const { token } = await request<{ token: string }>("update.prepare");
+      if (cancelRequested.current) return;
+      setUpdateStatus("closing");
+      await onInstallUpdate(token);
+      setUpdateStatus("available");
+    } catch (error) {
+      setUpdateError(String(error));
+      setUpdateStatus("error");
+    }
+  }
+  const updateBusy = cancellingUpdate || ["checking", "preparing", "closing"].includes(updateStatus);
+  function closeSettings() {
+    if (cancelRequested.current || updateStatus === "closing") return;
+    if (updateStatus === "preparing" || updateStatus === "checking") {
+      cancelRequested.current = true;
+      setCancellingUpdate(true);
+      void request("update.cancel").catch(() => {}).finally(onClose);
+    } else {
+      onClose();
+    }
+  }
   const palette = draft.buttonColors?.[draft.theme] ?? {};
   const invalidRoles = Object.entries(draft.buttonColors ?? {}).flatMap(([theme, colors]) =>
     buttonRoles.flatMap(role => {
@@ -93,7 +142,7 @@ export function SettingsDialog({
     }
   }
   return (
-    <Modal title="Cài đặt không gian làm việc" onClose={onClose} wide>
+    <Modal title="Cài đặt không gian làm việc" onClose={closeSettings} wide>
       <div className="tool-body">
         <div className="settings-tabs" role="tablist" aria-label="Nhóm cài đặt">
           <Button
@@ -123,6 +172,23 @@ export function SettingsDialog({
         </div>
         {section === "general" ? (
           <div className="form">
+            <div>
+              {update && <p>Phiên bản đang dùng {update.currentVersion}</p>}
+              <Button type="button" disabled={updateBusy} onClick={() => void checkUpdate()}>
+                {updateStatus === "error" ? "Thử lại cập nhật" : "Cập nhật"}
+              </Button>
+              <div role="status" aria-live="polite">
+                {updateStatus === "checking" && "Đang kiểm tra bản cập nhật…"}
+                {updateStatus === "latest" && "Bạn đã dùng phiên bản mới nhất."}
+                {updateStatus === "available" && `Có phiên bản ${update?.availableVersion}.`}
+                {updateStatus === "preparing" && "Đang tải và xác minh gói cập nhật…"}
+                {updateStatus === "closing" && "Đang chuẩn bị đóng ứng dụng…"}
+              </div>
+              {updateStatus === "error" && <p role="alert" className="error-text">{updateError}</p>}
+              {updateStatus === "available" && <Button type="button" variant="primary" onClick={() => void installUpdate()}>
+                Cài đặt và khởi động lại
+              </Button>}
+            </div>
             <label>
               Theme
               <Select
@@ -309,10 +375,10 @@ export function SettingsDialog({
         {section === "shortcuts" && <Button onClick={() => setDraft({ ...draft, shortcuts: {} })}>
           Khôi phục phím mặc định
         </Button>}
-        <Button onClick={onClose}>Hủy</Button>
+        <Button disabled={cancellingUpdate || updateStatus === "closing"} onClick={closeSettings}>Hủy</Button>
         <Button
           variant="primary"
-          disabled={task.busy || invalidRoles.length > 0}
+          disabled={task.busy || updateBusy || invalidRoles.length > 0}
           onClick={() =>
             void task.run(async () => {
               validate();

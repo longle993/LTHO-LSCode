@@ -34,4 +34,6 @@ Triển khai mới: [tối ưu menu và tích hợp Mobile](docs/specifications/
 
 [Cấu hình đồng bộ dự án](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-đồng-bộ-dự-án) và [cấu hình QLYC](docs/guides/WEBVIEW-RUNNING.vi.md#cấu-hình-qlyc) dùng [appsettings.json](src/LSCode.Desktop/appsettings.json) của dự án Desktop và bộ đọc chung [AppConnectionSettings](src/LSCode.Infrastructure/AppConnectionSettings.cs).
 
+[Cập nhật LSCode](docs/guides/WEBVIEW-RUNNING.vi.md#cập-nhật-lscode) liên kết [workflow phát hành Windows](.github/workflows/release.yml), [bộ đọc GitHub Releases](src/LSCode.Infrastructure/UpdateReleaseClient.cs), [điều phối cập nhật trên Desktop](src/LSCode.Desktop/DesktopUpdate.cs) và [kiểm thử hồi quy cập nhật](scripts/test-lscode-update.ps1).
+
 [IntelliSense XML theo FcodeViewer](contexte/kien-truc.md#intellisense-xml-theo-fcodeviewer) liên kết khảo sát nguồn với [bộ phân tích ngữ cảnh](src/LSCode.Core/FastXmlCompletion.cs), [bộ nạp danh mục](src/LSCode.Infrastructure/FastEditorCompletion.cs) và danh mục dự phòng [XML](src/LSCode.Shell/Assets/htmlsnippet.xml), [CSS](src/LSCode.Shell/Assets/csssnippet.xml).

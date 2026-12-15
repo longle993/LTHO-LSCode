@@ -17,6 +17,7 @@ Directory.CreateDirectory(root);
 Environment.SetEnvironmentVariable("LSCODE_DATA_HOME", root);
 var checks = 0;
 void Check(bool value, string name) { if (!value) throw new Exception("FAIL " + name); checks++; Console.WriteLine("PASS " + name); }
+await UpdateReleaseChecks.RunAsync(Check);
 async Task Reject<T>(Func<Task> work, string name) where T : Exception { try { await work(); throw new Exception("FAIL " + name); } catch (T) { checks++; Console.WriteLine("PASS " + name); } }
 var programCredentialPath = Path.Combine(root, "program-credentials.test.dat");
 var programCredentials = new ProgramCredentialStore(programCredentialPath);

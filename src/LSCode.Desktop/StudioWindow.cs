@@ -29,6 +29,7 @@ public sealed class StudioWindow : Window
     private readonly ServiceProvider services;
     private readonly ISender _sender;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> operations = new();
+    private readonly DesktopUpdate update = new();
     private bool closeAllowed, shuttingDown, closing, bridgeReady;
     private readonly bool smoke;
     public StudioWindow(bool smoke)
@@ -211,6 +212,7 @@ public sealed class StudioWindow : Window
             if (request.Method == "window.ready")
             {
                 EndStartup();
+                DesktopUpdate.SignalReady();
                 Reply(new(1, request.RequestId, true)); return;
             }
             if (request.Method == "operation.cancel")
@@ -220,7 +222,37 @@ public sealed class StudioWindow : Window
             }
             if (request.Method == "window.minimize") { WindowState = WindowState.Minimized; Reply(new(1, request.RequestId, true)); return; }
             if (request.Method == "window.maximize") { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; Reply(new(1, request.RequestId, true)); return; }
-            if (request.Method == "window.close") { closeAllowed = true; Close(); return; }
+            if (request.Method == "update.info")
+            {
+                Reply(new(1, request.RequestId, new { currentVersion = DesktopUpdate.CurrentVersion }));
+                return;
+            }
+            if (request.Method == "update.check")
+            {
+                Reply(new(1, request.RequestId, await update.CheckAsync()));
+                return;
+            }
+            if (request.Method == "update.prepare")
+            {
+                Reply(new(1, request.RequestId, await update.PrepareAsync()));
+                return;
+            }
+            if (request.Method == "update.cancel")
+            {
+                await update.CancelAsync();
+                Reply(new(1, request.RequestId, true));
+                return;
+            }
+            if (request.Method == "window.close")
+            {
+                if (request.Payload.ValueKind == JsonValueKind.Object &&
+                    request.Payload.TryGetProperty("updateToken", out var token))
+                    update.StartPrepared(token.GetString() ?? "");
+                Reply(new(1, request.RequestId, true));
+                closeAllowed = true;
+                Close();
+                return;
+            }
             if(request.Method is "clipboard.read" or "clipboard.write")
             {
                 var text=request.Method=="clipboard.read"?(Clipboard.ContainsText()?Clipboard.GetText(TextDataFormat.UnicodeText):""):request.Payload.GetProperty("text").GetString()??"";
@@ -281,6 +313,7 @@ public sealed class StudioWindow : Window
         try
         {
             closing=true;
+            update.Dispose();
             foreach (var op in operations.Values) await op.CancelAsync();
             // DI disposal stops Profiler best-effort; an expired server trace must not block app shutdown.
             await services.DisposeAsync();

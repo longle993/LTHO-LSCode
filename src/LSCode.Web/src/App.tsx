@@ -1179,7 +1179,7 @@ export default function App({
       }),
     [],
   );
-  const closeWindow = useCallback(async () => {
+  const closeWindow = useCallback(async (updateToken?: string) => {
     if (closingSession.current) return;
     if (watchBusy.current) { setStatus("Dừng Watch trước khi đóng ứng dụng."); return; }
     if (menuBusy.current) { setStatus("Menu đang xử lý. Thử đóng lại khi hoàn tất."); return; }
@@ -1206,7 +1206,7 @@ export default function App({
     closingSession.current = true;
     try {
       await request("recovery.save", { documents: [] });
-      await request("window.close");
+      await request("window.close", updateToken ? { updateToken } : {});
     } finally {
       closingSession.current = false;
     }
@@ -1214,7 +1214,7 @@ export default function App({
   useEffect(
     () =>
       subscribe((e) => {
-        if (e.type === "window.closing") void guard(closeWindow);
+        if (e.type === "window.closing") void guard(() => closeWindow());
         else if (e.type === "files.dropped" && e.paths?.length) {
           void guard(async () => {
             for (const path of e.paths!) await open(path);
@@ -4278,6 +4278,10 @@ export default function App({
           settings={settings}
           commands={commandList}
           onClose={() => setDialog("")}
+          onInstallUpdate={async token => {
+            try { await closeWindow(token); }
+            finally { await request("update.cancel").catch(() => {}); }
+          }}
           onSave={async (next) => {
             await request("settings.save", { settings: next, saveShortcuts: true });
             setSettings(next);

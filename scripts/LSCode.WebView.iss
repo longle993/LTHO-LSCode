@@ -1,11 +1,21 @@
 #ifndef PublishDir
   #define PublishDir "..\artifacts\installer-publish"
 #endif
+#ifndef AppVersion
+  #define AppVersion "1.1.0"
+#endif
+#ifndef ReleaseDir
+  #define ReleaseDir "..\artifacts\installer"
+#endif
+#ifndef WebView2Bootstrapper
+  #define WebView2Bootstrapper "..\artifacts\installer-tools\MicrosoftEdgeWebview2Setup.exe"
+#endif
 
 [Setup]
 AppId=LSCode.WebView
 AppName=LSCode WebView
-AppVersion=1.0.3
+AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\LSCode WebView
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -13,15 +23,19 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\assets\logo2.ico
 UninstallDisplayIcon={app}\LSCode.WebView.exe
-OutputDir=..\artifacts\installer
-OutputBaseFilename=LSCode-WebView-Setup-x64
+OutputDir={#ReleaseDir}
+OutputBaseFilename=LSCode-WebView-Setup-{#AppVersion}-win-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb"
-Source: "..\artifacts\installer-tools\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.json"
+Source: "{#PublishDir}\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#WebView2Bootstrapper}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
+
+[UninstallDelete]
+Type: files; Name: "{app}\lscode-installed.marker"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -34,6 +48,13 @@ Name: "{autodesktop}\LSCode WebView"; Filename: "{app}\LSCode.WebView.exe"; Work
 Filename: "{app}\LSCode.WebView.exe"; Description: "Launch LSCode WebView"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    if not SaveStringToFile(ExpandConstant('{app}\lscode-installed.marker'), '{#AppVersion}', False) then
+      RaiseException('Could not write the LSCode installation marker.');
+end;
+
 function HasWebView2: Boolean;
 var
   ClientKey, Version: String;

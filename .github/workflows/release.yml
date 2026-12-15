@@ -1,0 +1,71 @@
+name: LSCode Windows Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_VERSION: 1.1.${{ github.run_number }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/LSCode.Web/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate portable updates and the release contract
+        shell: pwsh
+        run: ./scripts/test-lscode-update.ps1 -Suite All
+      - name: Exercise draft publication with an offline fixture
+        shell: pwsh
+        run: ./scripts/test-lscode-release-publisher.ps1
+      - name: Build, test and package Windows x64
+        shell: pwsh
+        run: ./build-webview.ps1 -Test -Publish -Package -Version $env:RELEASE_VERSION -PublishDirectory artifacts/release-publish -PackageDirectory artifacts/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lscode-windows-x64
+          path: |
+            artifacts/release/LSCode-WebView-${{ env.RELEASE_VERSION }}-win-x64.zip
+            artifacts/release/LSCode-WebView-Setup-${{ env.RELEASE_VERSION }}-win-x64.exe
+            artifacts/release/lscode-release.json
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    if: github.repository == 'longle993/LTHO-LSCode' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: lscode-public-releases
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: lscode-windows-x64
+          path: artifacts/release
+      - name: Verify the GitHub draft and publish it as latest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/Publish-LSCodeRelease.ps1 -Version $env:RELEASE_VERSION -Commit $env:GITHUB_SHA -PackageDirectory artifacts/release

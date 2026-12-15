@@ -1,5 +1,21 @@
 # Mục tiêu LSCode
 
+## Cập nhật LSCode từ GitHub Releases
+
+Mỗi lần push lên `main`, GitHub Actions build và kiểm thử LSCode Windows x64. Sau khi các kiểm tra đạt, workflow công bố bản chạy trực tiếp và bộ cài Inno Setup lên GitHub Releases của `longle993/LTHO-LSCode`. Từ bản đầu có updater, người dùng kiểm tra và cài bản mới trong **Cài đặt → Cập nhật**.
+
+| Mã | Tiêu chí nghiệm thu |
+| --- | --- |
+| UPD-01 | Workflow chạy khi push `main`, tái sử dụng build WebView và hai bộ kiểm thử .NET của repo. Cả hai gói được tạo từ cùng bản Windows x64 self-contained và dùng chung phiên bản tăng dần, gắn với commit đã build. Phiên bản hiển thị trong ứng dụng, bộ cài và tag phát hành khớp nhau. |
+| UPD-02 | Chỉ công bố release sau khi build, test và đóng gói thành công. Release có đủ gói chạy trực tiếp và bộ cài cùng metadata SHA-256. Lỗi hoặc lần chạy bị hủy giữ nguyên bản phát hành gần nhất. Lần chạy cũ hoặc chạy lại cùng phiên bản không được đưa kênh cập nhật lùi về sau. Gói phát hành chỉ chứa mẫu `appsettings.json` trống. |
+| UPD-03 | Bấm **Cập nhật** mới kiểm tra. Giao diện hiển thị phiên bản đang dùng, kết quả đang kiểm tra, đã mới nhất, có bản mới, hoặc lỗi có thể thử lại. Chỉ phiên bản hợp lệ mới hơn mới có nút **Cài đặt và khởi động lại**. Chọn đúng gói cho bản cài hoặc bản chạy trực tiếp. Người dùng xác nhận trước khi thay file và có thể hủy ở các bước chưa áp dụng cập nhật. |
+| UPD-04 | Kênh mở từ URL HTTPS cố định của GitHub Releases cho đúng repo. Dùng tên gói được quy định và đối chiếu SHA-256 từ metadata GitHub với dữ liệu tải trước khi chạy bộ cài hoặc giải nén. Sai hash, thiếu digest, sai gói, chuyển hướng ngoài máy chủ tải của GitHub, hoặc file ZIP có đường dẫn thoát thư mục hay tên đích trùng đều dừng trước khi sửa bản đang dùng. |
+| UPD-05 | Cập nhật dùng luồng đóng ứng dụng hiện có để xử lý thay đổi chưa lưu. Nếu người dùng hủy đóng hoặc một tiến trình khác giữ file, updater không thay file trong lúc LSCode còn chạy. Bộ cài nâng cấp đúng thư mục hiện tại. Bản chạy trực tiếp giữ nguyên đường dẫn EXE và chỉ thay các file thuộc gói ứng dụng. Cả hai giữ nguyên `appsettings.json`, hồ sơ, dữ liệu người dùng và các file ngoài phạm vi gói. |
+| UPD-06 | Bản chạy trực tiếp phải xác minh và chuẩn bị cả gói trước khi đóng LSCode. Lưu bản sao các file ứng dụng sẽ thay và thông tin khôi phục trước khi ghi. Thất bại khi thay file hoặc khi bản mới không khởi động đến trạng thái sẵn sàng sẽ phục hồi bản cũ tại đúng đường dẫn. Sau gián đoạn, lần chạy lại bộ cập nhật nhận ra cập nhật dở dang và phục hồi trước khi thử tiếp. Cập nhật lặp đồng thời cùng thư mục chỉ áp dụng một lần. |
+| UPD-07 | Kiểm thử khóa hợp đồng phiên bản, kết quả của nút, chọn gói, xác minh tải xuống, bảo toàn dữ liệu và phục hồi tại chỗ. Kiểm chứng luồng tải và cập nhật từ gói thử nghiệm ở thư mục tạm, xác nhận EXE mới ở đúng đường dẫn và dữ liệu cũ còn nguyên. Tài liệu nêu cách cài thủ công bản đầu có updater. Vòng triển khai này bàn giao bản staging để duyệt, trước khi push `main` và phát hành công khai. |
+
+Phạm vi bản đầu là Windows x64, một kênh cập nhật từ `main`, với xác nhận của người dùng trước khi cài đặt. Gói tải không chứa token GitHub hay cấu hình kết nối của máy build.
+
 ## Cấu hình kết nối đồng bộ dự án
 
 - WebView đọc kết nối danh mục dự án từ `appsettings.json` cạnh EXE. Ưu tiên `ConnectionStrings.ConnectStrEncrypted` theo định dạng FCode `ConnectStr`, rồi dùng `ConnectionStrings.ConnectStr` nếu ô mã hóa để trống.

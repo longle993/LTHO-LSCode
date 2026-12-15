@@ -272,6 +272,13 @@ await page.addInitScript(()=>{
       case 'document.changed':result=false;break;
       case 'clipboard.read':result=clipboard;break;
       case 'clipboard.write':clipboard=request.payload.text;result=true;break;
+      case 'update.info':result={currentVersion:'1.1.1'};break;
+      case 'update.check':
+        if(window.__updateNetworkError)error={code:'failed',message:'Lỗi mạng giả lập'};
+        else result={currentVersion:'1.1.1',availableVersion:window.__updateOffer?'1.1.2':null};
+        break;
+      case 'update.prepare':result={token:'fixture-update'};break;
+      case 'update.cancel':result=true;break;
       case 'window.close':case 'document.close':case 'recovery.save':case 'settings.save':case 'operation.cancel':case 'profiler.stop':result=true;break;
       case 'sql.connect':result={id:'target-'+(++serial),server:request.payload.server,database:request.payload.database};break;
       case 'sql.execute':
@@ -451,7 +458,8 @@ await page.addInitScript(()=>{
     } else if (request.method==='workspace.search'&&window.__holdSearchResults) {
       window.__releaseSearchResults=reply;
       setTimeout(()=>listeners.forEach(fn=>fn({data:{type:'workspace.search.progress',requestId:request.requestId,hits:result}})),10);
-    } else if (request.method==='project.refreshConfig'&&window.__holdProjectRefresh) window.__releaseProjectRefresh=reply;
+    } else if(request.method==='update.check'&&window.__holdUpdateCheck) window.__releaseUpdateCheck=reply;
+    else if (request.method==='project.refreshConfig'&&window.__holdProjectRefresh) window.__releaseProjectRefresh=reply;
     else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
     else if (request.method==='project.commands'&&request.payload.kind==='web'&&window.__holdWebMenu) window.__releaseWebMenu=reply;
     else if (request.method==='project.commands'&&request.payload.kind==='mobile'&&window.__holdMobileMenu) window.__releaseMobileMenu=reply;
@@ -970,12 +978,60 @@ try{
   const workspaceLayoutRegression=process.argv.includes('--workspace-layout-regression');
   if(workspaceLayoutRegression)testUrl.searchParams.set('workspaceLayoutFixture','1');
   const flowRegression=process.argv.includes('--welcome-flow-regression');
+  const updateRegression=process.argv.includes('--update-regression');
   if(flowRegression)testUrl.searchParams.set('startupFlowFixture','1');
   if(process.argv.includes('--christmas-theme-regression'))testUrl.searchParams.set('christmasFixture','1');
   if(process.argv.includes('--staged-source-regression'))testUrl.searchParams.set('stagedSourceFixture','1');
   if(process.argv.includes('--controller-copy-regression'))testUrl.searchParams.set('copyFixture','1');
   await page.goto(testUrl.toString());
-  if(flowRegression){
+  if(updateRegression){
+    await page.locator('.project-row').first().waitFor();
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.locator('[data-ready=true]').waitFor();
+    await page.getByRole('button',{name:'SQL mới',exact:true}).click();
+    await page.locator('.monaco-editor').first().click({position:{x:110,y:25}});
+    await page.keyboard.insertText('SELECT 71 AS update_fixture;');
+    const settings=page.getByRole('button',{name:'Cài đặt',exact:true});
+    await settings.click();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='update.check')),
+      'Opening LSCode Settings does not check GitHub in the background');
+    const update=page.getByRole('button',{name:'Cập nhật',exact:true});
+    await page.evaluate(()=>{window.__holdUpdateCheck=true;});
+    await update.click({timeout:3000});
+    await page.getByText('Đang kiểm tra bản cập nhật…',{exact:true}).waitFor({timeout:1000});
+    check(await update.isDisabled(),'Update shows its checking state while the network request is pending');
+    await page.evaluate(()=>{window.__holdUpdateCheck=false;window.__releaseUpdateCheck();});
+    await page.getByText(/đã.*mới nhất/i).waitFor({timeout:3000});
+    check(!(await page.getByRole('button',{name:'Cài đặt và khởi động lại'}).isVisible()),
+      'An up-to-date device cannot request installation');
+    await page.evaluate(()=>{window.__updateNetworkError=true;});
+    await update.click({timeout:3000});
+    await page.getByText(/lỗi mạng giả lập/i).waitFor({timeout:3000});
+    const retryUpdate=page.getByRole('button',{name:'Thử lại cập nhật',exact:true});
+    check(await retryUpdate.isEnabled(),'A failed update check can be retried');
+    await page.evaluate(()=>{window.__updateNetworkError=false;window.__updateOffer=true;});
+    await retryUpdate.click({timeout:3000});
+    await page.getByText(/1\.1\.2/).first().waitFor({timeout:3000});
+    const install=page.getByRole('button',{name:'Cài đặt và khởi động lại'});
+    await install.waitFor({timeout:3000});
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='update.prepare'||call.method==='window.close')),
+      'Finding a release does not install it before explicit confirmation');
+    await install.click();
+    const unsaved=page.getByRole('dialog',{name:'Lưu thay đổi trước khi đóng?'});
+    await unsaved.getByRole('button',{name:'Hủy',exact:true}).click();
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='update.cancel'));
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='window.close')),
+      'Cancelling the unsaved-file prompt leaves LSCode open');
+    await install.click();
+    await unsaved.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='window.close'));
+    check(await page.evaluate(()=>{
+      const prepare=window.__nativeCalls.findLastIndex(call=>call.method==='update.prepare');
+      const save=window.__nativeCalls.findIndex(call=>call.method==='document.save'&&call.payload.text.includes('update_fixture'));
+      const close=window.__nativeCalls.findIndex(call=>call.method==='window.close');
+      return prepare>=0&&save>prepare&&close>save;
+    }),'Confirmed update prepares the package and saves the document before requesting application close');
+  }else if(flowRegression){
     const startup=page.locator('.startup-splash .welcome-flow');
     await startup.waitFor();
     await page.waitForFunction(()=>typeof window.__releaseStartupFlow==='function');
@@ -988,6 +1044,9 @@ try{
     await startup.waitFor({state:'detached'});
     check(true,'Startup particles respond before the project picker and unmount after bootstrap');
   }
+  if(updateRegression){
+    check(errors.length===0,'No uncaught browser errors during update');
+  }else{
   await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
   if(flowRegression){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
@@ -3066,5 +3125,6 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     'Close project clears history and keeps editor tabs open');
   if(errors.length)console.log(JSON.stringify(errors,null,2));check(errors.length===0,'No uncaught browser errors');
   writeFileSync(out+'/interaction-report.json',JSON.stringify({passed:true,checks,transport:'explicit browser fixture; not a .NET/SQL integration test',errors},null,2));
+  }
   }
 }finally{await browser.close();}

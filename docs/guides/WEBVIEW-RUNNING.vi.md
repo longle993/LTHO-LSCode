@@ -10,6 +10,14 @@ Ngày 10/11/2026. Stack được chọn: React 18, TypeScript, Monaco Editor, WP
 
 Mở `artifacts/publish-webview/LSCode.WebView.exe`. Giữ nguyên toàn bộ thư mục đi kèm, đặc biệt `wwwroot`, `Assets`, `Template`, DLL và `LSCode.TraceHost.exe`; không chỉ sao chép một file EXE. `build-webview.ps1 -Publish` tạo bản Windows x64 self-contained nên máy chạy không cần cài .NET 10 Desktop Runtime; vẫn cần Microsoft Edge WebView2 Runtime.
 
+## Cập nhật LSCode
+
+Nếu bản đang dùng chưa có nút **Cập nhật**, hãy cài thủ công bản đầu có tính năng này từ [GitHub Releases của LSCode](https://github.com/longle993/LTHO-LSCode/releases). Với bản cài Windows, dùng bộ cài Inno Setup và giữ thư mục cài hiện tại. Với bản chạy trực tiếp, giải nén toàn bộ gói ZIP, giữ `appsettings.json` đang dùng cạnh EXE và chạy từ thư mục mới có đủ file đi kèm.
+
+Trong LSCode, mở **Cài đặt** rồi bấm **Cập nhật** để kiểm tra. Khi có phiên bản mới, chọn **Cài đặt và khởi động lại**. LSCode dùng bước lưu hoặc hủy quen thuộc nếu còn tài liệu chưa lưu. Bản cài và bản chạy trực tiếp đều giữ thư mục hiện tại, cấu hình kết nối và dữ liệu người dùng.
+
+Nếu bản chạy trực tiếp không khởi động thành công sau khi thay file, trình cập nhật khôi phục bản trước. Nếu cập nhật bị gián đoạn, LSCode chỉ tới tệp `Recover-LSCode.cmd` của lần cập nhật. Nếu EXE chưa mở được, tìm tệp này trong thư mục con tương ứng dưới `%LOCALAPPDATA%\LSCode\Updates`. Chạy tệp phục hồi trước khi thử cập nhật lại.
+
 ### Khởi động và thao tác trong trình soạn thảo
 
 - Màn chờ xanh hiện từ cửa sổ Windows trước khi WebView2 khởi tạo. Màn chờ đóng khi giao diện đã vẽ xong màn chọn dự án. Nếu WebView2 lỗi hoặc quá 45 giây, app hiển thị lỗi để người dùng có thể đóng và mở lại. Tailwind v4 điều khiển chuyển động của màn chờ web và thanh tải, không bật Preflight. Tùy chọn giảm chuyển động được áp dụng cho các hiệu ứng tải.
@@ -42,7 +50,7 @@ $env:LSCODE_TEST_SQL_SERVER = '(localdb)\MSSQLLocalDB'
 dotnet run --project tests/LSCode.WebView.Tests -c Release -- --sql
 ```
 
-Để tạo bộ cài Windows x64, sau khi build frontend, publish self-contained vào thư mục mới. Chạy Inno Setup với `scripts/LSCode.WebView.iss` và `/DPublishDir=<thư mục publish>`. Đặt bộ khởi động WebView2 của Microsoft ở `artifacts/installer-tools/MicrosoftEdgeWebview2Setup.exe` trước khi biên dịch bộ cài. Kết quả nằm tại `artifacts/installer/LSCode-WebView-Setup-x64.exe`.
+Để đóng gói Windows x64, chạy `./build-webview.ps1 -Test -Publish -Package -Version 1.1.1 -PublishDirectory artifacts/release-publish -PackageDirectory artifacts/release` trong PowerShell 7 với Inno Setup. Lệnh tạo ZIP và `LSCode-WebView-Setup-1.1.1-win-x64.exe` từ cùng thư mục publish sạch. [Hướng dẫn cài đặt và đóng gói](CAI-DAT-LSCODE.vi.md)
 
 1. Chọn dự án trong thanh ngữ cảnh, hoặc mở thư mục/file để làm việc độc lập.
 2. Với dự án đã đồng bộ, mở tab SQL sẽ có các target App/SYS do .NET đọc từ cấu hình. Target được giữ riêng cho từng tab.
