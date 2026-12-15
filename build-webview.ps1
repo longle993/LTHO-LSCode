@@ -33,6 +33,9 @@ try {
 if (!$Publish -or $Smoke) {
     dotnet build src/LSCode.Desktop/LSCode.Desktop.csproj -c Release -m:1 -p:UseSharedCompilation=false @versionProperties
     if($LASTEXITCODE -ne 0){throw 'Desktop build failed.'}
+} elseif ($Test -or $SqlIntegration) {
+    dotnet msbuild src/LSCode.Desktop/LSCode.Desktop.csproj -t:BuildTraceHost -p:Configuration=Release
+    if($LASTEXITCODE -ne 0){throw 'TraceHost build failed.'}
 }
 if($Test){
     dotnet run --project tests/LSCode.WebView.Tests/LSCode.WebView.Tests.csproj -c Release
