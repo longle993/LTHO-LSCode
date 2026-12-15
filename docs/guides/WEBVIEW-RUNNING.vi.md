@@ -16,7 +16,7 @@ Mở `artifacts/publish-webview/LSCode.WebView.exe`. Giữ nguyên toàn bộ th
 - Trong **Chức năng ERP**, chọn một mục để xem các file liên quan của controller theo cây thư mục vật lý trong tab **File**. Chọn file để mở editor. Chọn file hoặc thư mục và nhấn **F2** để đổi tên.
 - Khi mở **Thông tin nhân viên** (`hrPIGeneralInformation`), bấm **Tab chức năng** ở đáy khung **File**. Danh sách đọc từ `dbo.hrtabinfo` của DB hệ thống, dùng `bar` làm tên và sắp xếp theo `id`. Chọn một mục để mở cây file của controller theo `sysid`. Bấm **Thông tin chung** để quay lại cây ban đầu.
 - Trong SQL nhúng của file XML, gõ `@@` để xem các biến phiên FAST kèm mô tả. Gõ tiếp tên để lọc, rồi nhấn Enter hoặc Tab để chèn. Ví dụ `@@userID`, `@@sysDatabaseName` và `@@prime$partition$current`.
-- Trong **Dự án của bạn**, bấm **Đồng bộ** để lấy hồ sơ từ danh mục chuẩn. Dùng **Tạo profile** cho hồ sơ thủ công hoặc **Import XML** / **Export XML** để làm việc qua tệp. Xem [đợt chuyển sang danh mục tự chứa](../history/SELF-CONTAINED-PROJECT-CATALOG-AND-TEMPLATE-STUDIO.vi.md).
+- Trong **Dự án của bạn**, bấm **Đồng bộ** để lấy hồ sơ từ danh mục chuẩn. Dùng **Tạo profile** cho hồ sơ thủ công hoặc **Import XML** / **Export XML** để làm việc qua tệp. Xem [cấu hình đồng bộ dự án](#cấu-hình-đồng-bộ-dự-án).
 - Khi vào dự án, vùng editor bắt đầu trống. Bấm **SQL mới** khi cần viết truy vấn.
 - Trong tab **DB**, gõ tên object để tìm. App đợi 280 ms sau lần gõ cuối, hoặc 500 ms khi bật **Tìm nội dung**, hủy yêu cầu cũ và giữ kết quả trước trong lúc chờ. Kết quả phân trang 200 dòng bằng `ROW_NUMBER()` và `TOP`, tương thích SQL Server không hỗ trợ `OFFSET … FETCH`. Bộ nhớ đệm tối đa 24 trang trong 30 giây. Nút **Tìm**, Enter và **Tải lại** truy vấn trực tiếp.
 - Bấm **Ẩn không gian dự án** ở đầu sidebar. Bấm biểu tượng **File dự án**, **Chức năng ERP** hoặc **Database** ở thanh dọc để hiện lại vùng tương ứng.
@@ -125,6 +125,10 @@ flowchart LR
 Một số adapter thuần .NET vẫn dùng `Compile Link` tới file dịch vụ gốc ở `LSCode.Shell/Services`. Đây là tái sử dụng source có chủ ý để giữ parser, SQL batching và TraceHost đang chạy; Infrastructure **không tham chiếu assembly WPF**. Chưa xóa các dịch vụ/assembly WPF trước khi nghiệm thu thay thế.
 
 ## Bao phủ tính năng
+
+### Cấu hình đồng bộ dự án
+
+Mở `appsettings.json` cạnh `LSCode.WebView.exe`. Trong `ConnectionStrings`, dán nguyên giá trị `ConnectStr` đã mã hóa của FCode vào `ConnectStrEncrypted`. Khi khóa mã hóa để trống, LSCode đọc chuỗi SQL dạng thường từ `ConnectStr`. Tệp mẫu để trống cả hai khóa và bản publish giữ tệp cấu hình hiện có ở đích.
 
 ### Cấu hình QLYC
 

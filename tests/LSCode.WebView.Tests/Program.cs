@@ -987,9 +987,11 @@ await using (var projectTools = new DeveloperTools())
     Check(mobileFiles.GetProperty("files").EnumerateArray().Select(item => item.GetString())
         .SequenceEqual([Path.Combine(modernDir, "Customer.f")]),
         "Mobile controller explorer falls back to dvcommand sysid when a legacy Main folder exists");
-    Check(typeof(DeveloperTools).Assembly.GetManifestResourceNames()
+    Check(!typeof(DeveloperTools).Assembly.GetManifestResourceNames()
         .Contains("LSCode.Infrastructure.StandardCatalogConnection"),
-        "Standard catalog connection ships inside LSCode without an FSD Studio source checkout");
+        "Standard catalog connection is no longer embedded");
+    await Reject<InvalidOperationException>(() => CallProject("project.standard.sync", new { currentUser = "FixtureUser" }),
+        "Standard project sync requires local connection configuration");
     var copyFixture = Directory.CreateDirectory(Path.Combine(root, "copy-fixture")).FullName;
     var copySource = Directory.CreateDirectory(Path.Combine(copyFixture, "source")).FullName;
     var copyDestination = Directory.CreateDirectory(Path.Combine(copyFixture, "destination")).FullName;
