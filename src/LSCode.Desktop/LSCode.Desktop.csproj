@@ -30,6 +30,13 @@
           DestinationFiles="$(PublishDir)appsettings.json"
           Condition="!Exists('$(PublishDir)appsettings.json')" />
   </Target>
+  <ItemGroup>
+    <Content Include="$(IntermediateOutputPath)LSCode-Update-Main-x64.exe" Link="LSCode-Update-Main-x64.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildMainUpdater" BeforeTargets="PrepareForBuild">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="&quot;$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\csc.exe&quot; /nologo /codepage:65001 /platform:x64 /win32icon:&quot;..\..\assets\logo2.ico&quot; /out:&quot;$(IntermediateOutputPath)LSCode-Update-Main-x64.exe&quot; &quot;..\..\scripts\zcUpdate.cs&quot;" />
+  </Target>
   <Target Name="BuildTraceHost" BeforeTargets="PrepareForBuild">
     <MakeDir Directories="$(MSBuildProjectDirectory)/../LSCode.TraceHost/bin" />
     <Exec Command="&quot;$(WINDIR)\Microsoft.NET\Framework\v4.0.30319\csc.exe&quot; /nologo /target:exe /platform:x86 /reference:System.Data.dll /reference:System.Web.Extensions.dll /out:&quot;$(MSBuildProjectDirectory)\..\LSCode.TraceHost\bin\LSCode.TraceHost.exe&quot; &quot;$(MSBuildProjectDirectory)\..\LSCode.TraceHost\Program.cs&quot; &quot;$(MSBuildProjectDirectory)\..\LSCode.Core\ProfilerDatabaseFilter.cs&quot;" />

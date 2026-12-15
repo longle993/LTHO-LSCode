@@ -1,7 +1,24 @@
 using System.Windows;
+using System.Diagnostics;
 namespace LSCode.Desktop;
 public partial class App : System.Windows.Application
 {
+    internal static ProcessStartInfo? PendingUpdate { get; set; }
+    internal static bool RestartAfterUpdate { get; set; }
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (PendingUpdate is { } start && e.ApplicationExitCode == 0)
+        {
+            try
+            {
+                start.ArgumentList.Add(RestartAfterUpdate ? "--restart" : "--after-exit");
+                start.ArgumentList.Add(Environment.ProcessId.ToString());
+                Process.Start(start)?.Dispose();
+            }
+            catch (Exception ex) { MessageBox.Show("Không thể chạy bộ cập nhật. " + ex.Message, "LSCode"); }
+        }
+        base.OnExit(e);
+    }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

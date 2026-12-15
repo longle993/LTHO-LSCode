@@ -1,11 +1,17 @@
 #ifndef PublishDir
-  #define PublishDir "..\artifacts\installer-publish"
+  #error Specify PublishDir for the official main build
+#endif
+#ifndef MainCommit
+  #error Specify MainCommit from origin/main
+#endif
+#if FileRead(FileOpen(PublishDir + "\LSCode.version")) != "main " + MainCommit
+  #error Expected a matching main build
 #endif
 
 [Setup]
 AppId=LSCode.WebView
 AppName=LSCode WebView
-AppVersion=1.0.3
+AppVersion=1.0.5
 DefaultDirName={localappdata}\Programs\LSCode WebView
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -20,7 +26,8 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb"
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,appsettings.json"
+Source: "{#PublishDir}\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\artifacts\installer-tools\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 
 [Tasks]

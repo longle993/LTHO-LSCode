@@ -2,6 +2,7 @@
 
 | Đường dẫn | Nội dung và nơi lưu |
 | --- | --- |
+| [scripts/zcUpdate.cs](scripts/zcUpdate.cs) | Bộ cập nhật LSCode từ main, chạy ngoài thư mục cài đặt. |
 | [README.md](README.md) | Giới thiệu dự án, cách chạy và các điểm vào tài liệu. |
 | [AGENTS.md](AGENTS.md) | Thông tin người dùng và quy tắc làm việc. Đọc cùng bản đồ trước khi trả lời ở đầu hội thoại. |
 | [SPEC.md](SPEC.md), [PLAN.md](PLAN.md) | Mục tiêu, tiêu chí nghiệm thu và các bước thực hiện. |

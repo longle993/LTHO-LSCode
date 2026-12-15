@@ -218,9 +218,39 @@ public sealed class StudioWindow : Window
                 if (operations.TryGetValue(request.Payload.GetProperty("requestId").GetString() ?? "", out var running)) await running.CancelAsync();
                 Reply(new(1, request.RequestId, true)); return;
             }
+            if (request.Method == "window.update")
+            {
+                var install = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+                const string updater = "LSCode-Update-Main-x64.exe";
+                var source = Path.Combine(install, updater);
+                if (!File.Exists(source)) throw new FileNotFoundException("Thiếu bộ cập nhật LSCode.", source);
+                // Run outside the installation so the updater can swap directories after exit.
+                var cache = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LSCode", "Updater"));
+                var target = Path.Combine(cache.FullName, updater);
+                File.Copy(source, target, true);
+                var choice = await Dispatcher.InvokeAsync(AskUpdate, DispatcherPriority.Background);
+                if (choice.HasValue)
+                {
+                    var start = new System.Diagnostics.ProcessStartInfo(target)
+                    {
+                        WorkingDirectory = cache.FullName, UseShellExecute = true, ArgumentList = { install }
+                    };
+                    if (choice.Value) restartUpdate = start;
+                    else { App.PendingUpdate = start; App.RestartAfterUpdate = false; }
+                }
+                Reply(new(1, request.RequestId, choice == true ? "now" : choice == false ? "later" : "cancel")); return;
+            }
             if (request.Method == "window.minimize") { WindowState = WindowState.Minimized; Reply(new(1, request.RequestId, true)); return; }
             if (request.Method == "window.maximize") { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; Reply(new(1, request.RequestId, true)); return; }
-            if (request.Method == "window.close") { closeAllowed = true; Close(); return; }
+            if (request.Method == "window.close")
+            {
+                if (request.Payload.ValueKind == JsonValueKind.Object && request.Payload.TryGetProperty("restartForUpdate", out var restart) && restart.ValueKind == JsonValueKind.True)
+                {
+                    App.PendingUpdate = restartUpdate;
+                    App.RestartAfterUpdate = restartUpdate != null;
+                }
+                closeAllowed = true; Close(); return;
+            }
             if(request.Method is "clipboard.read" or "clipboard.write")
             {
                 var text=request.Method=="clipboard.read"?(Clipboard.ContainsText()?Clipboard.GetText(TextDataFormat.UnicodeText):""):request.Payload.GetProperty("text").GetString()??"";
@@ -268,6 +298,26 @@ public sealed class StudioWindow : Window
     private void Reply(Response response)
     {
         if (!shuttingDown) view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(response, Protocol.Json));
+    }
+    private System.Diagnostics.ProcessStartInfo? restartUpdate;
+    private bool? AskUpdate()
+    {
+        var dialog = new Window { Owner = this, Title = "Cập nhật LSCode", SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        var panel = new StackPanel { Margin = new Thickness(24) };
+        panel.Children.Add(new TextBlock { Text = "Chương trình cần khởi động lại để cập nhật, bạn muốn cập nhật ngay?", FontSize = 14 });
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,22,0,0) };
+        bool? result = null;
+        foreach (var now in new[] { true, false })
+        {
+            var button = new Button { Content = now ? "Đồng ý" : "Để sau", MinWidth = 96, Height = 32, Margin = new Thickness(8,0,0,0) };
+            button.Click += (_, _) => { result = now; dialog.Close(); };
+            actions.Children.Add(button);
+        }
+        panel.Children.Add(actions);
+        dialog.Content = panel;
+        dialog.ShowDialog();
+        return result;
     }
     private async void OnClosing(object? sender, CancelEventArgs e)
     {

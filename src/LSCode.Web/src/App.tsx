@@ -1179,7 +1179,7 @@ export default function App({
       }),
     [],
   );
-  const closeWindow = useCallback(async () => {
+  const closeWindow = useCallback(async (restartForUpdate = false) => {
     if (closingSession.current) return;
     if (watchBusy.current) { setStatus("Dừng Watch trước khi đóng ứng dụng."); return; }
     if (menuBusy.current) { setStatus("Menu đang xử lý. Thử đóng lại khi hoàn tất."); return; }
@@ -1206,7 +1206,7 @@ export default function App({
     closingSession.current = true;
     try {
       await request("recovery.save", { documents: [] });
-      await request("window.close");
+      await request("window.close", { restartForUpdate });
     } finally {
       closingSession.current = false;
     }
@@ -4274,6 +4274,7 @@ export default function App({
       )}
       {(dialog === "settings" || dialog === "shortcut-settings") && (
         <SettingsDialog
+          onRestart={() => { setDialog(""); void guard(() => closeWindow(true)); }}
           initialSection={dialog === "shortcut-settings" ? "shortcuts" : "general"}
           settings={settings}
           commands={commandList}

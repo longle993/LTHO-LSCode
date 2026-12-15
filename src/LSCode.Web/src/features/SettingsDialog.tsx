@@ -29,6 +29,7 @@ function defaultColors(theme: string, accent: string | null | undefined, role: B
   };
 }
 export function SettingsDialog({
+  onRestart,
   settings,
   commands,
   onSave,
@@ -39,6 +40,7 @@ export function SettingsDialog({
   commands: string[][];
   onSave: (s: Settings) => Promise<void>;
   onClose: () => void;
+  onRestart: () => void;
   initialSection?: "general" | "shortcuts";
 }) {
   const [draft, setDraft] = useState({
@@ -48,6 +50,7 @@ export function SettingsDialog({
     [section, setSection] = useState<string>(initialSection),
     [shortcutQuery, setShortcutQuery] = useState("");
   const task = useTask();
+  const [updateLater, setUpdateLater] = useState(false);
   const palette = draft.buttonColors?.[draft.theme] ?? {};
   const invalidRoles = Object.entries(draft.buttonColors ?? {}).flatMap(([theme, colors]) =>
     buttonRoles.flatMap(role => {
@@ -123,6 +126,15 @@ export function SettingsDialog({
         </div>
         {section === "general" ? (
           <div className="form">
+            <Button type="button" disabled={task.busy} onClick={() => void task.run(async () => {
+              const choice = await request<string>("window.update");
+              if (choice === "now") onRestart();
+              if (choice === "later") setUpdateLater(true);
+            })}>
+              <RefreshCw size={16} aria-hidden />
+              Cập nhật LSCode
+            </Button>
+            {updateLater && <small role="status">LSCode sẽ cập nhật khi bạn đóng cửa sổ cuối cùng.</small>}
             <label>
               Theme
               <Select
