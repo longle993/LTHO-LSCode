@@ -3,41 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LSCode - Tiện ích FAST</title>
+  <title>LSCode – Hệ thống FAST</title>
   <style>
-    :root { color-scheme: dark; } * { box-sizing: border-box; }
-    body { width: 390px; margin: 0; padding: 0; color: #e8edf8; background: #080d1d; font: 12px/1.35 system-ui, -apple-system, sans-serif; }
-    .app { overflow: hidden; border: 1px solid #26375e; border-radius: 10px; background: linear-gradient(180deg,#101c3a 0,#080d1d 38%); }
-    header { display: flex; align-items: center; gap: 10px; padding: 13px 14px 9px; } header img { width: 31px; height: 31px; border-radius: 8px; }
-    h1 { margin: 0; font-size: 16px; } .subtitle { color: #7890b8; font-size: 10px; }
-    .toggle { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #6df0bd; font-size: 10px; }
-    .switch { position: relative; width: 38px; height: 21px; } .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; inset: 0; border-radius: 20px; background: #35405a; cursor: pointer; transition: .15s; }
-    .slider:before { content: ""; position: absolute; width: 17px; height: 17px; left: 2px; top: 2px; border-radius: 50%; background: #b9c5dc; transition: .15s; }
-    input:checked + .slider { background: #087a9c; box-shadow: 0 0 0 1px #0bc9d9 inset; } input:checked + .slider:before { transform: translateX(17px); background: #fff; }
-    .search { margin: 1px 13px 10px; display: flex; align-items: center; border: 1px solid #2e4c8c; border-radius: 16px; background: #111d3a; }
-    .search input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 8px 11px; color: #eef4ff; background: transparent; } .search span { padding: 0 10px; color: #5975a7; }
-    .hint { margin: -3px 14px 9px; color: #7890b8; font-size: 10px; }
-    .login-form { display: none; margin: 0 13px 12px; padding: 10px; border: 1px solid #2e4c8c; border-radius: 8px; background: #111d3a; }
-    .login-form.visible { display: block; } .login-form label { display: block; margin-bottom: 8px; color: #9eb3d8; font-size: 10px; }
-    .login-form input { display: block; width: 100%; margin-top: 4px; border: 1px solid #344d82; border-radius: 6px; padding: 7px 8px; color: #eef4ff; background: #0a1228; outline: 0; }
-    .login-form .login-submit { width: 100%; margin-top: 2px; }
-    .actions { display: flex; gap: 9px; padding: 0 13px 11px; } button { border: 1px solid #2a3f70; border-radius: 7px; padding: 7px 11px; color: #dbe8ff; background: #162550; cursor: pointer; } button:hover { background: #203a78; }
-    button.primary { color: #fff; background: #1269db; border-color: #3185ed; } button.icon { padding: 6px 9px; margin-left: auto; font-size: 16px; }
-    .section { padding: 0 13px 13px; } .section-title { margin: 2px 0 7px; color: #7692c3; font-size: 10px; text-transform: uppercase; letter-spacing: .7px; }
-    .recent { display: grid; gap: 6px; max-height: 230px; overflow-y: auto; } .item { display: flex; align-items: center; gap: 9px; padding: 9px; border: 1px solid #26365c; border-radius: 8px; background: #121a31; }
-    .badge { display: grid; place-items: center; flex: 0 0 27px; height: 27px; border-radius: 8px; color: white; font-weight: 700; background: linear-gradient(135deg,#2b8cf5,#7f35cf); }
-    .item-main { min-width: 0; flex: 1; } .label,.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .label { font-weight: 600; } .url { color: #7385a9; font-size: 10px; }
-    .empty { padding: 15px 4px; color: #7181a3; text-align: center; } #status { min-height: 18px; padding: 0 14px 10px; color: #8de5c5; font-size: 10px; }
+    :root { color-scheme: dark; font: 13px/1.4 system-ui, sans-serif; background: #141b20; color: #eaf1f1; }
+    * { box-sizing: border-box; }
+    body { width: 420px; margin: 0; padding: 15px; }
+    [hidden] { display: none !important; }
+    header, .toolbar, .form-actions, .system, .row-actions, .section-title { display: flex; align-items: center; gap: 8px; }
+    header { padding-bottom: 12px; border-bottom: 1px solid #34434a; }
+    header img { width: 32px; height: 32px; border-radius: 7px; }
+    header div { flex: 1; }
+    h1, h2 { margin: 0; font-size: 16px; }
+    h2 { font-size: 13px; }
+    small, .muted { color: #aab9bf; }
+    .toolbar { margin: 12px 0; flex-wrap: wrap; }
+    #search { flex: 1 0 100%; }
+    section + section { margin-top: 13px; }
+    .section-title { justify-content: space-between; margin-bottom: 6px; }
+    input:not([type=checkbox]), select, button { font: inherit; border: 1px solid #41545e; border-radius: 6px; }
+    input:not([type=checkbox]), select { min-width: 0; width: 100%; padding: 7px 8px; color: inherit; background: #10171b; }
+    input[type=checkbox] { accent-color: #5ed5b6; }
+    button { padding: 5px 8px; cursor: pointer; color: #eaf1f1; background: #25333b; }
+    button:hover { background: #33454f; }
+    button:disabled { opacity: .55; cursor: default; }
+    button.primary { background: #72ddbf; color: #122522; font-weight: 650; border-color: #72ddbf; }
+    button.primary:hover { background: #9fe6d3; }
+    :focus-visible { outline: 2px solid #83e9cf; outline-offset: 2px; }
+    #recent { display: flex; gap: 4px; flex-wrap: wrap; }
+    #recent button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #sites { display: grid; gap: 5px; max-height: 244px; overflow: auto; }
+    .system { min-width: 0; background: #1c262c; border: 1px solid #35464f; border-radius: 7px; padding: 6px; }
+    .system.pinned { border-left: 3px solid #66d1b3; }
+    .system-title { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; }
+    .system-title strong, .system-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-actions { gap: 4px; flex-wrap: wrap; justify-content: end; }
+    .row-actions button { min-width: 25px; padding: 4px; }
+    form { background: #1c262c; border: 1px solid #35464f; border-radius: 8px; padding: 10px; }
+    form label:not(.check) { display: grid; gap: 3px; margin-top: 7px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .check { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; }
+    .form-actions { margin-top: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    #currentTitle { margin-top: 8px; overflow-wrap: anywhere; }
+    #status { min-height: 20px; margin: 8px 0 0; color: #9be4cb; }
+    #status.error { color: #ffadab; }
   </style>
 </head>
 <body>
-  <main class="app"><header><img src="icon128.png" alt=""><div><h1>LSCode - Tiện ích FAST</h1><div class="subtitle">FAST BUSINESS ONLINE · v1.1.8</div></div><label class="toggle"><span id="toggleText">ON</span><span class="switch"><input id="enabled" type="checkbox" checked><span class="slider"></span></span></label></header>
-    <div class="search"><input id="search" type="search" placeholder="Tìm kiếm hệ thống..."><span>⌕</span></div>
-    <div class="hint">Chuột trái icon: xóa cookie, nạp user hiện tại và tải lại FAST. Chuột phải trên trang: chọn Cài đặt.</div>
-    <form id="loginForm" class="login-form"><label>Tên đăng nhập<input id="loginUsername" autocomplete="username" required></label><label>Mật khẩu<input id="loginPassword" type="password" autocomplete="current-password" required></label><button class="primary login-submit" type="submit">OK - Đăng nhập</button></form>
-    <div class="actions"><button class="primary" id="add">＋ Thêm mới</button><button id="clear">♲ Xóa Cookies</button><button class="icon" id="settings" title="Cài đặt">⚙</button></div>
-    <section class="section"><div class="section-title">Truy cập gần đây</div><div id="recent" class="recent"></div></section><div id="status"></div>
-  </main><script src="popup.js"></script>
+  <main>
+  <header>
+    <img src="icon128.png" alt="">
+    <div><h1>LSCode</h1><small>Hệ thống FAST</small></div>
+    <label><input id="enabled" type="checkbox" checked> Tự điền</label>
+  </header>
+  <p id="currentTitle" class="muted" hidden></p>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Tìm tên, đường dẫn hoặc tài khoản" aria-label="Tìm hệ thống">
+    <button id="add" class="primary" type="button">Thêm hệ thống</button>
+    <button id="currentLogin" type="button" hidden>Đăng nhập lại</button>
+    <button id="clear" type="button" hidden>Xóa cookie FAST</button>
+  </div>
+  <section id="catalog">
+    <div class="section-title"><h2>Gần đây</h2></div>
+    <div id="recent"></div>
+    <div class="section-title" style="margin-top:12px"><h2>Hệ thống đã lưu</h2></div>
+    <div id="sites"></div>
+  </section>
+  <form id="siteForm" hidden>
+    <h2 id="siteHeading">Thêm hệ thống</h2>
+    <label>Tên hệ thống<input id="siteLabel" maxlength="100" required></label>
+    <label>Web Host 2<input id="host2" type="url" placeholder="https://erp.example.test/Project/" required></label>
+    <label>Web Host 1 <small>Tùy chọn</small><input id="host1" type="url"></label>
+    <div class="fields">
+      <label>Tên đăng nhập<input id="siteUsername" autocomplete="username" maxlength="128"></label>
+      <label>Đơn vị <small>Mã hoặc tên</small><input id="siteUnit" maxlength="100"></label>
+    </div>
+    <label>Mật khẩu <small>Lưu trong phiên trình duyệt</small><input id="sitePassword" type="password" autocomplete="new-password" maxlength="256"></label>
+    <label class="check"><input id="siteAuto" type="checkbox" checked> Tự bấm Nhận sau khi điền</label>
+    <div class="form-actions">
+      <button type="button" data-close-form>Hủy</button>
+      <button type="submit" value="save">Lưu</button>
+      <button type="submit" value="open" class="primary">Lưu và mở</button>
+    </div>
+  </form>
+  <form id="loginForm" hidden>
+    <h2>Đăng nhập tab hiện tại</h2>
+    <label>Tên đăng nhập<input id="loginUsername" autocomplete="username" maxlength="128" required></label>
+    <label>Mật khẩu<input id="loginPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+    <label>Đơn vị <small>Để trống để chọn tự động</small><input id="loginUnit" maxlength="100"></label>
+    <label class="check"><input id="loginAuto" type="checkbox" checked> Tự bấm Nhận sau khi điền</label>
+    <div class="form-actions">
+      <button type="button" data-close-form>Hủy</button>
+      <button type="submit" class="primary">Đăng nhập</button>
+    </div>
+  </form>
+  <p id="status" role="status"></p>
+  </main>
+  <script src="popup.js"></script>
 </body>
 </html>

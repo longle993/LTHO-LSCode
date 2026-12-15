@@ -56,7 +56,8 @@ public static class XmlIncludes
         Dependencies(file, text, allowedRoot, read, File.Exists, cancellationToken);
 
     public static IReadOnlyList<string> Dependencies(string file, string text, string allowedRoot,
-        Func<string, string> read, Func<string, bool> exists, CancellationToken cancellationToken)
+        Func<string, string> read, Func<string, bool> exists, CancellationToken cancellationToken,
+        Action<string, string>? onDependency = null)
     {
         file = Path.GetFullPath(file);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(allowedRoot)) + Path.DirectorySeparatorChar;
@@ -81,6 +82,7 @@ public static class XmlIncludes
                 try { nested = read(dependency); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
                 result.Add(dependency);
+                onDependency?.Invoke(dependency, nested);
                 pending.Enqueue((dependency, nested, current.Depth + 1));
             }
         }

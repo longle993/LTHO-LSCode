@@ -183,6 +183,14 @@ await page.addInitScript(()=>{
           const primary=files.filter((path,index)=>index===0||path.includes('\\Filter\\')||path.includes('\\Grid\\'));
           if(request.payload.primaryOnly){
             result={file:files[0],files:primary,stores:[]};
+            if (request.payload.stream && window.__holdPrimary) {
+              window.__releasePrimary=()=>listeners.forEach(fn=>fn({data:{requestId:request.requestId,result}}));
+              const reportPrimary=count=>listeners.forEach(fn=>fn({data:{type:'project.controller.progress',requestId:request.requestId,
+                source:{file:files[0],files:primary.slice(0,count),stores:[]}}}));
+              window.__nextPrimary=()=>reportPrimary(4);
+              queueMicrotask(()=>reportPrimary(2));
+              return;
+            }
             break;
           }
           const template=projectRoot+'\\App_Data\\Controllers\\Templates\\Excel\\'+link.replace(/\.aspx$/,'')+'_01.xlsx';
@@ -1853,6 +1861,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
     await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.evaluate(()=>{window.__holdPrimary=true;});
     await page.getByRole('button',{name:'Nhân viên',exact:true}).dblclick();
     const filename='C:\\Fixture\\App_Data\\Controllers\\Filter\\nhanvien.f';
     const tree=page.locator('.project-file-tree');
@@ -1868,6 +1877,19 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await earlyFile.click();
     await page.getByRole('tab',{name:/nhanvien\.f/}).waitFor();
     await page.locator('.monaco-editor').first().waitFor();
+    const progress=group.getByRole('status').filter({hasText:'Đang bổ sung source chính…'});
+    check(await progress.getByText('2 file',{exact:true}).isVisible() &&
+      await group.getByTitle(/\\Grid\\nhanvien\.f$/i).count()===0,
+      'Preview files can open while the remaining primary files are still loading');
+    await page.evaluate(()=>window.__nextPrimary());
+    await group.getByTitle(/\\Grid\\nhanvien\.f$/i).waitFor();
+    check(await progress.getByText('4 file',{exact:true}).isVisible() && await findMore.isDisabled() &&
+      await earlyFile.isVisible() && await group.getByTitle(/\\Grid\\nhanvien\.xml$/i).count()===0,
+      'An intermediate batch adds files and updates the count before primary discovery completes');
+    await page.evaluate(()=>{window.__holdPrimary=false;window.__releasePrimary();});
+    await group.getByTitle(/\\Grid\\nhanvien\.xml$/i).waitFor();
+    await progress.waitFor({state:'hidden'});
+    await check(await earlyFile.isVisible(),'Completing primary source keeps files from the preview');
     check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='project.controller'&&!call.payload.primaryOnly)),
       'File can open in Monaco before the full controller scan is requested');
     await findMore.click();
@@ -1908,9 +1930,9 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.evaluate(()=>window.__releaseController['nhanvien.aspx']());
     await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor({state:'hidden'});
     check(await generate.isEnabled(),'Generate Update becomes available when linked source is complete');
-    const measures=['erp.project.web','erp.project.mobile','erp.controller.first','erp.file.editor','erp.controller.complete'];
+    const measures=['erp.project.web','erp.controller.first','erp.controller.primary','erp.file.editor','erp.controller.complete'];
     await page.waitForFunction(names=>names.every(name=>performance.getEntriesByName(name).length>0),measures);
-    check(true,'Web/Mobile, partial tree, editor and complete tree have separate timing marks');
+    check(true,'Web menu, first files, primary tree, editor and full tree have separate timing marks');
     check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--controller-diagnostics-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();

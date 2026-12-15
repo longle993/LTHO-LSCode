@@ -1,5 +1,19 @@
 # Kiến trúc LSCode
 
+## Tiện ích FAST 1.2.0
+
+Popup LSCode quản lý hồ sơ theo hệ thống, với Web Host 2 chính, Web Host 1 tùy chọn và chế độ tự bấm Nhận hoặc chỉ điền. Mật khẩu popup chỉ giữ trong phiên trình duyệt. Bản Windows đưa tài khoản mặc định từ kho DPAPI vào vé loopback dùng một lần, kèm hai địa chỉ đăng nhập đã cấu hình. Extension so khớp host và đường dẫn, sau đó gắn yêu cầu điền với đúng tab.
+
+Content script lấy nét trường mật khẩu sau khi điền username để FAST tải Đơn vị. Lệnh Nhận chạy một lần sau khi danh sách ổn định và có đơn vị phù hợp. Khi hết thời gian chờ, form vẫn cho người dùng hoàn tất thủ công.
+
+Kiểm chứng ngày 14/12/2026 gồm các luồng quản lý hồ sơ và đăng nhập trên Chromium với fixture FAST, 194 kiểm tra WebView và smoke test bản Windows. Gói Firefox dùng chung mã JavaScript và có manifest riêng.
+
+Bản 1.2.1 xét thêm luồng Fast Accounting. Mã form ghi lại giá trị tên lúc nhận focus và chỉ tải Đơn vị khi tên thay đổi lúc rời ô. Nếu tên đã có sẵn nhưng Đơn vị trống, extension đợi Công ty và nhập lại tên để kích hoạt đúng sự kiện. Mật khẩu được điền trong lúc đợi Đơn vị; nút Nhận chỉ được gọi khi form và lựa chọn Đơn vị đã sẵn sàng.
+
+Bản 1.2.2 xử lý nhấp trái trực tiếp ở `action.onClicked`. Tab có tài khoản trong phiên đi qua bước xóa cookie, cấp thông tin dùng một lần và tải lại trang đăng nhập. Popup chỉ mở để nhập tài khoản còn thiếu hoặc quản lý qua Cài đặt. Luồng mở hồ sơ từ danh sách vẫn áp dụng chế độ tự đăng nhập hoặc chỉ điền đã lưu.
+
+Bản 1.2.3 nhận diện thông báo đóng phiên cũ trong lớp phủ riêng của Fast Accounting và trong vùng cảnh báo của các form trước. Chỉ bấm Có khi nội dung đúng với cảnh báo phiên đăng nhập và thông tin trên form vẫn khớp với lần đăng nhập vừa gửi.
+
 Cây nguồn ERP gọi `workspace.deleteFile` sau xác nhận đường dẫn. Bridge chỉ xóa một file và giao diện bỏ file, kết quả tìm kiếm và chẩn đoán tương ứng sau khi xóa thành công. File đang mở cần được đóng trước để bảo vệ nội dung chỉnh sửa.
 
 Xuất kết quả SQL thêm ký tự BOM ở đầu nội dung CSV trước khi gửi qua `text.export`. Workspace ghi UTF-8; dấu BOM giúp Excel nhận diện mã hóa khi mở file.
@@ -258,6 +272,12 @@ Phạm vi kiểm chứng ngày 07/12/2026: TypeScript/Vite production build, 169
 
 ## Bộ Filter, Grid, Lookup được khai báo qua entity
 
+Từ 14/12/2026, `project.controller` gửi `project.controller.progress` theo mã yêu cầu cho lượt mở **Source chính**. Giao diện đặt Main và controller trực tiếp vào cây khi nhận đợt đầu, rồi cập nhật tập đầy đủ khi bridge trả kết quả cuối. Lượt dò lập một chỉ mục đường dẫn cho các thư mục controller để dùng lại khi tra quan hệ, đọc tối đa tám file ứng viên đồng thời và dùng lại nội dung đã đọc trong lượt đó. Chỉ số `erp.controller.first` đo lần vẽ đầu, `erp.controller.primary` đo lúc hoàn tất source chính và `erp.controller.complete` đo lượt **Tìm thêm**.
+
+Tối ưu lần mở đầu chạy truy vết entity của các định nghĩa trực tiếp song song, tối đa tám luồng, giữ thứ tự định nghĩa đầu vào. Bộ đệm trong từng lượt cho phép các luồng dùng chung một lần kiểm tra tồn tại hoặc đọc khi gặp cùng đường dẫn. Lượt sau tạo bộ đệm mới để đọc source hiện tại.
+
+Luồng gửi dần gom các đường dẫn đã xác nhận từ Main, controller trực tiếp, entity và vòng duyệt quan hệ vào `PrimarySourcePreview`. Bridge gửi danh sách tích lũy khi có thêm file theo nhịp 350 ms trong lúc dò và gửi ngay ở các mốc chính. Bộ dò vẫn trả kết quả cuối theo thứ tự cũ. Giao diện dùng cùng mã yêu cầu để nhận các đợt mới, hiển thị số file trong tiêu đề Source chính và ngừng nhận khi chuyển chức năng.
+
 Từ 10/12/2026, `ControllerSourceDiscovery` xử lý dependency entity/DOCTYPE ngay trong giai đoạn source chính. Bộ dò đọc lời gọi `showForm/openForm/loadForm` trong entity ngoài file; controller hậu tố `Filter` được mở rộng thành họ chung tiền tố `Filter`, `Form`, `MultiForm`, `Grid`, `MultiGrid`, `Lookup`. Ngoài quan hệ xuôi, lượt chính lập chỉ mục giới hạn trên các file controller cùng tiền tố nghiệp vụ và nhóm `View`, rồi theo `CheckRelativeParameter`, `ParentController`, entity định danh đầy đủ và controller Grid/Form. Cách khoanh vùng này tránh đọc toàn bộ source trên đường dẫn mạng nhưng vẫn tìm được các file gọi ngược về controller menu. Cây giao diện xếp nhánh theo `Dir`, `Filter`, `Grid`, `Lookup`, `Report`; lượt **Tìm thêm** tiếp tục đảm nhiệm include sâu và tài nguyên mở rộng.
 
 Fixture dùng entity ngoài file gọi `zcBIPSalesOrderFilter`, với các controller `zcBIPSalesOrderFilter/Grid/Lookup` ở hai định dạng `.f`/`.xml`, và xác nhận chính xác sáu file được trả về trong `primaryOnly`. Fixture quan hệ ngược kiểm tra thêm chuỗi `CheckRelativeParameter` và entity controller. Đối chiếu ngày 10/12/2026 trên source thật DVCIQ4 cho `socthda.aspx`/`SVTran` trả 76 đường dẫn ở lượt chính; số lượng có thể khác ảnh FCodeViewer cũ vì source hiện tại có thêm file, nhưng đã có đủ các nhóm `SVIssue`, `SVOrder`, Lookup và Discount Promotion. Không thay đổi source khách hàng. Phạm vi kiểm chứng tự động và publish được ghi tại PLAN.
@@ -266,4 +286,4 @@ Fixture dùng entity ngoài file gọi `zcBIPSalesOrderFilter`, với các contr
 
 `App.tsx` vẫn giữ một mục nhóm cho mỗi controller, nhưng nhóm được render thành khối dọc: hàng trên là tab tên controller và số file, hàng dưới là các tab file liên quan khi nhóm mở. `styles.css` dùng màu xen kẽ theo vị trí nhóm để người dùng phân biệt nhiều controller; file thường không bị đổi hành vi. Trạng thái bỏ nhóm và menu chuột phải dùng lại state hiện có, nên không phát sinh mô hình lưu cấu hình mới.
 
-`ProgramLauncher` click trái gọi native action `project.program.openHost` để đọc duy nhất `WebHost2` và mở bằng shell mặc định. Click phải mở menu hai lựa chọn; **Mở với user mặc định** đi qua `ProgramLoginManager.PrepareAsync`/`LaunchAsync` và cũng dùng Web Host 2, còn bánh răng gọi `project.program.credentials.read/save`. Nút **Cài Extension** gọi `project.extension.install`, mở Chrome Extensions cùng thư mục Chromium để Load unpacked một lần. `ProgramCredentialStore` lưu username/mật khẩu theo project + mode trong file DPAPI của user Windows. Vé loopback chuyển thông tin cho extension LSCode; `login.js` điền user/mật khẩu, chọn Đơn vị đầu tiên có giá trị, bấm `LoginExtender_Ok` và tự chọn **Có** trong cảnh báo phiên đang dùng. Background lưu user hiện tại trong session của extension, click trái icon sẽ mở popup native dưới icon, xóa cookie, điều hướng về `Main/Login.aspx`, đặt cờ nạp lại user và đăng nhập rồi tự đóng; menu chuột phải Cài đặt mở popup native ở chế độ quản lý. Popup hỗ trợ bật/tắt tự động đăng nhập, phiên gần đây và xóa cookie thủ công. Background cho phép host IP và host tên miền khác nhau nếu cùng nhánh phân hệ.
+Luồng trước phiên bản 1.2.0: `ProgramLauncher` dùng Web Host 2 cho cả mở thường và mở với user mặc định. Nút **Cài Extension** mở Chrome Extensions và thư mục Chromium. Tài khoản mặc định lưu trong DPAPI theo dự án. Cơ chế vé cũ chấp nhận chuyển host khi đường dẫn phân hệ khớp. Phần [Tiện ích FAST 1.2.0](#tiện-ích-fast-120) mô tả điều kiện khớp Web Host và luồng popup hiện tại.

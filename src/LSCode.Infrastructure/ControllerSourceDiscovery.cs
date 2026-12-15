@@ -9,6 +9,7 @@ internal sealed record ControllerSourceResult(string File, string[] Files, strin
 
 internal sealed class ControllerSourceDiscovery
 {
+    private const int MaxSourceReads = 8;
     private static readonly string[] PrimaryFolders = ["Dir", "Filter", "Grid", "Lookup", "Report"];
     private static readonly string[] EntityControllerFolders = ["Filter", "Grid", "Lookup"];
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
@@ -31,10 +32,58 @@ internal sealed class ControllerSourceDiscovery
         """<!ENTITY\s+(?:%\s*)?[\w.:-]*Identity\s+(?<quote>['"])(?<name>[\w.-]+)\k<quote>\s*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
     private static readonly Regex SourceToken = new(
-        """(?<![\w-])(?<name>[A-Za-z_][\w-]*)(?![\w-])""",
+        """(?<=[.&])(?<name>[A-Za-z_][\w-]*)(?![\w-])""",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
 
     private sealed record ControllerRelations(ILookup<string, string> ReferencedBy);
+
+    private sealed class PrimarySourcePreview : IDisposable
+    {
+        private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(350);
+        private readonly object gate = new();
+        private readonly List<string> files = [];
+        private readonly HashSet<string> known = new(Paths);
+        private readonly Timer timer;
+        private readonly string? main;
+        private readonly bool mobile;
+        private readonly IProgress<object> progress;
+        private readonly CancellationToken ct;
+        private int reported;
+        private bool disposed;
+
+        public PrimarySourcePreview(string? main, bool mobile, IProgress<object> progress, CancellationToken ct)
+        {
+            this.main = main;
+            this.mobile = mobile;
+            this.progress = progress;
+            this.ct = ct;
+            if (main is not null) Add([main]);
+            timer = new Timer(_ => Flush(), null, Interval, Interval);
+        }
+
+        public void Add(IEnumerable<string> paths)
+        {
+            lock (gate)
+                foreach (var path in paths)
+                    if (known.Add(path)) files.Add(path);
+        }
+
+        public void Flush()
+        {
+            lock (gate)
+            {
+                if (disposed || ct.IsCancellationRequested || files.Count == reported) return;
+                reported = files.Count;
+                progress.Report(new ControllerSourceResult(main ?? (mobile && reported == 1 ? files[0] : ""), [.. files], []));
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (gate) disposed = true;
+            timer.Dispose();
+        }
+    }
 
     private sealed class IndexSlot
     {
@@ -64,8 +113,11 @@ internal sealed class ControllerSourceDiscovery
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var menuLink = Uri.UnescapeDataString(link.Split('?', '#')[0]);
         var file = !mobile || HasExtension(menuLink, ".aspx") ? ProjectConventions.ResolveMenuFile(root, link) : null;
+        using var preview = primaryOnly && progress is not null ? new PrimarySourcePreview(file, mobile, progress, ct) : null;
+        preview?.Flush();
+        ct.ThrowIfCancellationRequested();
         var read = CachedReader(ct);
-        var includeExistence = new Dictionary<string, bool>(Paths);
+        var includeExistence = new ConcurrentDictionary<string, Lazy<bool>>(Paths);
         var main = file is not null && HasExtension(file, ".aspx") ? read(file) : "";
         var names = ProjectConventions.Controllers(main);
         var metadata = ProjectConventions.ControllerFromPageMetadata(root, sysId, link, allowWithMain: mobile);
@@ -82,7 +134,15 @@ internal sealed class ControllerSourceDiscovery
         var controllerRoots = scanRoots.SelectMany(folder =>
             new[] { Path.Combine(folder, "Controllers"), Path.Combine(folder, "Controller"), folder })
             .Where(Directory.Exists).ToArray();
-        var direct = PrimaryFiles(controllerRoots, related, PrimaryFolders, ct).Distinct(Paths).ToArray();
+        var directFilesFound = new List<string>();
+        foreach (var path in PrimaryFiles(controllerRoots, related, PrimaryFolders, ct).Distinct(Paths))
+        {
+            directFilesFound.Add(path);
+            preview?.Add([path]);
+        }
+        preview?.Flush();
+        ct.ThrowIfCancellationRequested();
+        var direct = directFilesFound.ToArray();
         var details = direct.Where(path => Paths.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "Dir"))
             .SelectMany(path => ProjectConventions.GridControllers(ReadPrimaryDefinition(path))).Distinct(Paths).ToArray();
         var uploadNames = new HashSet<string>(Paths);
@@ -94,33 +154,42 @@ internal sealed class ControllerSourceDiscovery
             foreach (Match transfer in UploadTransferId.Matches(source)) uploadNames.Add(transfer.Groups["name"].Value);
         }
         var uploads = PrimaryFiles(controllerRoots, uploadNames, [Path.Combine("Templates", "Upload")], ct).ToArray();
+        preview?.Add(uploads);
         var importForms = uploads.Select(upload => Path.GetFileNameWithoutExtension(upload) + "Import").Distinct(Paths).ToArray();
-        direct = direct.Concat(PrimaryFiles(controllerRoots, details, ["Grid", "Dir"], ct))
-            .Concat(PrimaryFiles(controllerRoots, importForms, ["Filter"], ct)).Concat(uploads).Distinct(Paths).ToArray();
-        var entityDependencies = direct.SelectMany(definition => XmlIncludes.Dependencies(definition,
-                ReadPrimaryDefinition(definition), root, read, IncludeExists, ct))
+        var sourceFiles = ControllerFiles(controllerRoots, ct).Distinct(Paths).ToArray();
+        var sourceByPath = sourceFiles.ToDictionary(path => path, path => path, Paths);
+        var sourceIndex = sourceFiles.ToLookup(path => Path.GetFileNameWithoutExtension(path)!, Paths);
+        direct = direct.Concat(PrimaryFiles(controllerRoots, details, ["Grid", "Dir"], ct, sourceByPath))
+            .Concat(PrimaryFiles(controllerRoots, importForms, ["Filter"], ct, sourceByPath)).Concat(uploads).Distinct(Paths).ToArray();
+        preview?.Add(direct);
+        var dependencyForms = new ConcurrentDictionary<string, string[]>(Paths);
+        Action<string, string>? showDependency = preview is null ? null : (path, text) =>
+        {
+            IEnumerable<string> controllers = FormsOfDependency(path, text);
+            if (EntityController(path) is { } controller) controllers = controllers.Prepend(controller);
+            preview.Add(PrimaryFiles(controllerRoots, controllers.SelectMany(ControllerFamily), EntityControllerFolders, ct, sourceByPath));
+        };
+        var entityDependencies = direct.AsParallel().AsOrdered().WithDegreeOfParallelism(MaxSourceReads).WithCancellation(ct)
+            .SelectMany(definition => XmlIncludes.Dependencies(definition, ReadPrimaryDefinition(definition), root, read, IncludeExists, ct, showDependency))
             .Distinct(Paths)
             .ToArray();
         var entityControllers = entityDependencies
-            .Where(IsController)
-            .Where(path => EntityControllerFolders.Contains(Path.GetFileName(Path.GetDirectoryName(path)), Paths))
-            .Select(path => Path.GetFileNameWithoutExtension(path)!)
-            .Concat(entityDependencies.SelectMany(path => ProjectConventions.FormControllers(ReadPrimaryDefinition(path))))
+            .Select(EntityController).OfType<string>()
+            .Concat(entityDependencies.SelectMany(path => FormsOfDependency(path, ReadPrimaryDefinition(path))))
             .SelectMany(ControllerFamily)
             .Distinct(Paths)
             .ToArray();
-        direct = direct.Concat(PrimaryFiles(controllerRoots, entityControllers, EntityControllerFolders, ct))
+        direct = direct.Concat(PrimaryFiles(controllerRoots, entityControllers, EntityControllerFolders, ct, sourceByPath))
             .Distinct(Paths).ToArray();
+        preview?.Flush();
         related.UnionWith(direct.Select(path => Path.GetFileNameWithoutExtension(path)));
-        var sourceFiles = ControllerFiles(controllerRoots, ct).ToArray();
-        var sourceByPath = sourceFiles.ToDictionary(path => path, path => path, Paths);
-        var sourceIndex = sourceFiles.ToLookup(path => Path.GetFileNameWithoutExtension(path)!, Paths);
         var primaryRelations = BuildRelations(sourceIndex, relationSeeds, read, ct);
         var wildcardRelations = relationSeeds.Any(name => name.EndsWith("Tran", StringComparison.OrdinalIgnoreCase))
             ? primaryRelations.ReferencedBy["*"] : [];
         var primaryPending = new Queue<string>(related);
         while (primaryPending.TryDequeue(out var name))
         {
+            preview?.Add(sourceIndex[name]);
             foreach (var child in primaryRelations.ReferencedBy[name].Concat(wildcardRelations)
                          .Concat(ControllerFamily(name)).Distinct(Paths))
                 if (related.Add(child)) primaryPending.Enqueue(child);
@@ -130,9 +199,10 @@ internal sealed class ControllerSourceDiscovery
                              .SelectMany(ControllerFamily))
                     if (related.Add(child)) primaryPending.Enqueue(child);
         }
-        direct = direct.Concat(PrimaryFiles(controllerRoots, related, PrimaryFolders, ct)
-                .Select(path => sourceByPath.GetValueOrDefault(path, path)))
+        direct = direct.Concat(PrimaryFiles(controllerRoots, related, PrimaryFolders, ct, sourceByPath))
             .Distinct(Paths).ToArray();
+        preview?.Add(direct);
+        preview?.Flush();
         var primaryTemplates = direct.SelectMany(definition => ReportTemplatesRoot(definition, root) is { } templatesRoot
             ? FindTemplates(ReadPrimaryDefinition(definition), templatesRoot, ct)
             : []);
@@ -184,11 +254,15 @@ internal sealed class ControllerSourceDiscovery
         var entry = file ?? matches.FirstOrDefault() ?? throw new FileNotFoundException("Không tìm thấy file controller.");
         return new(entry, matches.Prepend(entry).Distinct(Paths).ToArray(), procedures.Order(Paths).ToArray());
 
-        bool IncludeExists(string path)
-        {
-            if (!includeExistence.TryGetValue(path, out var exists)) includeExistence[path] = exists = File.Exists(path);
-            return exists;
-        }
+        bool IncludeExists(string path) => includeExistence.GetOrAdd(path,
+            static candidate => new Lazy<bool>(() => File.Exists(candidate))).Value;
+
+        string[] FormsOfDependency(string path, string text) => dependencyForms.GetOrAdd(path,
+            static (_, source) => ProjectConventions.FormControllers(source).ToArray(), text);
+
+        static string? EntityController(string path) =>
+            IsController(path) && EntityControllerFolders.Contains(Path.GetFileName(Path.GetDirectoryName(path)), Paths)
+                ? Path.GetFileNameWithoutExtension(path) : null;
 
         string ReadPrimaryDefinition(string path)
         {
@@ -212,17 +286,22 @@ internal sealed class ControllerSourceDiscovery
 
     internal static Func<string, string> CachedReader(CancellationToken ct)
     {
-        var files = new Dictionary<string, string>(Paths);
+        var files = new ConcurrentDictionary<string, Lazy<string>>(Paths);
         return path =>
         {
             ct.ThrowIfCancellationRequested();
-            if (!files.TryGetValue(path, out var content)) files[path] = content = File.ReadAllText(path);
-            return content;
+            var read = files.GetOrAdd(path, static candidate => new Lazy<string>(() => File.ReadAllText(candidate)));
+            try { return read.Value; }
+            catch
+            {
+                files.TryRemove(new KeyValuePair<string, Lazy<string>>(path, read));
+                throw;
+            }
         };
     }
 
     private static IEnumerable<string> PrimaryFiles(IEnumerable<string> controllerRoots, IEnumerable<string> names,
-        IEnumerable<string> folders, CancellationToken ct)
+        IEnumerable<string> folders, CancellationToken ct, IReadOnlyDictionary<string, string>? index = null)
     {
         var stems = names.Where(name => name.Length > 0 && Path.GetFileName(name) == name &&
             name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0).ToArray();
@@ -233,7 +312,11 @@ internal sealed class ControllerSourceDiscovery
                     {
                         ct.ThrowIfCancellationRequested();
                         var candidate = Path.Combine(controllerRoot, folder, name + extension);
-                        if (File.Exists(candidate)) yield return candidate;
+                        if (index is not null)
+                        {
+                            if (index.TryGetValue(candidate, out var actual)) yield return actual;
+                        }
+                        else if (File.Exists(candidate)) yield return candidate;
                     }
     }
 
@@ -272,31 +355,22 @@ internal sealed class ControllerSourceDiscovery
         var prefixes = seeds.Select(ControllerPrefix).Where(prefix => prefix.Length > 0).Distinct(Paths).ToArray();
         var candidates = byName.Where(group => prefixes.Any(prefix => group.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) ||
                 group.Key.StartsWith("View", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(group => group).Where(IsSourceController).Distinct(Paths).ToList();
-        var contents = new Dictionary<string, string>(Paths);
-        foreach (var path in candidates)
-        {
-            ct.ThrowIfCancellationRequested();
-            string text;
-            try { text = read(path); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
-            contents[path] = text;
-        }
+            .SelectMany(group => group).Where(IsSourceController).Distinct(Paths).ToArray();
+        var contents = ReadCandidates(candidates).ToDictionary(item => item.Path, item => item.Text, Paths);
         var supplemental = contents.Values.SelectMany(text => ControllerIdentity.Matches(text).Cast<Match>())
             .SelectMany(match => byName["DP" + match.Groups["name"].Value + "ViewForm"])
             .Where(IsSourceController).Where(path => !contents.ContainsKey(path)).Distinct(Paths).ToArray();
-        foreach (var path in supplemental)
-            try { contents[path] = read(path); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        foreach (var (path, text) in ReadCandidates(supplemental)) contents[path] = text;
         foreach (var (path, text) in contents)
         {
+            ct.ThrowIfCancellationRequested();
             var controller = Path.GetFileNameWithoutExtension(path);
             foreach (Match match in RelativeController.Matches(text).Concat(ParentController.Matches(text)))
                 references.Add((match.Groups["name"].Value, controller));
             foreach (Match match in SourceToken.Matches(text))
             {
                 var reference = match.Groups["name"].Value;
-                if (IsQualifiedReference(text, match.Index) && !Paths.Equals(reference, controller) && names.Contains(reference))
+                if (!Paths.Equals(reference, controller) && names.Contains(reference))
                     references.Add((reference, controller));
             }
             foreach (Match match in ControllerIdentity.Matches(text))
@@ -304,6 +378,19 @@ internal sealed class ControllerSourceDiscovery
                     references.Add((controller, Path.GetFileNameWithoutExtension(form)));
         }
         return new(references.Distinct().ToLookup(item => item.Key, item => item.Controller, Paths));
+
+        IEnumerable<(string Path, string Text)> ReadCandidates(string[] paths)
+        {
+            var texts = new string?[paths.Length];
+            // Limit concurrent reads on the shared source folder, retaining deterministic result order.
+            Parallel.For(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = MaxSourceReads, CancellationToken = ct }, i =>
+            {
+                try { texts[i] = read(paths[i]); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            });
+            for (var i = 0; i < paths.Length; i++)
+                if (texts[i] is { } text) yield return (paths[i], text);
+        }
     }
 
     private static string ControllerPrefix(string name)
@@ -319,9 +406,6 @@ internal sealed class ControllerSourceDiscovery
         var nextUpper = Enumerable.Range(2, Math.Max(0, name.Length - 2)).FirstOrDefault(index => char.IsUpper(name[index]));
         return nextUpper > 0 ? name[..nextUpper] : name;
     }
-
-    private static bool IsQualifiedReference(string text, int index) =>
-        index > 0 && text[index - 1] is '.' or '&';
 
     private static string? ReportTemplatesRoot(string definition, string root)
     {

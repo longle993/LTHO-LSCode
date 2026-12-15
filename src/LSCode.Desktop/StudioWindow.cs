@@ -239,15 +239,18 @@ public sealed class StudioWindow : Window
             {
                 // IO-bound services retain the UI context for native pickers, while CPU/UNC scans use Task.Run in their adapters.
                 var command = new ExecuteStudioCommand(request.Method, request.Payload);
-                if (request.Method == "workspace.search" && request.Payload.TryGetProperty("stream", out var stream) &&
+                if ((request.Method is "workspace.search" or "project.controller") &&
+                    request.Payload.TryGetProperty("stream", out var stream) &&
                     stream.ValueKind == JsonValueKind.True)
                 {
                     var requestId = request.RequestId;
-                    command = command with { Progress = new Progress<object>(hits =>
+                    command = command with { Progress = new Progress<object>(value =>
                     {
-                        if (!shuttingDown)
-                            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
-                                new { type = "workspace.search.progress", requestId, hits }, Protocol.Json));
+                        if (shuttingDown || cts.IsCancellationRequested) return;
+                        object message = request.Method == "workspace.search"
+                            ? new { type = "workspace.search.progress", requestId, hits = value }
+                            : new { type = "project.controller.progress", requestId, source = value };
+                        view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, Protocol.Json));
                     }) };
                 }
                 var result = await _sender.Send(command, cts.Token);
@@ -293,6 +296,13 @@ public sealed class StudioWindow : Window
         Directory.CreateDirectory(data);
         try
         {
+            var treeFixture = Path.Combine(data, "controller-source-fixture");
+            var mainFolder = Directory.CreateDirectory(Path.Combine(treeFixture, "Main")).FullName;
+            var dirFolder = Directory.CreateDirectory(Path.Combine(treeFixture, "App_Data", "Controllers", "Dir")).FullName;
+            var gridFolder = Directory.CreateDirectory(Path.Combine(treeFixture, "App_Data", "Controllers", "Grid")).FullName;
+            File.WriteAllText(Path.Combine(mainFolder, "Voucher.aspx"), "<FastBusiness:QueryExtender Controller='Voucher'/>");
+            File.WriteAllText(Path.Combine(dirFolder, "Voucher.xml"), "<dir><items style='Grid' controller='VoucherDetail'/></dir>");
+            File.WriteAllText(Path.Combine(gridFolder, "VoucherDetail.xml"), "<grid/>");
             string check = "false";
             for (var i = 0; i < 80; i++)
             {
@@ -303,7 +313,7 @@ public sealed class StudioWindow : Window
             if (check != "true") throw new InvalidOperationException("React không hoàn thành bootstrap qua native bridge.");
             for (var i = 0; i < 20 && startupOverlay != null; i++) await Task.Delay(50);
             if (startupOverlay != null) throw new InvalidOperationException("Màn khởi động chưa nhường chỗ cho giao diện.");
-            var result = await view.ExecuteScriptAsync("window.lscodeSmoke ? window.lscodeSmoke() : Promise.resolve({error:'Missing smoke function'})");
+            var result = await view.ExecuteScriptAsync($"window.lscodeSmoke?.({JsonSerializer.Serialize(treeFixture)})");
             // ExecuteScriptAsync does not await JS promises: the smoke function writes its result to DOM.
             for (var i = 0; i < 100; i++)
             {

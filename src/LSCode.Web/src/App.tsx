@@ -1375,8 +1375,25 @@ export default function App({
   }, [ready]);
   useEffect(() => {
     if (!ready || !window.__LSCODE_SMOKE__) return;
-    window.lscodeSmoke = async () => {
+    window.lscodeSmoke = async (treeFixture) => {
       try {
+        const treeCheck = operation<ControllerSource>("project.controller", {
+          root: treeFixture, link: "Voucher.aspx", sysId: "Voucher", primaryOnly: true, stream: true,
+        }, 8_000);
+        const previews: string[][] = [];
+        const stopTreeCheck = subscribe(event => {
+          if (event.type === "project.controller.progress" && event.requestId === treeCheck.id && event.source)
+            previews.push(event.source.files);
+        });
+        try {
+          const source = await treeCheck.promise;
+          if (previews[0]?.length !== 1 || !previews[0][0].endsWith("\\Main\\Voucher.aspx") ||
+              !previews.some(files => files.some(path => path.endsWith("\\Dir\\Voucher.xml"))) ||
+              !source.files.some(path => path.endsWith("\\Grid\\VoucherDetail.xml")))
+            throw new Error("Controller preview did not arrive over the native bridge before the complete source");
+        } finally {
+          stopTreeCheck();
+        }
         let smokeControllerId = "", smokeControllerTabIds: string[] = [];
         if (workspace) {
           const paths = await request<string[]>("workspace.files", {
@@ -1524,6 +1541,7 @@ export default function App({
           checks: [
             "React bootstrap",
             "native bridge",
+            "Controller Main and Dir stream before the complete source over the native bridge",
             "SQL formatter",
             "XML parser",
             "snippet assets",
@@ -2424,10 +2442,35 @@ export default function App({
       setNav("files");
       setSide(true);
     }
-    const task = operation<ControllerSource>("project.controller", { root, link, sysId, kind, primaryOnly: !findMore }, 45_000);
+    const task = operation<ControllerSource>("project.controller",
+      { root, link, sysId, kind, primaryOnly: !findMore, stream: !findMore }, 45_000);
     pendingController.current = task;
+    let painted = false;
+    let firstFileRequested = false;
+    const showFirst = (source: ControllerSource) => {
+      if (!painted) {
+        painted = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (isCurrent()) performance.measure("erp.controller.first", { start: started });
+        }));
+      }
+      const filename = source.file || source.files[0];
+      if (openSource && filename && !firstFileRequested) {
+        firstFileRequested = true;
+        return guard(() => open(filename));
+      }
+    };
+    const stopPreview = subscribe(event => {
+      const preview = event.source;
+      if (findMore || event.type !== "project.controller.progress" || event.requestId !== task.id ||
+          pendingController.current !== task || !isCurrent() || !preview) return;
+      setControllers(current => current.map(entry =>
+        entry.id === id ? { ...entry, file: preview.file, files: preview.files, primaryFiles: preview.files } : entry));
+      void showFirst(preview);
+    });
     try {
       const result = await task.promise;
+      stopPreview();
       if (!isCurrent()) return;
       setControllers(current => current.map(entry => {
         if (entry.id !== id) return entry;
@@ -2443,17 +2486,15 @@ export default function App({
         performance.measure("erp.controller.complete", { start: started });
         queueControllerDiagnostics(id, root, result.files);
       } else {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (isCurrent()) performance.measure("erp.controller.first", { start: started });
-        }));
-        const firstFile = result.file || result.files[0];
-        if (openSource && firstFile) await guard(() => open(firstFile));
+        performance.measure("erp.controller.primary", { start: started });
+        await showFirst(result);
       }
     } catch (error) {
       if (!isCurrent()) return;
       setControllers(current => current.map(entry => entry.id === id ? { ...entry, sourceState: "incomplete" } : entry));
       throw error;
     } finally {
+      stopPreview();
       if (pendingController.current === task) pendingController.current = undefined;
     }
   }
@@ -3077,6 +3118,9 @@ export default function App({
                         {expanded && <div className="tree-children">
                           <section aria-label="Source chính">
                             <div className="controller-source-label">Source chính</div>
+                            {primaryLoading && primary.length > 0 && <p className="tree-message controller-source-progress" role="status">
+                              Đang bổ sung source chính… <span>{primary.length} file</span>
+                            </p>}
                             {renderTree(primary, group.file)}
                           </section>
                           {related.length > 0 && <section className="controller-related-source" aria-label="Source tìm thêm">

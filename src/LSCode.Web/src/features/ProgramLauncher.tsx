@@ -13,7 +13,7 @@ type Preparation = {
   adminDefault: boolean;
 };
 type LaunchResult = { autoLogin: boolean; username: string; accountCreated: boolean };
-type CredentialInfo = { username: string; hasPassword: boolean };
+type CredentialInfo = { username: string; hasPassword: boolean; browser: string };
 
 export function ProgramLauncher({ project, settings, run, onSettings: _onSettings, onStatus }: {
   project?: Project;
@@ -27,7 +27,9 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
   const [busy, setBusy] = useState(false);
   const [preparation, setPreparation] = useState<Preparation>();
   const [credentialsOpen, setCredentialsOpen] = useState(false);
-  const [credentials, setCredentials] = useState({ username: "", password: "" });
+  const [credentials, setCredentials] = useState({ username: "", password: "", browser: "default" });
+  const [savedUser, setSavedUser] = useState("");
+  const keepPassword = !!savedUser && savedUser.toLowerCase() === credentials.username.trim().toLowerCase();
   const [loginForm, setLoginForm] = useState({ username: "", password: "" });
 
   useEffect(() => {
@@ -88,7 +90,8 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
     try {
       await run(async () => {
         const info = await request<CredentialInfo>("project.program.credentials.read", { id: project.id, mode: "default" });
-        setCredentials({ username: info.username, password: "" });
+        setSavedUser(info.hasPassword ? info.username : "");
+        setCredentials({ username: info.username, password: "", browser: info.browser || "default" });
         setCredentialsOpen(true);
       });
     } finally {
@@ -102,7 +105,7 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
     try {
       await run(async () => {
         await request("project.program.credentials.save", {
-          id: project.id, mode: "default", username: credentials.username, password: credentials.password,
+          id: project.id, mode: "default", ...credentials,
         });
         setCredentialsOpen(false);
         setCredentials(value => ({ ...value, password: "" }));
@@ -136,8 +139,8 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
     setBusy(true);
     try {
       await run(async () => {
-        await request("project.extension.install");
-        onStatus("Đã mở Chrome Extensions và thư mục Chromium. Bấm Load unpacked một lần để cài LSCode.");
+        await request("project.extension.install", { browser: credentialsOpen ? credentials.browser : undefined, id: project?.id });
+        onStatus("Đã mở thư mục tiện ích LSCode.");
       });
     } finally {
       setBusy(false);
@@ -175,20 +178,32 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
       onClose={() => { if (!busy) setCredentialsOpen(false); }}>
       <form onSubmit={event => { event.preventDefault(); void saveCredentials(); }}>
         <div className="form">
-          <p className="program-login-note">Tài khoản được lưu mã hóa theo user Windows hiện tại và dùng riêng cho từng dự án. LSCode cần extension riêng để tự điền trên Chrome/Edge.</p>
+          <p className="program-login-note">Tài khoản được mã hóa theo người dùng Windows và lưu riêng cho từng dự án. Hãy cài tiện ích LSCode trong trình duyệt đã chọn để tự đăng nhập.</p>
           <label>Tên đăng nhập
             <input autoFocus required maxLength={30} value={credentials.username}
               onChange={event => setCredentials(value => ({ ...value, username: event.target.value }))} />
           </label>
           <label>Mật khẩu
-            <input required type="password" autoComplete="new-password" maxLength={256} value={credentials.password}
+            <input required={!keepPassword} placeholder={keepPassword ? "Để trống để giữ mật khẩu đã lưu" : ""}
+              type="password" autoComplete="new-password" maxLength={256} value={credentials.password}
               onChange={event => setCredentials(value => ({ ...value, password: event.target.value }))} />
+          </label>
+          <label>Mở trên
+            <select value={credentials.browser} onChange={event => setCredentials(value => ({ ...value, browser: event.target.value }))}>
+              <option value="default">Trình duyệt mặc định của Windows</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="edge">Microsoft Edge</option>
+              <option value="firefox">Mozilla Firefox</option>
+              <option value="brave">Brave</option>
+              <option value="opera">Opera</option>
+              <option value="coccoc">Cốc Cốc</option>
+            </select>
           </label>
         </div>
         <div className="modal-footer">
           <Button type="button" disabled={busy} onClick={() => void installExtension()}><Puzzle size={14} /> Cài Extension</Button>
           <Button type="button" disabled={busy} onClick={() => setCredentialsOpen(false)}>Hủy</Button>
-          <Button variant="primary" disabled={busy || !credentials.username.trim() || !credentials.password}>
+          <Button variant="primary" disabled={busy || !credentials.username.trim() || (!keepPassword && !credentials.password)}>
             {busy ? "Đang lưu…" : "Lưu"}
           </Button>
         </div>
@@ -199,7 +214,7 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
       className="program-login-modal" onClose={() => { if (!busy) setPreparation(undefined); }}>
       <form onSubmit={event => { event.preventDefault(); void launchLogin(); }}>
         <div className="form">
-          <p className="program-login-note">LSCode - Tiện ích FAST sẽ điền tài khoản, tự chọn đơn vị đầu tiên và bấm Nhận. Nếu chưa cài extension, bấm Cài Extension rồi chọn Load unpacked thư mục Chromium một lần.</p>
+          <p className="program-login-note">Tiện ích LSCode sẽ điền tài khoản, chọn đơn vị đầu tiên và bấm Nhận. Hãy cài tiện ích trong trình duyệt đã chọn.</p>
           <label>Tên đăng nhập
             <input autoFocus required maxLength={30} value={loginForm.username}
               onChange={event => setLoginForm(value => ({ ...value, username: event.target.value }))} />

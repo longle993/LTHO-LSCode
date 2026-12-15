@@ -1,5 +1,26 @@
 # Kế hoạch và nghiệm thu
 
+## Chọn trình duyệt — 14/12/2026
+
+- [x] Thêm lựa chọn trình duyệt vào cài đặt user mặc định và dùng cho hai lệnh mở web. Kiểm tra lưu riêng theo dự án và giữ lựa chọn khi đăng nhập lại trong bộ 198 kiểm tra WebView.
+
+## Tăng tốc cây file của chức năng ERP — 14/12/2026
+
+- [x] Đẩy nhóm Main và controller trực tiếp qua bridge trước khi dò quan hệ. Dùng lại danh sách đường dẫn đã liệt kê và giới hạn số lượt đọc đồng thời trên thư mục mạng.
+- [x] Đo menu hóa đơn bán hàng trong ảnh trên nguồn mạng. Bản mới trả 6 đường dẫn đầu sau 22–132 ms và hoàn tất 93 đường dẫn sau 0,61–9,12 giây qua ba lượt. Các tập đường dẫn có cùng SHA-256 với bản trước. Thời gian toàn lượt phụ thuộc trạng thái cache và thư mục mạng.
+- [x] Kiểm tra TypeScript, Vite production build, 196 kiểm tra WebView và các kịch bản giao diện tải cây theo đợt, chọn menu, sao chép file. Publish Windows vào `artifacts/publish-webview/source-tree` và chạy smoke test trên `LSCode.WebView.exe`.
+- [x] Đo riêng lúc dò entity trên lần mở đầu, song song hóa các chuỗi độc lập và gộp lượt đọc trùng. Mẫu đo bổ sung trên cùng menu trả đủ 93 đường dẫn khớp bản trước trong 3,3–7,2 giây. Chạy lại 196 kiểm tra WebView và smoke test trên bản `artifacts/publish-webview/source-tree-fast`.
+- [x] Trả kết quả tăng dần trong lúc dò source chính. Trên cùng menu nguồn mạng, bộ dò trả 6 file sau 52 ms, 19 file sau 1,15 giây, rồi tăng lên 20, 21 và 80 file trước khi hoàn tất 93 file sau 4,85 giây. Tập đường dẫn cuối khớp bản trước. Đạt 169 kiểm tra Core, 197 kiểm tra WebView, kiểm thử giao diện tải nhiều đợt và sao chép. Publish và chạy smoke test bản `artifacts/publish-webview/source-tree-progressive`.
+
+## Dựng lại tiện ích FAST — 14/12/2026
+
+- [x] Đối chiếu luồng quản lý hệ thống và nạp Đơn vị của AutoLoginFBO v4 với luồng vé LSCode.
+- [x] Dựng popup LSCode, lưu hồ sơ hệ thống và giữ mật khẩu theo phiên trình duyệt.
+- [x] Kiểm tra Chromium bằng trang FAST mô phỏng, vé desktop dùng một lần và smoke test EXE trong bản Windows 1.2.0.
+- [x] Tái hiện lỗi trên 1.2.0 và kiểm tra bản 1.2.1 trên Chromium với Công ty nạp chậm, tên đăng nhập đã có sẵn và Đơn vị đầu tiên mang giá trị 0.
+- [x] Kiểm tra thao tác một bấm trên bản 1.2.2 từ trang đăng nhập và trang `Default.aspx`, gồm xóa cookie cũ và tự bấm Nhận.
+- [x] Kiểm tra bản 1.2.3 nhận diện hộp thoại đóng phiên cũ xuất hiện sau hơn 3 giây và giữ nguyên hộp thoại khác có nút Có.
+
 ## Nạp theo thao tác khi khởi động — 12/12/2026
 
 - [x] Tách Monaco và các công cụ lớn khỏi mã được nạp khi vào workspace.

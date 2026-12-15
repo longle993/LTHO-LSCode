@@ -77,7 +77,7 @@ declare global {
   interface Window {
     __LSCODE_SMOKE__?: boolean;
     chrome?: { webview?: Native };
-    lscodeSmoke?: () => Promise<void>;
+    lscodeSmoke?: (treeFixture: string) => Promise<void>;
   }
 }
 const pending = new Map<
@@ -89,6 +89,7 @@ export type NativeEvent = {
   paths?: string[];
   requestId?: string;
   hits?: { path: string; line: number; column: number; preview: string }[];
+  source?: ControllerSource;
 };
 export type ControllerSource = { file: string; files: string[]; stores: string[] };
 const listeners = new Set<(event: NativeEvent) => void>();
