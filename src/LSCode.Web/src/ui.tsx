@@ -26,10 +26,11 @@ export function WorkbenchNotice({ error, status, errorTitle, onClose }: {
     </div>, document.body,
   );
 }
-export function ConfirmDialog({ title, message, confirmLabel = "Tiếp tục", danger = false, onConfirm, onClose }: {
+export function ConfirmDialog({ title, message, confirmLabel = "Tiếp tục", cancelLabel = "Hủy", danger = false, onConfirm, onClose }: {
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -40,7 +41,7 @@ export function ConfirmDialog({ title, message, confirmLabel = "Tiếp tục", d
         <p>{message}</p>
       </div>
       <div className="modal-footer">
-        <Button onClick={onClose}>Hủy</Button>
+        <Button onClick={onClose}>{cancelLabel}</Button>
         <Button variant={danger ? "destructive" : "primary"}
           onClick={onConfirm}>{confirmLabel}</Button>
       </div>
@@ -309,6 +310,7 @@ export function Modal({
   wide = false,
   className = "",
   initialFocus,
+  returnFocusTo,
 }: {
   title: string;
   headerActions?: ReactNode;
@@ -317,15 +319,26 @@ export function Modal({
   wide?: boolean;
   className?: string;
   initialFocus?: string;
+  returnFocusTo?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
     const d = dialog.current!;
+    const opener = document.activeElement;
     d.showModal();
-    if (initialFocus) d.querySelector<HTMLElement>(initialFocus)?.focus();
-    return () => d.close();
-  }, [initialFocus]);
+    if (initialFocus) Array.from(d.querySelectorAll<HTMLElement>(initialFocus))
+      .find(element => element.getClientRects().length > 0)?.focus();
+    return () => {
+      d.close();
+      if (returnFocusTo) requestAnimationFrame(() => {
+        if (d.open || document.querySelector("dialog[open]")) return;
+        const fallback = document.querySelector<HTMLElement>(returnFocusTo);
+        const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : fallback;
+        target?.focus();
+      });
+    };
+  }, [initialFocus, returnFocusTo]);
   return (
     <dialog
       ref={dialog}

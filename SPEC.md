@@ -1,5 +1,24 @@
 # Mục tiêu LSCode
 
+## Thiết kế lại Cài đặt WebView
+
+Phạm vi đã chốt ngày 16/12/2026. Giữ hộp Cài đặt, tổ chức lại nội dung theo sáu mục với điều hướng dọc bên trái. Bố cục dùng hệ giao diện của LSCode, lấy cảm hứng từ ảnh tham chiếu. [Đối chiếu hiện trạng và thiết kế](contexte/thiet-ke-cai-dat-webview.md)
+
+| Mã | Tiêu chí nghiệm thu dự kiến |
+| --- | --- |
+| SET-01 | Mở được Cài đặt từ điểm vào hiện tại và mở thẳng Phím tắt từ bảng lệnh. Điều hướng qua các mục và trở về vùng làm việc bằng bàn phím, đưa focus về vị trí phù hợp. Workbench và tab tài liệu giữ trạng thái khi vào, ra Cài đặt. |
+| SET-02 | Giữ một bản nháp xuyên suốt các mục. Xem trước theme trong Cài đặt và chỉ đổi IDE sau khi **Lưu thay đổi** thành công. Hủy, Esc và đóng hộp thoại hỏi trước khi bỏ bản nháp nếu có thay đổi. Lỗi lưu giữ bản nháp để thử lại. Kiểm tra trùng phím tắt và tương phản màu nút trên toàn bản nháp. |
+| SET-03 | Kiểm tra bốn theme, cửa sổ rộng và hẹp, Windows scale 100% và 150%. Không cuộn ngang ngoài các danh sách có chủ đích. Trạng thái chọn, lỗi và focus đọc được bằng bàn phím và trình đọc màn hình. Thanh thao tác không che phần tử đang nhận focus. |
+| SET-04 | Các cài đặt editor, lối tắt, SQL và công cụ vẫn có thể thao tác như hiện tại. Cập nhật vẫn kiểm tra phát hành khi người dùng bấm nút, có hủy và xử lý tài liệu chưa lưu theo hợp đồng hiện có. |
+| SET-05 | Đo thời gian mở Cài đặt và phản hồi khi đổi mục trên cùng máy và cùng bản fixture. Preview tĩnh, tận dụng token và tải lười của LSCode. |
+
+## Độ phản hồi khi chạy hai phiên WebView
+
+- Hai tiến trình chạy cùng bản LSCode giữ giao diện và thao tác đóng phản hồi khi mở hai dự án, kể cả khi fixture mô phỏng đọc source chậm. Lượt kiểm tra thay đổi file giữ khả năng phát hiện chỉnh sửa từ bên ngoài.
+- Bản nháp thuộc đúng phiên. Hai phiên có thể lưu phục hồi và thoát độc lập. Kiểm tra cả trường hợp phiên thứ hai không có bản nháp và trường hợp phục hồi từ phiên đã thoát bất thường.
+- Hai tiến trình mở hoặc cập nhật các dự án khác nhau có thể giữ cả hai thay đổi của danh mục và lịch sử truy cập. Dự án vẫn mở được khi tệp thiết lập cục bộ bị hỏng và tệp lỗi được giữ để phục hồi.
+- Đo một phiên và hai phiên với cùng kịch bản, ghi độ trễ luồng UI và CPU/GPU theo tiến trình. Đối chiếu WebView2 của LSCode, trình duyệt đang chạy và DWM tại thời điểm giật. Dùng fixture trong kiểm thử hồi quy.
+
 ## Cập nhật LSCode từ GitHub Releases
 
 Mỗi lần push lên `main`, GitHub Actions build và kiểm thử LSCode Windows x64. Sau khi các kiểm tra đạt, workflow công bố bản chạy trực tiếp và bộ cài Inno Setup lên GitHub Releases của `longle993/LTHO-LSCode`. Từ bản đầu có updater, người dùng kiểm tra và cài bản mới trong **Cài đặt → Cập nhật**.
@@ -186,7 +205,7 @@ Khi lưu **Dynamic Template Studio**, lỗi kiểm tra dữ liệu chỉ rõ tem
 
 ## Tốc độ cuộn chuột trong editor WebView
 
-- Trong **Cài đặt → Giao diện & công cụ → Tốc độ cuộn chuột**, chọn 0,5×, 1×, 1,5×, 2× hoặc 3×. **Lưu cài đặt** áp dụng ngay cho các editor đang mở và lưu cho lần khởi động sau. Đóng cài đặt mà chưa lưu giữ tốc độ hiện tại.
+- Trong **Cài đặt → Trình soạn thảo → Tốc độ cuộn chuột**, chọn 0,5×, 1×, 1,5×, 2× hoặc 3×. **Lưu thay đổi** áp dụng ngay cho các editor đang mở và lưu cho lần khởi động sau. Chọn bỏ bản nháp khi đóng Cài đặt giữ tốc độ hiện tại.
 - Hồ sơ thiếu thiết lập hoặc có hệ số ngoài danh sách dùng 1×. Hệ số áp dụng cho cuộn dọc và cuộn ngang bằng con lăn trong Monaco, gồm editor chính, editor chia đôi và cửa sổ xem nhanh entity. Cử chỉ Ctrl + con lăn vẫn dùng để đổi cỡ chữ. Phiên bản WPF/AvalonEdit đời trước nằm ngoài phạm vi.
 
 ## Ghost text trong editor XML và SQL

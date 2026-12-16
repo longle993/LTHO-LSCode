@@ -33,6 +33,15 @@ public static class DocumentStore
         return DecodeText(bytes, encoding, skip);
     }
 
+    public static async Task<string> ReadHashAsync(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (file.Length > MaximumFileBytes) throw new IOException("File vượt giới hạn editor 16 MB.");
+        return Convert.ToHexString(await SHA256.HashDataAsync(file, ct));
+    }
+
     private static Task<byte[]> ReadBytesAsync(string path, CancellationToken ct)
     {
         if (new FileInfo(path).Length > MaximumFileBytes) throw new IOException("File vượt giới hạn editor 16 MB.");

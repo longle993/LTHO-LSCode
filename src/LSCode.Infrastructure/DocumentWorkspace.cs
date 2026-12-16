@@ -9,12 +9,23 @@ using LSCode.Shell.Services;
 namespace LSCode.Infrastructure;
 public sealed class DocumentReadOnlyException(string path) : IOException("File đang có thuộc tính chỉ đọc: " + path);
 
-public sealed class DocumentWorkspace : IDocumentWorkspace
+public sealed class DocumentWorkspace(TimeProvider clock) : IDocumentWorkspace, IAsyncDisposable
 {
-    private sealed record State(FileSnapshot Snapshot, long Version);
+    private sealed record FileStamp(long Length, DateTime LastWriteUtc);
+    private sealed record FileVerification(FileStamp Stamp, long VerifiedAt);
+    private sealed record State(FileSnapshot Snapshot, long Version)
+    {
+        public FileVerification? Verification { get; set; }
+    }
+
+    // Force a periodic hash even when SMB metadata or an external tool preserves size and timestamp.
+    private static readonly TimeSpan VerificationInterval = TimeSpan.FromSeconds(30);
     private readonly ConcurrentDictionary<string, State> snapshots = new();
     private readonly SemaphoreSlim writes = new(1);
-    private static string Recovery => Path.Combine(SettingsStore.Root, "webview-recovery.json");
+    private readonly SemaphoreSlim checks = new(1);
+
+    public DocumentWorkspace() : this(TimeProvider.System) { }
+
 
     private static DocumentInfo Info(string id, State state) => new(id, state.Snapshot.Path, Path.GetFileName(state.Snapshot.Path), state.Snapshot.Text,
         state.Snapshot.Encoding.WebName, state.Snapshot.Bom, state.Snapshot.Newline, state.Version);
@@ -51,14 +62,37 @@ public sealed class DocumentWorkspace : IDocumentWorkspace
     }
     public async Task<bool> ChangedAsync(string id, CancellationToken ct)
     {
-        await writes.WaitAsync(ct);
+        // A stalled metadata lookup must not hold the workspace write gate or queue more polls.
+        if (!await checks.WaitAsync(0, ct)) return false;
         try
         {
-            if (!snapshots.TryGetValue(id, out var state) || state.Snapshot.Path.Length == 0) return false;
-            try { return (await DocumentStore.OpenAsync(state.Snapshot.Path, ct)).Hash != state.Snapshot.Hash; }
-            catch (FileNotFoundException) { return true; }
+            if (writes.CurrentCount == 0 || !snapshots.TryGetValue(id, out var state) || state.Snapshot.Path.Length == 0)
+                return false;
+            var path = state.Snapshot.Path;
+            bool changed;
+            try
+            {
+                var file = new FileInfo(path);
+                var stamp = new FileStamp(file.Length, file.LastWriteTimeUtc);
+                ct.ThrowIfCancellationRequested();
+                if (state.Verification is { } last && last.Stamp == stamp &&
+                    clock.GetElapsedTime(last.VerifiedAt) < VerificationInterval)
+                    return false;
+
+                changed = await DocumentStore.ReadHashAsync(path, ct) != state.Snapshot.Hash;
+                if (!changed) state.Verification = new(stamp, clock.GetTimestamp());
+            }
+            catch (FileNotFoundException) { changed = true; }
+            catch (DirectoryNotFoundException) { changed = true; }
+            catch (IOException) when (writes.CurrentCount == 0 || !ReferenceEquals(snapshots.GetValueOrDefault(id), state))
+            {
+                return false;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            return changed && writes.CurrentCount != 0 && ReferenceEquals(snapshots.GetValueOrDefault(id), state);
         }
-        finally { writes.Release(); }
+        finally { checks.Release(); }
     }
     public async Task<string> RenameAsync(string path, string name, CancellationToken ct)
     {
@@ -104,7 +138,11 @@ public sealed class DocumentWorkspace : IDocumentWorkspace
                 if (oldPath.Equals(source, StringComparison.OrdinalIgnoreCase) ||
                     directory && oldPath.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 {
-                    var next = previous with { Snapshot = previous.Snapshot with { Path = destination + oldPath[source.Length..] } };
+                    var next = previous with
+                    {
+                        Snapshot = previous.Snapshot with { Path = destination + oldPath[source.Length..] },
+                        Verification = null,
+                    };
                     snapshots.TryUpdate(id, next, previous);
                 }
             }
@@ -153,16 +191,8 @@ public sealed class DocumentWorkspace : IDocumentWorkspace
         var open = new Dictionary<string, string>(buffers, StringComparer.OrdinalIgnoreCase);
         return await WorkspaceSearch.FindAsync(files, query, regex, matchCase, ct, open, firstPerFile, progress);
     }
-    public async Task<object> RecoverAsync(CancellationToken ct) => File.Exists(Recovery) ? JsonDocument.Parse(await File.ReadAllTextAsync(Recovery, ct)).RootElement.Clone() : Array.Empty<object>();
-    public async Task StoreRecoveryAsync(JsonElement documents, CancellationToken ct)
-    {
-        await writes.WaitAsync(ct);
-        try
-        {
-            Directory.CreateDirectory(SettingsStore.Root);
-            await File.WriteAllTextAsync(Recovery + ".tmp", documents.GetRawText(), ct);
-            File.Move(Recovery + ".tmp", Recovery, true);
-        }
-        finally { writes.Release(); }
-    }
+    private readonly RecoverySnapshot recovery = new();
+    public Task<object> RecoverAsync(CancellationToken ct) => Task.Run(() => recovery.Load(ct), ct);
+    public Task StoreRecoveryAsync(JsonElement documents, CancellationToken ct) => Task.Run(() => recovery.Save(documents, ct), ct);
+    public ValueTask DisposeAsync() => new(Task.Run(recovery.Dispose));
 }

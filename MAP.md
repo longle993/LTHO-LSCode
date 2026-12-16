@@ -7,11 +7,14 @@
 | [SPEC.md](SPEC.md), [PLAN.md](PLAN.md) | Mục tiêu, tiêu chí nghiệm thu và các bước thực hiện. |
 | [contexte/](contexte/) | Kiến thức lâu dài theo chủ đề. Xem [kiến trúc](contexte/kien-truc.md), [dữ liệu dự án ERP](contexte/du-lieu-du-an-erp.md) và [quy ước tài liệu](contexte/to-chuc-tai-lieu.md). |
 | [contexte/tich-hop-codex.md](contexte/tich-hop-codex.md) | Quyết định xác thực ChatGPT, luồng Codex CLI, sandbox và phạm vi tích hợp AI trong LSCode. |
+| [contexte/do-phan-hoi-hai-phien-webview.md](contexte/do-phan-hoi-hai-phien-webview.md) | Điều tra giật và treo khi chạy hai phiên WebView, kết quả đo Windows và thứ tự kiểm chứng các phương án sửa. |
+| [contexte/thiet-ke-cai-dat-webview.md](contexte/thiet-ke-cai-dat-webview.md) | Tham chiếu bố cục, đối chiếu Cài đặt hiện tại và hướng thiết kế WebView. |
 | [docs/](docs/README.md) | Chỉ mục từng tài liệu trong guides, architecture, specifications và history. |
 | [sources/](sources/README.md) | Đầu vào, khảo sát Fcode và tài liệu gốc Dynamic Template Studio. |
 | [livrables/](livrables/README.md) | Sản phẩm bàn giao được duy trì cùng repo. |
 | [src/](src/) | Mã Web, host Desktop, Contracts, Domain, Application, Infrastructure, Core, Shell, TraceHost và Dynamic Template Studio. Tra điểm vào theo [bản đồ kiến trúc](contexte/kien-truc.md). |
 | [editorLoader.ts](src/LSCode.Web/src/editorLoader.ts) | Nạp Monaco khi mở editor và đọc nội dung văn bản từ tài liệu khi Monaco chưa được nạp. |
+| [RecoverySnapshot.cs](src/LSCode.Infrastructure/RecoverySnapshot.cs) | Ghi bản nháp theo phiên WebView và nhận lại snapshot sau khi phiên sở hữu dừng. |
 | [Tiện ích FAST](src/LSCode.BrowserExtension/) | Popup quản lý hệ thống, manifest Chromium/Firefox và luồng đăng nhập. Kiểm tra trên Chromium qua [test-browser-extension.mjs](scripts/test-browser-extension.mjs). |
 | [SqlTraceStream.cs](src/LSCode.Infrastructure/SqlTraceStream.cs) | Bộ thu SQL Trace tích hợp cho Profiler khi thiếu SSMS. |
 | [ControllerSourceDiscovery.cs](src/LSCode.Infrastructure/ControllerSourceDiscovery.cs) | Tìm source ERP theo hai đợt, giữ chỉ mục theo phiên và xác định mẫu in khai báo trong XML báo cáo. |

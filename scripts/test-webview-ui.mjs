@@ -10,6 +10,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.stack??e.message));
 page.on('dialog',dialog=>dialog.accept());
 await page.addInitScript(()=>{
   const listeners=[];let serial=0,clipboard='';
+  window.__emitNativeEvent=data=>listeners.forEach(listener=>listener({data}));
   window.__nativeCalls=[];
   window.__traceBatch=[];
   const doc=(id,text='',name='fixture.xml',filePath='C:\\Fixture\\fixture.xml')=>({id,path:filePath,name,text,encoding:'utf-8',bom:false,newline:'CRLF',version:1});
@@ -279,7 +280,11 @@ await page.addInitScript(()=>{
         break;
       case 'update.prepare':result={token:'fixture-update'};break;
       case 'update.cancel':result=true;break;
-      case 'window.close':case 'document.close':case 'recovery.save':case 'settings.save':case 'operation.cancel':case 'profiler.stop':result=true;break;
+      case 'settings.save':
+        if(window.__settingsSaveError) error={code:'failed',message:'Lỗi lưu cài đặt giả lập'};
+        else result=true;
+        break;
+      case 'window.close':case 'document.close':case 'recovery.save':case 'operation.cancel':case 'profiler.stop':result=true;break;
       case 'sql.connect':result={id:'target-'+(++serial),server:request.payload.server,database:request.payload.database};break;
       case 'sql.execute':
         if(window.__failSql){error={code:'sql_error',message:'Lỗi SQL fixture'};break;}
@@ -459,6 +464,8 @@ await page.addInitScript(()=>{
       window.__releaseSearchResults=reply;
       setTimeout(()=>listeners.forEach(fn=>fn({data:{type:'workspace.search.progress',requestId:request.requestId,hits:result}})),10);
     } else if(request.method==='update.check'&&window.__holdUpdateCheck) window.__releaseUpdateCheck=reply;
+    else if (request.method==='recovery.save'&&request.payload.documents.length&&window.__holdRecoverySave) window.__releaseRecoverySave=reply;
+    else if (request.method==='document.changed'&&window.__holdDocumentCheck) window.__releaseDocumentCheck=reply;
     else if (request.method==='project.refreshConfig'&&window.__holdProjectRefresh) window.__releaseProjectRefresh=reply;
     else if (request.method==='project.targets'&&window.__holdProjectTargets) window.__releaseProjectTargets=reply;
     else if (request.method==='project.commands'&&request.payload.kind==='web'&&window.__holdWebMenu) window.__releaseWebMenu=reply;
@@ -979,12 +986,163 @@ try{
   if(workspaceLayoutRegression)testUrl.searchParams.set('workspaceLayoutFixture','1');
   const flowRegression=process.argv.includes('--welcome-flow-regression');
   const updateRegression=process.argv.includes('--update-regression');
+  const settingsRegression=process.argv.includes('--settings-regression');
+  const recoveryRegression=process.argv.includes('--recovery-regression');
   if(flowRegression)testUrl.searchParams.set('startupFlowFixture','1');
   if(process.argv.includes('--christmas-theme-regression'))testUrl.searchParams.set('christmasFixture','1');
   if(process.argv.includes('--staged-source-regression'))testUrl.searchParams.set('stagedSourceFixture','1');
   if(process.argv.includes('--controller-copy-regression'))testUrl.searchParams.set('copyFixture','1');
   await page.goto(testUrl.toString());
-  if(updateRegression){
+  if(settingsRegression){
+    await page.setViewportSize({width:1440,height:920});
+    await page.getByRole('dialog',{name:'Dự án của bạn'}).getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.locator('[data-ready=true]').waitFor();
+    const opener=page.getByRole('button',{name:'Cài đặt',exact:true});
+    const dialog=page.getByRole('dialog',{name:'Cài đặt không gian làm việc',exact:true});
+    const save=dialog.getByRole('button',{name:'Lưu thay đổi',exact:true});
+    const openSection=name=>dialog.getByRole('button',{name,exact:true}).click();
+    const theme=name=>dialog.getByRole('radio',{name:({Light:'Sáng',Dark:'Tối'})[name]??name,exact:true});
+    const confirm=page.getByRole('dialog',{name:'Bỏ thay đổi cài đặt?',exact:true});
+    const readTheme=()=>page.evaluate(()=>document.documentElement.dataset.theme);
+    const originalTheme=await readTheme();
+    const draftTheme=originalTheme==='Dark'?'Light':'Dark';
+    const settingsSaveCount=()=>page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='settings.save').length);
+    const initialSaves=await settingsSaveCount();
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    check(await dialog.getByRole('button',{name:'Giao diện',exact:true}).getAttribute('aria-current')==='page',
+      'Settings opened with the keyboard defaults to Appearance');
+    check(await dialog.getByRole('radio').count()===4,'Appearance exposes four named theme radios');
+    await theme(draftTheme).focus();
+    await page.keyboard.press('Space');
+    check(await theme(draftTheme).isChecked() && await readTheme()===originalTheme,
+      'Keyboard selects a theme draft without changing the IDE');
+    await openSection('Trình soạn thảo');
+    const speed=dialog.getByRole('button',{name:'Tốc độ cuộn chuột',exact:true});
+    await speed.click();
+    await page.getByRole('option',{name:'3×',exact:true}).click();
+    await openSection('Giao diện');
+    check(await theme(draftTheme).isChecked()&&await settingsSaveCount()===initialSaves,
+      'Draft survives category changes without saving');
+    await page.keyboard.press('Escape');
+    await confirm.getByRole('button',{name:'Tiếp tục chỉnh',exact:true}).click();
+    check(await dialog.isVisible() && await theme(draftTheme).isChecked(),
+      'Escape opens confirmation and continuing preserves the draft');
+    await page.evaluate(()=>{window.__settingsSaveError=true;});
+    await save.click();
+    await dialog.getByText('Lỗi lưu cài đặt giả lập',{exact:false}).waitFor();
+    check(await theme(draftTheme).isChecked()&&await readTheme()===originalTheme,
+      'Failed save retains the draft and the live IDE theme');
+    await page.evaluate(()=>{window.__settingsSaveError=false;});
+    await save.click();
+    await dialog.waitFor({state:'detached'});
+    await page.waitForFunction(value=>document.documentElement.dataset.theme===value,draftTheme);
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='settings.save').at(-1)
+      ?.payload.settings.editorMouseWheelScrollSensitivity===3),
+      'Retry saves edits from multiple categories');
+    await page.waitForFunction(element=>element===document.activeElement,await opener.elementHandle());
+    check(await opener.evaluate(element=>element===document.activeElement),'Settings returns focus to its opener');
+    await opener.click();
+    check(await theme(draftTheme).isChecked(),'Reopening shows the saved theme');
+    await openSection('Phím tắt');
+    await dialog.getByRole('textbox',{name:'Tạo file SQL phím 1',exact:true}).press('Control+o');
+    await save.click();
+    await dialog.getByText(/Phím Ctrl\+O trùng/).waitFor();
+    check(await settingsSaveCount()===initialSaves+2,'Duplicate shortcut blocks writes to the native store');
+    await dialog.getByRole('textbox',{name:'Tạo file SQL phím 1',exact:true}).press('Escape');
+    await confirm.getByRole('button',{name:'Tiếp tục chỉnh',exact:true}).click();
+    check(await dialog.getByRole('textbox',{name:'Tạo file SQL phím 1',exact:true}).inputValue()==='Ctrl+O',
+      'Escape confirms discard without changing the captured shortcut');
+    await dialog.getByRole('button',{name:'Đóng',exact:true}).click();
+    await confirm.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+    await dialog.waitFor({state:'detached'});
+    await opener.click();
+    await theme(originalTheme).click();
+    await page.evaluate(()=>window.__emitNativeEvent({type:'window.closing'}));
+    await confirm.getByRole('button',{name:'Tiếp tục chỉnh',exact:true}).click();
+    check(await theme(originalTheme).isChecked() && await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='window.close')),
+      'Native close respects the settings draft and continuing does not close the IDE');
+    await dialog.getByRole('button',{name:'Hủy',exact:true}).click();
+    await confirm.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+    await dialog.waitFor({state:'detached'});
+    check(await readTheme()===draftTheme&&await settingsSaveCount()===initialSaves+2,
+      'Explicit discard closes without writing the draft');
+    await opener.click();
+    await page.screenshot({path:out+'/settings-1440.png',animations:'disabled'});
+    await page.setViewportSize({width:1024,height:768});
+    await page.screenshot({path:out+'/settings-1024.png',animations:'disabled'});
+    const chooser=dialog.getByRole('combobox',{name:'Nhóm cài đặt',exact:true});
+    for(const [width,height] of [[480,480],[375,640]]){
+      await page.setViewportSize({width,height});
+      await chooser.selectOption({label:'SQL và công cụ'});
+      await dialog.getByRole('button',{name:'Chọn PROFILER.EXE',exact:true}).waitFor();
+      const footerBox=await save.boundingBox();
+      check(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1)&&footerBox&&
+        footerBox.y+footerBox.height<=height&&footerBox.x+footerBox.width<=width,
+        'Narrow settings keeps its category chooser and save button inside '+width+'px');
+      await page.screenshot({path:out+'/settings-'+width+'.png',animations:'disabled'});
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'detached'});
+    await opener.click();
+    await page.waitForFunction(element=>document.activeElement===element,await chooser.elementHandle());
+    await chooser.selectOption({label:'SQL và công cụ'});
+    await dialog.getByRole('button',{name:'Chọn PROFILER.EXE',exact:true}).click();
+    const profilerPath=dialog.getByLabel('SQL Profiler (PROFILER.EXE)');
+    await page.waitForFunction(element=>element.value==='C:\\CustomSSMS\\PROFILER.EXE',await profilerPath.elementHandle());
+    await save.click();
+    await dialog.waitFor({state:'detached'});
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='settings.save' &&
+      call.payload.settings.profiler18Path==='C:\\CustomSSMS\\PROFILER.EXE')),
+      'Compact Settings focuses the category chooser and saves the selected Profiler executable');
+    check(errors.length===0,'Settings regression has no uncaught browser errors');
+  }else if(recoveryRegression){
+    await page.locator('.project-row').first().waitFor();
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.locator('[data-ready=true]').waitFor();
+    await page.waitForTimeout(8200);
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='recovery.save')),
+      'Clean idle session does not send an empty autosave');
+    await page.evaluate(()=>{window.__holdDocumentCheck=true;});
+    await page.keyboard.press('Control+o');
+    await page.getByRole('tab',{name:'fixture.xml',exact:true}).waitFor();
+    await page.waitForFunction(()=>typeof window.__releaseDocumentCheck==='function');
+    await page.waitForTimeout(4100);
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='document.changed').length===1),
+      'A held source check does not queue additional checks');
+    await page.waitForFunction(()=>{
+      const check=window.__nativeCalls.find(call=>call.method==='document.changed');
+      return window.__nativeCalls.some(call=>call.method==='operation.cancel'&&call.payload.requestId===check.requestId);
+    });
+    check(await page.getByText('Thao tác quá thời gian chờ. Vui lòng thử lại.',{exact:true}).count()===0,
+      'Background source timeout does not display a workbench error');
+    await page.evaluate(()=>{window.__holdDocumentCheck=false;window.__releaseDocumentCheck();});
+    await page.locator('.monaco-editor').first().click({position:{x:110,y:25}});
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText('<!-- recovery_fixture -->');
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='recovery.save'));
+    await page.waitForTimeout(8200);
+    check(await page.evaluate(()=>{
+      const writes=window.__nativeCalls.filter(call=>call.method==='recovery.save');
+      return writes.length===1&&writes[0].payload.documents[0].text.includes('recovery_fixture');
+    }), 'Unchanged draft is sent only once');
+    await page.evaluate(()=>{window.__holdRecoverySave=true;});
+    await page.keyboard.insertText('<!-- changed -->');
+    await page.waitForFunction(()=>typeof window.__releaseRecoverySave==='function');
+    await page.waitForTimeout(8200);
+    check(await page.evaluate(()=>window.__nativeCalls.filter(call=>call.method==='recovery.save').length===2),
+      'Slow recovery save does not queue more saves');
+    await page.getByRole('button',{name:'Đóng cửa sổ',exact:true}).click();
+    await page.getByRole('button',{name:'Đóng không lưu',exact:true}).click();
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='window.close'));
+    check(await page.evaluate(()=>{
+      const writes=window.__nativeCalls.filter(call=>call.method==='recovery.save');
+      return writes.length===3&&writes.at(-1).payload.documents.length===0;
+    }), 'Closing after a recovery timeout clears only the current session and proceeds');
+    if(errors.length)console.error(errors.join('\n'));
+    check(errors.length===0,'No uncaught browser errors');
+  } else if(updateRegression){
     await page.locator('.project-row').first().waitFor();
     await page.getByRole('button',{name:'Đóng',exact:true}).click();
     await page.locator('[data-ready=true]').waitFor();
@@ -995,7 +1153,8 @@ try{
     await settings.click();
     check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='update.check')),
       'Opening LSCode Settings does not check GitHub in the background');
-    const update=page.getByRole('button',{name:'Cập nhật',exact:true});
+    await page.getByRole('button',{name:'Cập nhật',exact:true}).click();
+    const update=page.getByRole('region',{name:'Cập nhật',exact:true}).getByRole('button',{name:'Cập nhật',exact:true});
     await page.evaluate(()=>{window.__holdUpdateCheck=true;});
     await update.click({timeout:3000});
     await page.getByText('Đang kiểm tra bản cập nhật…',{exact:true}).waitFor({timeout:1000});
@@ -1016,7 +1175,16 @@ try{
     await install.waitFor({timeout:3000});
     check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='update.prepare'||call.method==='window.close')),
       'Finding a release does not install it before explicit confirmation');
+    await page.getByRole('button',{name:'Giao diện',exact:true}).click();
+    await page.getByRole('radio',{name:'Tối',exact:true}).click();
+    await page.getByRole('button',{name:'Cập nhật',exact:true}).click();
     await install.click();
+    const discardSettings=page.getByRole('dialog',{name:'Bỏ thay đổi cài đặt?'});
+    await discardSettings.getByRole('button',{name:'Tiếp tục chỉnh',exact:true}).click();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='update.prepare')),
+      'Continuing a settings draft does not prepare the update');
+    await install.click();
+    await discardSettings.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
     const unsaved=page.getByRole('dialog',{name:'Lưu thay đổi trước khi đóng?'});
     await unsaved.getByRole('button',{name:'Hủy',exact:true}).click();
     await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='update.cancel'));
@@ -1046,7 +1214,7 @@ try{
   }
   if(updateRegression){
     check(errors.length===0,'No uncaught browser errors during update');
-  }else{
+  }else if(!recoveryRegression&&!settingsRegression){
   await page.getByRole('dialog',{name:'Dự án của bạn'}).waitFor();check(true,'Project picker opens before workbench');
   if(flowRegression){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
@@ -1075,7 +1243,7 @@ try{
     await page.setViewportSize({width:1440,height:1000});
     const openSettings=()=>page.getByRole('button',{name:'Cài đặt',exact:true}).click();
     const particles=page.getByRole('checkbox',{name:'Hiệu ứng hạt'});
-    const saveSettings=()=>page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    const saveSettings=()=>page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await openSettings();
     check(await particles.isChecked(),'Existing settings enable particle effects by default');
     await particles.uncheck();
@@ -1150,16 +1318,15 @@ try{
     const settingsButton=page.getByRole('button',{name:'Cài đặt',exact:true});
     await settingsButton.click();
     await page.getByRole('checkbox',{name:'Hiệu ứng hạt',exact:true}).uncheck();
-    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await page.locator('.christmas-lights-moving,.christmas-snow-moving,.christmas-status-moving').first().waitFor({state:'detached'});
     check(await festiveLight.isVisible() && await sleigh.isVisible(),
       'The settings toggle freezes seasonal effects and leaves the artwork visible');
     await settingsButton.click();
     await page.getByRole('checkbox',{name:'Hiệu ứng hạt',exact:true}).check();
-    await page.getByRole('button',{name:'Theme',exact:true}).click();
-    await page.getByRole('option',{name:'High Contrast',exact:true}).click();
+    await page.getByRole('radio',{name:'Tương phản cao',exact:true}).click();
     await page.getByLabel('Màu nhấn',{exact:true}).fill('#ad82ee');
-    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.dataset.theme==='High Contrast');
     check(await page.locator('.christmas-hat,.christmas-lights,.christmas-snow,.christmas-status-scene').count()===0,
       'High Contrast removes the seasonal decorations');
@@ -1184,7 +1351,7 @@ try{
     const previewButton=await page.getByLabel('Xem trước màu nút').getByRole('button',{name:'Lưu',exact:true}).elementHandle();
     await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==='rgb(23, 102, 149)',previewButton);
     check(true,'Christmas button palette previews custom colors');
-    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--button-primary-background')==='#176695' &&
       !document.documentElement.style.getPropertyValue('--primary'));
     check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='settings.save' &&
@@ -1196,12 +1363,11 @@ try{
     await page.waitForFunction(()=>document.documentElement.dataset.theme==='Light' &&
       !document.documentElement.style.getPropertyValue('--button-primary-background'));
     await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
-    await page.getByRole('button',{name:'Theme',exact:true}).click();
-    await page.getByRole('option',{name:'Giáng sinh',exact:true}).click();
+    await page.getByRole('radio',{name:'Giáng sinh',exact:true}).click();
     if (await paletteDisclosure.count()) await paletteDisclosure.click();
     check(await christmasButton.inputValue()==='#176695','Settings restores the Christmas palette when reselecting the theme');
     await page.getByRole('button',{name:'Đặt lại màu của theme',exact:true}).click();
-    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await page.waitForFunction(()=>document.documentElement.dataset.theme==='Christmas' &&
       !document.documentElement.style.getPropertyValue('--button-primary-background'));
     check(true,'Christmas palette reset restores the default buttons');
@@ -1285,7 +1451,7 @@ try{
     const primaryBackground=settingsDialog.getByLabel('Primary · Nền',{exact:true});
     const primaryForeground=settingsDialog.getByLabel('Primary · Chữ / icon',{exact:true});
     check(!await primaryBackground.isVisible() &&
-      await settingsDialog.getByRole('button',{name:'Theme',exact:true}).isVisible() &&
+      await settingsDialog.getByRole('radio',{name:'Sáng',exact:true}).isVisible() &&
       await settingsDialog.getByLabel('Màu nhấn',{exact:true}).isVisible() &&
       await settingsDialog.getByRole('checkbox',{name:'Hiệu ứng hạt'}).isVisible(),
     'Only the custom button palette starts collapsed');
@@ -1296,7 +1462,7 @@ try{
     const warning=settingsDialog.getByRole('alert').filter({hasText:'Cần tăng độ tương phản'});
     check(await warning.isVisible()&&!await primaryForeground.isVisible(),
       'Contrast warning remains visible with the custom palette collapsed');
-    check(await settingsDialog.getByRole('button',{name:'Lưu cài đặt',exact:true}).isDisabled(),
+    check(await settingsDialog.getByRole('button',{name:'Lưu thay đổi',exact:true}).isDisabled(),
       'Saving still validates button color contrast');
     check(errors.length===0,'Workspace layout reported no browser errors');
   } else if(process.argv.includes('--editor-goto-regression')){
@@ -1353,7 +1519,10 @@ try{
       return thumb.evaluate(element=>parseFloat(element.style.top));
     };
     const baseline=await wheelDistance(editor);
-    const openSettings=()=>page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    const openSettings=async()=>{
+      await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+      await page.getByRole('button',{name:'Trình soạn thảo',exact:true}).click();
+    };
     const speed=page.getByRole('button',{name:'Tốc độ cuộn chuột',exact:true});
     const chooseSpeed=async label=>{
       await speed.click();
@@ -1363,6 +1532,7 @@ try{
     check((await speed.textContent()).includes('1× (Mặc định)'), 'Legacy settings show the original 1× wheel speed');
     await chooseSpeed('0,5×');
     await page.keyboard.press('Escape');
+    await page.getByRole('dialog',{name:'Bỏ thay đổi cài đặt?',exact:true}).getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
     await page.locator('dialog').waitFor({state:'detached'});
     check(Math.abs(await wheelDistance(editor)-baseline)<=1, 'Closing settings without saving keeps the current wheel distance');
     const splitToggle=page.getByRole('button',{name:'Chia editor',exact:true});
@@ -1371,7 +1541,7 @@ try{
     const splitBaseline=await wheelDistance(right);
     await openSettings();
     await chooseSpeed('3×');
-    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await page.locator('dialog').waitFor({state:'detached'});
     check(await wheelDistance(left)>baseline*2 && await wheelDistance(right)>splitBaseline*2,
       'Saved wheel speed changes the scroll distance in both open editor panes');
@@ -2042,12 +2212,13 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.getByRole('button',{name:'SQL mới',exact:true}).click();
     await testProfiler();
     await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'SQL và công cụ',exact:true}).click();
     await page.getByRole('button',{name:'Chọn PROFILER.EXE',exact:true}).click();
     await page.waitForFunction(expected => Array.from(document.querySelectorAll('dialog input'))
       .some(input => input.value === expected), 'C:\\CustomSSMS\\PROFILER.EXE');
     check(await page.getByLabel('SQL Profiler (PROFILER.EXE)').inputValue()==='C:\\CustomSSMS\\PROFILER.EXE',
       'Settings still allows selecting another PROFILER.EXE');
-    await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
     await page.waitForFunction(()=>window.__nativeCalls.some(c=>c.method==='settings.save' &&
       c.payload.settings.profiler18Path==='C:\\CustomSSMS\\PROFILER.EXE'));
     check(errors.length===0,'No uncaught browser errors');
@@ -2129,7 +2300,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.keyboard.press('Control+Alt+q');
     const capturedShortcut=await shortcutInput.inputValue();
     check(capturedShortcut==='Ctrl+Alt+Q','Shortcut editor captures the gesture: '+capturedShortcut);
-    const shortcutSave=page.getByRole('button',{name:'Lưu cài đặt',exact:true});
+    const shortcutSave=page.getByRole('button',{name:'Lưu thay đổi',exact:true});
     await shortcutSave.click();
     const shortcutError=page.locator('dialog .form-error');
     await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='settings.save' &&
@@ -2540,16 +2711,16 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   check((await page.locator('.data-grid').textContent()).includes('Tiếng Việt 3'),'Virtual grid updates visible rows on scroll');
   await page.screenshot({path:out+'/desktop-code-light.png'});
   await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
-  await page.getByRole('button',{name:'Theme',exact:true}).click();await page.getByRole('option',{name:'Dark',exact:true}).click();
+  await page.getByRole('radio',{name:'Tối',exact:true}).click();
   await page.getByLabel('Màu nhấn',{exact:true}).fill('#ad82ee');
-  await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='Dark');
+  await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='Dark');
   check(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--primary')==='#ad82ee' &&
     document.documentElement.style.getPropertyValue('--accent')==='#ad82ee' &&
     window.__nativeCalls.some(call=>call.method==='settings.save'&&call.payload.settings.accentColor==='#ad82ee')),
     'Accent color applies and persists in workspace settings');
   check(true,'Theme setting updates workbench and Monaco');await page.screenshot({path:out+'/desktop-code-dark.png'});
   await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
-  await page.getByRole('tab',{name:'Phím tắt',exact:true}).click();
+  await page.getByRole('button',{name:'Phím tắt',exact:true}).click();
   check(await page.getByRole('heading',{name:'File & cửa sổ',exact:true}).isVisible() &&
     await page.getByRole('heading',{name:'SQL & dữ liệu',exact:true}).isVisible(),
     'Shortcut settings use a dedicated tab grouped by function');
@@ -2568,8 +2739,8 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await page.getByRole('button',{name:'Kết nối SQL',exact:true}).click();await page.getByRole('textbox',{name:'Database',exact:true}).fill('Fixture_Sys');await page.getByRole('button',{name:'Kết nối',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});
   await page.getByRole('tab').first().click();check((await page.getByRole('button',{name:'Database của tab',exact:true}).textContent()).includes('Fixture_App'),'Old tab keeps App target after new connection');
   await page.getByRole('tab').last().click();check((await page.getByRole('button',{name:'Database của tab',exact:true}).textContent()).includes('Fixture_Sys'),'New tab keeps Sys target');await page.getByRole('tab').first().click();
-  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByRole('button',{name:'Theme',exact:true}).click();await page.getByRole('option',{name:'High Contrast',exact:true}).click();await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='High Contrast');await page.setViewportSize({width:1920,height:1080});await page.screenshot({path:out+'/desktop-code-high-contrast-1920.png'});check(true,'High Contrast is available at 1920px');
-  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByRole('button',{name:'Theme',exact:true}).click();await page.getByRole('option',{name:'Dark',exact:true}).click();await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();await page.setViewportSize({width:1440,height:1000});
+  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByRole('radio',{name:'Tương phản cao',exact:true}).click();await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='High Contrast');await page.setViewportSize({width:1920,height:1080});await page.screenshot({path:out+'/desktop-code-high-contrast-1920.png'});check(true,'High Contrast is available at 1920px');
+  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByRole('radio',{name:'Tối',exact:true}).click();await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();await page.setViewportSize({width:1440,height:1000});
   for(const title of ['Snippets','So sánh văn bản / thư mục','XML: Outline / XPath','Dịch văn bản','Beautify SQL','Danh mục']){
     await page.keyboard.press('Control+Shift+p');await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill(title);await page.getByRole('dialog').getByRole('button',{name:title,exact:true}).click();await page.locator('dialog[open]').waitFor();check(await page.locator('dialog[open]').isVisible(),'Tool opens: '+title);if(title==='Danh mục'){await page.getByRole('textbox',{name:'Tên bảng',exact:true}).fill('catalog_fixture');await page.getByRole('button',{name:'Mở bảng',exact:true}).click();await page.getByRole('button',{name:'Dữ liệu',exact:true}).click();await page.getByRole('button',{name:'Chọn dòng 1',exact:true}).click();await page.getByRole('button',{name:'Sao chép dòng chọn',exact:true}).click();await page.getByRole('button',{name:'Dán nhiều dòng',exact:true}).click();await page.getByRole('textbox',{name:'Dòng 1 label',exact:true}).waitFor();check(await page.getByRole('textbox',{name:'Dòng 1 label',exact:true}).inputValue()===':null','Catalog copy/paste preserves SQL NULL through native clipboard boundary');}await page.getByRole('button',{name:'Đóng',exact:true}).click();
   }
@@ -2690,11 +2861,12 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='settings.save'&&call.payload.settings.explorerWidth));
   check(true,'Workspace width supports pointer, keyboard and saved settings');
   await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+  await page.getByRole('button',{name:'Trình soạn thảo',exact:true}).click();
   await page.getByRole('button',{name:'Cỡ chữ Không gian dự án',exact:true}).click();
   await page.getByRole('option',{name:'14 px',exact:true}).click();
   await page.getByRole('button',{name:'Cỡ chữ editor',exact:true}).click();
   await page.getByRole('option',{name:'18 px',exact:true}).click();
-  await page.getByRole('button',{name:'Lưu cài đặt',exact:true}).click();
+  await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
   await page.locator('dialog[open]').waitFor({state:'detached'});
   check(await dirFile.evaluate(row=>getComputedStyle(row).fontSize==='14px'),
     'Workspace font size applies to the file tree');

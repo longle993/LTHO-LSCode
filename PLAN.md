@@ -1,5 +1,43 @@
 # Kế hoạch và nghiệm thu
 
+## Thiết kế lại Cài đặt WebView
+
+Phạm vi đã chốt ngày 16/12/2026. Giữ hộp Cài đặt hiện tại, chia thành sáu mục, có thẻ xem trước theme và xác nhận trước khi bỏ bản nháp. [Thiết kế và hiện trạng](contexte/thiet-ke-cai-dat-webview.md) · [Tiêu chí SET-01 đến SET-05](SPEC.md#thiết-kế-lại-cài-đặt-webview)
+
+Thứ tự thực hiện là **SET-P1 → SET-P2 → SET-P3 → SET-P4**. Mỗi pha có thể review riêng. Chụp mốc giao diện và đo trước khi sửa. Kế hoạch bao gồm review độc lập và bản staging để duyệt trước khi hợp nhất thay đổi giao diện. [Cách chia pha của pstack](https://raw.githubusercontent.com/cursor/plugins/main/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md)
+
+### SET-P1 · Bố cục và điều hướng
+
+- [x] Giữ hộp thoại Cài đặt, thêm điều hướng dọc, vùng nội dung cuộn và thanh thao tác. Dùng bộ chọn mục có nhãn khi hẹp. Mở mặc định ở Giao diện và giữ điểm vào trực tiếp Phím tắt.
+- [x] Đã kiểm tra điểm vào, điều hướng bàn phím, Esc và focus sau khi đóng. Có ảnh ở 1440×920, 1024×768, 480×480 và 375×700. WebView2 thật đạt kiểm tra footer và reflow ở hệ số vẽ 100% và 150%.
+
+### SET-P2 · Thẻ theme và màu nhấn
+
+- [x] Thay bộ chọn bằng bốn thẻ theme tĩnh từ token CSS sẵn có. Gắn trạng thái chọn bằng dấu chọn, viền và nút radio. Giữ xem trước màu nút, đặt lại và kiểm tra tương phản.
+- [x] Kiểm tra bốn lựa chọn, chọn bằng chuột và bàn phím, tương phản, xem trước và đặt lại màu. Preview dùng CSS tĩnh, không sử dụng Monaco hoặc tải thêm hình ảnh.
+
+### SET-P3 · Bản nháp, lưu và rời Cài đặt
+
+- [x] Giữ một bản nháp khi chuyển mục. **Lưu thay đổi** thành công mới áp dụng vào IDE. Hủy, Esc, nút đóng và yêu cầu đóng cửa sổ Windows bảo vệ bản nháp. Lỗi lưu giữ dữ liệu đã nhập. Khi cập nhật cần khởi động lại, xử lý bản nháp Cài đặt trước quy trình xác nhận tài liệu chưa lưu của IDE.
+- [x] Kiểm tra lưu qua nhiều mục, mở lại, xác nhận bỏ, tiếp tục chỉnh, lưu lỗi rồi thử lại, phím bị trùng, tương phản và luồng Cập nhật. WebView2 thật xác nhận xem trước, lưu và mở lại theme.
+
+### SET-P4 · Review và bản staging
+
+- [x] Review độc lập đối chiếu SET-01 đến SET-05, sửa các phát hiện về Esc và focus. 20 lượt đo trước và sau trên cùng máy đạt ngưỡng p95 tăng không quá giá trị lớn hơn giữa 20% mốc ban đầu và 50 ms. Đạt 56 ca Playwright liên quan. Ca mở tab Profiler riêng lỗi giống bản cũ, ca chọn executable trong Cài đặt đạt. [Phạm vi kiểm chứng](contexte/thiet-ke-cai-dat-webview.md#kiểm-chứng-bản-staging-ngày-16122026)
+- [x] Build và publish đè `artifacts/publish-webview-staging`, mở trực tiếp EXE bằng dữ liệu mẫu. Đạt smoke Windows, 227 kiểm tra WebView .NET và 169 kiểm tra Core. Cập nhật đường dẫn các mục trong tài liệu sử dụng.
+- [ ] Người dùng duyệt giao diện trên bản staging.
+
+## Độ phản hồi khi chạy hai phiên WebView
+
+Thứ tự tích hợp là I/O tài liệu và lưu trữ phiên, sau đó build bản ứng viên, đo lại và review độc lập. Phiên đo Windows chạy song song, dùng dữ liệu mẫu và tách khỏi tiến trình người dùng.
+
+- [x] **Khảo sát.** Rà soát luồng Web, host WPF, recovery, ERP, Profiler và tích hợp Windows. Kiểm tra tiến trình và nhật ký Windows. Tái hiện một workspace trống ghi đè bản nháp của workspace khác. [Kết quả điều tra](contexte/do-phan-hoi-hai-phien-webview.md)
+- [x] **Đo mốc fixture.** Đo một và hai tiến trình Windows trước sửa với cùng loại tab, cùng profile WebView2 trong ca hai tiến trình. Ghi PID, CPU và độ trễ bridge. Giữ số liệu môi trường thật làm mốc tham chiếu riêng.
+- [x] **I/O tài liệu.** Kiểm tra metadata trước khi đọc, giữ xác minh nội dung định kỳ, giới hạn lượt chạy và hủy khi tab hoặc phiên không còn cần kết quả. Đã đo lại bằng hai tiến trình với source 8 MiB và kiểm thử bridge chậm.
+- [x] **Lưu trữ theo phiên.** Tách snapshot, chỉ ghi khi nội dung đổi và cho từng phiên đóng độc lập. Các fixture đạt với phiên đã dừng, snapshot cũ, lưu danh mục và lịch sử truy cập đồng thời.
+- [x] **Tích hợp và review.** Review độc lập theo SPEC và xử lý các phát hiện. Đạt 227 kiểm tra WebView .NET, 169 kiểm tra Core, ba nhóm hồi quy Playwright và smoke trực tiếp trên `artifacts/publish-webview-staging/LSCode.WebView.exe`. Cấu hình kết nối staging được đối chiếu bằng hash sau publish.
+- [ ] **Nghiệm thu môi trường thật.** Đo DVCIQ4 và IMS, đổi lần lượt trạng thái hiệu ứng và tab trên source mạng. Lấy WPR CPU/GPU khi Windows cấp quyền. Dựa vào trace để quyết định có cần tối ưu hiệu ứng, menu ERP hoặc Profiler.
+
 ## Cập nhật LSCode từ GitHub Releases
 
 Phạm vi và tiêu chí nghiệm thu [UPD-01 đến UPD-07](SPEC.md#cập-nhật-lscode-từ-github-releases). Lập kế hoạch bằng `gpt-6.2-sol` mức medium và triển khai bằng `gpt-6.2-sol` mức low. Bản bàn giao là staging để người dùng duyệt trước khi push `main` hoặc phát hành công khai.
