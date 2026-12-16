@@ -1,6 +1,25 @@
-param([switch]$Test,[switch]$Smoke,[switch]$Publish,[switch]$SqlIntegration,[string]$PublishDirectory='artifacts/publish-webview')
+param(
+    [switch]$Test,
+    [switch]$Smoke,
+    [switch]$Publish,
+    [switch]$SqlIntegration,
+    [string]$PublishDirectory='artifacts/publish-webview',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='1.1.0',
+    [switch]$Package,
+    [string]$PackageDirectory='artifacts/release',
+    [string]$InnoCompiler,
+    [string]$WebView2Bootstrapper
+)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
+. "$PSScriptRoot/scripts/LSCodeReleasePayload.ps1"
+$commit = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the source commit.' }
+$versionProperties = @("-p:Version=$Version", "-p:InformationalVersion=$Version+$commit", '-p:IncludeSourceRevisionInInformationalVersion=false')
+if ($Package) {
+    if (!$Publish) { throw '-Package requires -Publish.' }
+    Assert-ReleaseTemplate "$PSScriptRoot/src/LSCode.Desktop/appsettings.json"
+}
 $env:DOTNET_CLI_HOME=Join-Path $PSScriptRoot 'artifacts/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $PSScriptRoot 'artifacts/packages'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
@@ -11,8 +30,13 @@ try {
     npm run build
     if($LASTEXITCODE -ne 0){throw 'Frontend build failed.'}
 } finally {Pop-Location}
-dotnet build src/LSCode.Desktop/LSCode.Desktop.csproj -c Release -m:1 -p:UseSharedCompilation=false
-if($LASTEXITCODE -ne 0){throw 'Desktop build failed.'}
+if (!$Publish -or $Smoke) {
+    dotnet build src/LSCode.Desktop/LSCode.Desktop.csproj -c Release -m:1 -p:UseSharedCompilation=false @versionProperties
+    if($LASTEXITCODE -ne 0){throw 'Desktop build failed.'}
+} elseif ($Test -or $SqlIntegration) {
+    dotnet msbuild src/LSCode.Desktop/LSCode.Desktop.csproj -t:BuildTraceHost -p:Configuration=Release
+    if($LASTEXITCODE -ne 0){throw 'TraceHost build failed.'}
+}
 if($Test){
     dotnet run --project tests/LSCode.WebView.Tests/LSCode.WebView.Tests.csproj -c Release
     if($LASTEXITCODE -ne 0){throw 'WebView application checks failed.'}
@@ -48,7 +72,35 @@ if($Smoke){
     } finally {$env:LSCODE_DATA_HOME=$previousData}
 }
 if($Publish){
-    dotnet publish src/LSCode.Desktop/LSCode.Desktop.csproj -c Release -r win-x64 --self-contained true -m:1 -o $PublishDirectory
-    if($LASTEXITCODE -ne 0){throw 'WebView publish failed.'}
+    $PublishDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PublishDirectory)
+    $payload = Join-Path $PSScriptRoot ("artifacts/publish-work/" + [guid]::NewGuid())
+    if ($Package -and (Test-Path -LiteralPath $PublishDirectory)) { throw 'Release publish output must be a new directory.' }
+    try {
+        dotnet publish src/LSCode.Desktop/LSCode.Desktop.csproj -c Release -r win-x64 --self-contained true -m:1 -o $payload @versionProperties
+        if($LASTEXITCODE -ne 0){throw 'WebView publish failed.'}
+        New-PortableManifest $payload $Version
+        if ($Package) {
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $PublishDirectory)
+            Move-Item -LiteralPath $payload -Destination $PublishDirectory
+            & "$PSScriptRoot/scripts/New-LSCodeReleasePackage.ps1" -PublishDirectory $PublishDirectory -PackageDirectory $PackageDirectory -Version $Version -InnoCompiler $InnoCompiler -WebView2Bootstrapper $WebView2Bootstrapper
+        } else {
+            $null = New-Item -ItemType Directory -Force -Path $PublishDirectory
+            $keepConfig = Test-Path -LiteralPath (Join-Path $PublishDirectory 'appsettings.json')
+            Get-ChildItem -LiteralPath $payload -Force | ForEach-Object {
+                if (!$keepConfig -or $_.Name -ne 'appsettings.json') {
+                    Copy-Item -LiteralPath $_.FullName -Destination $PublishDirectory -Recurse -Force
+                }
+            }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $payload) {
+            # This is the GUID directory allocated above within the workspace.
+            $resolvedPayload = (Resolve-Path -LiteralPath $payload).Path
+            $workRoot = (Resolve-Path -LiteralPath "$PSScriptRoot/artifacts/publish-work").Path
+            if ([IO.Path]::GetDirectoryName($resolvedPayload) -eq $workRoot) {
+                Remove-Item -LiteralPath $resolvedPayload -Recurse -Force
+            }
+        }
+    }
     Write-Output "Ready: $PublishDirectory/LSCode.WebView.exe"
 }

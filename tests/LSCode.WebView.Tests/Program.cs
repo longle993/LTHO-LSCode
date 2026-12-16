@@ -17,6 +17,7 @@ Directory.CreateDirectory(root);
 Environment.SetEnvironmentVariable("LSCODE_DATA_HOME", root);
 var checks = 0;
 void Check(bool value, string name) { if (!value) throw new Exception("FAIL " + name); checks++; Console.WriteLine("PASS " + name); }
+await UpdateReleaseChecks.RunAsync(Check);
 async Task Reject<T>(Func<Task> work, string name) where T : Exception { try { await work(); throw new Exception("FAIL " + name); } catch (T) { checks++; Console.WriteLine("PASS " + name); } }
 var programCredentialPath = Path.Combine(root, "program-credentials.test.dat");
 var programCredentials = new ProgramCredentialStore(programCredentialPath);
@@ -209,6 +210,26 @@ await using (var provider = new ServiceCollection().AddLSCodeInfrastructure().Bu
 }
 checks++;
 Console.WriteLine("PASS Closing DI container disposes Profiler once");
+var invalidPreferencesRoot = Directory.CreateDirectory(Path.Combine(root, "invalid-preferences")).FullName;
+try
+{
+    Environment.SetEnvironmentVariable("LSCODE_DATA_HOME", invalidPreferencesRoot);
+    const string invalidSettings = "{\"Theme\": ";
+    await File.WriteAllTextAsync(SettingsStore.FilePath, invalidSettings);
+    var fixtureProject = ProjectImporter.Create("Fixture", ".", "Fixture_App", invalidPreferencesRoot);
+    ProjectStore.Save([fixtureProject]);
+    await using var provider = new ServiceCollection().AddLSCodeInfrastructure().BuildServiceProvider();
+    var tools = provider.GetRequiredService<IDeveloperTools>();
+    var result = JsonSerializer.SerializeToElement(await tools.ExecuteAsync("project.open",
+        JsonSerializer.SerializeToElement(new { id = fixtureProject.Id, deferTargets = true }), default), Protocol.Json);
+    Check(!result.GetProperty("settingsSaved").GetBoolean() && result.GetProperty("targetsDeferred").GetBoolean() &&
+        await File.ReadAllTextAsync(SettingsStore.FilePath) == invalidSettings,
+        "Opening a project remains available while malformed settings are preserved");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("LSCODE_DATA_HOME", root);
+}
 await using (var provider = new ServiceCollection().AddLSCodeInfrastructure().BuildServiceProvider())
 {
     var tools = provider.GetRequiredService<IDeveloperTools>();
@@ -324,6 +345,49 @@ Check(await File.ReadAllTextAsync(copy) == "external", "Conflicting save leaves 
 await workspace.StoreRecoveryAsync(JsonSerializer.SerializeToElement(new[] { new { name = "draft.sql", text = "SELECT N'Việt';" } }), default);
 var recovery = (JsonElement)await workspace.RecoverAsync(default);
 Check(recovery[0].GetProperty("text").GetString() == "SELECT N'Việt';", "Recovery round-trip");
+await using var secondWorkspace = new DocumentWorkspace();
+Check(JsonSerializer.SerializeToElement(await secondWorkspace.RecoverAsync(default)).GetArrayLength() == 0,
+    "A new session cannot recover another live session's drafts");
+await secondWorkspace.StoreRecoveryAsync(JsonSerializer.SerializeToElement(Array.Empty<object>()), default);
+recovery = JsonSerializer.SerializeToElement(await workspace.RecoverAsync(default));
+Check(recovery.GetArrayLength() == 1 && recovery[0].GetProperty("text").GetString() == "SELECT N'Việt';",
+    "Closing an empty second session preserves the first session's drafts");
+var otherDraft = JsonSerializer.SerializeToElement(new[] { new { name = "other.sql", text = "SELECT 2;" } });
+await secondWorkspace.StoreRecoveryAsync(otherDraft, default);
+var otherRecovery = JsonSerializer.SerializeToElement(await secondWorkspace.RecoverAsync(default));
+recovery = JsonSerializer.SerializeToElement(await workspace.RecoverAsync(default));
+Check(recovery[0].GetProperty("name").GetString() == "draft.sql" &&
+    otherRecovery[0].GetProperty("name").GetString() == "other.sql", "Live sessions keep independent recovery snapshots");
+var legacyRecoveryPath = Path.Combine(root, "webview-recovery.json");
+await File.WriteAllTextAsync(legacyRecoveryPath, "[{\"name\":\"legacy.sql\",\"text\":\"SELECT 3;\"}]");
+await using (var crashedSession = new DocumentWorkspace())
+{
+    var adopted = JsonSerializer.SerializeToElement(await crashedSession.RecoverAsync(default));
+    Check(adopted[0].GetProperty("name").GetString() == "legacy.sql", "New session can recover the legacy snapshot");
+}
+await using (var restartedSession = new DocumentWorkspace())
+{
+    var adopted = JsonSerializer.SerializeToElement(await restartedSession.RecoverAsync(default));
+    Check(adopted[0].GetProperty("name").GetString() == "legacy.sql", "Adopted draft survives exit before the first autosave");
+    await restartedSession.StoreRecoveryAsync(JsonSerializer.SerializeToElement(Array.Empty<object>()), default);
+}
+Check(!File.Exists(legacyRecoveryPath), "Explicit clear removes the adopted snapshot");
+var pollingTime = new FixtureTime();
+await using (var pollingWorkspace = new DocumentWorkspace(pollingTime))
+{
+    var pollPath = Path.Combine(root, "poll.sql");
+    await File.WriteAllTextAsync(pollPath, "SELECT 1;");
+    var pollDoc = await pollingWorkspace.OpenAsync(pollPath, default);
+    var stamp = File.GetLastWriteTimeUtc(pollPath);
+    Check(!await pollingWorkspace.ChangedAsync(pollDoc.Id, default), "Untouched file is unchanged");
+    await File.WriteAllTextAsync(pollPath, "SELECT 2;");
+    File.SetLastWriteTimeUtc(pollPath, stamp);
+    Check(!await pollingWorkspace.ChangedAsync(pollDoc.Id, default), "Matching metadata skips an immediate full reread");
+    pollingTime.Advance(TimeSpan.FromSeconds(30));
+    Check(await pollingWorkspace.ChangedAsync(pollDoc.Id, default), "Periodic hash detects same-size edits with retained timestamps");
+    await File.WriteAllTextAsync(pollPath, "SELECT 333;");
+    Check(await pollingWorkspace.ChangedAsync(pollDoc.Id, default), "Changed file metadata triggers verification immediately");
+}
 Check(!Directory.GetFiles(root).Any(p => p.EndsWith(".tmp")), "No temporary files left after recovery");
 var renameFolder = Directory.CreateDirectory(Path.Combine(root, "rename-source")).FullName;
 var renameSource = Path.Combine(renameFolder, "original.xml");
@@ -2248,4 +2312,12 @@ Console.WriteLine($"{checks} WebView checks passed. Fixtures: {root}");
 sealed class ControllerProgress(Action<object> callback) : IProgress<object>
 {
     public void Report(object value) => callback(value);
+}
+
+sealed class FixtureTime : TimeProvider
+{
+    private long timestamp;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => timestamp;
+    public void Advance(TimeSpan duration) => timestamp += duration.Ticks;
 }

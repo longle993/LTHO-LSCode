@@ -190,15 +190,17 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 try
                 {
                     var preferences = p.GetProperty("settings").Deserialize<StudioSettings>(Json) ?? throw new ArgumentException("Settings không hợp lệ.");
-                    var storedPreferences = SettingsStore.Load();
-                    if (!B("saveShortcuts"))
-                        preferences.Shortcuts = storedPreferences.Shortcuts;
-                    preferences.SourceCollectionVersion = storedPreferences.SourceCollectionVersion;
-                    preferences.StandardCatalogUser = storedPreferences.StandardCatalogUser;
-                    foreach (var (id, timestamp) in storedPreferences.ProjectLastAccess)
-                        if (!preferences.ProjectLastAccess.TryGetValue(id, out var previousAccess) || timestamp > previousAccess)
-                            preferences.ProjectLastAccess[id] = timestamp;
-                    SettingsStore.Save(preferences);
+                    var saveShortcuts = B("saveShortcuts");
+                    SettingsStore.Update(storedPreferences =>
+                    {
+                        if (!saveShortcuts) preferences.Shortcuts = storedPreferences.Shortcuts;
+                        preferences.SourceCollectionVersion = storedPreferences.SourceCollectionVersion;
+                        preferences.StandardCatalogUser = storedPreferences.StandardCatalogUser;
+                        foreach (var (id, timestamp) in storedPreferences.ProjectLastAccess)
+                            if (!preferences.ProjectLastAccess.TryGetValue(id, out var previousAccess) || timestamp > previousAccess)
+                                preferences.ProjectLastAccess[id] = timestamp;
+                        return preferences;
+                    }, saveShortcuts, ct);
                     return true;
                 }
                 finally { persistenceGate.Release(); }
@@ -214,8 +216,11 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 try
                 {
                     var incoming = ProjectImporter.ReadFile(S("path"), ct);
-                    var merged = ProjectImporter.Merge(ProjectStore.Load(), incoming, B("overwrite"));
-                    if (merged.Added > 0 || merged.Updated > 0) ProjectStore.Save(merged.Projects);
+                    var merged = ProjectStore.Update(catalog =>
+                    {
+                        var result = ProjectImporter.Merge(catalog, incoming, B("overwrite"));
+                        return (result.Added > 0 || result.Updated > 0 ? result.Projects : null, result);
+                    }, ct);
                     return new { projects = merged.Projects.Select(Project).ToArray(), merged.Added, merged.Updated, merged.Skipped };
                 }
                 finally { persistenceGate.Release(); }
@@ -247,24 +252,33 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 await persistenceGate.WaitAsync(ct);
                 try
                 {
-                    var catalog = ProjectStore.Load();
-                    var deleted = catalog.FirstOrDefault(item => item.Id == S("id"))
-                        ?? throw new InvalidOperationException("Profile dự án đã được xóa.");
-                    ProjectStore.Save(catalog.Where(item => item.Id != deleted.Id));
-                    var preferences = SettingsStore.Load();
-                    preferences.ProjectLastAccess.Remove(deleted.Id);
-                    if (preferences.ActiveProjectId == deleted.Id) preferences.ActiveProjectId = null;
-                    SettingsStore.Save(preferences);
+                    var deleted = ProjectStore.Update(catalog =>
+                    {
+                        var project = catalog.FirstOrDefault(item => item.Id == S("id"))
+                            ?? throw new InvalidOperationException("Profile dự án đã được xóa.");
+                        catalog.Remove(project);
+                        return (catalog, project);
+                    }, ct);
+                    SettingsStore.Update(preferences =>
+                    {
+                        preferences.ProjectLastAccess.Remove(deleted.Id);
+                        if (preferences.ActiveProjectId == deleted.Id) preferences.ActiveProjectId = null;
+                    }, ct);
                     return true;
                 }
                 finally { persistenceGate.Release(); }
             case "project.update":
                 await persistenceGate.WaitAsync(ct);
                 try {
-                    var all = ProjectStore.Load(); var previous = all.First(x => x.Id == S("id"));
-                    var updated = ApplyProjectInput(previous, true) with { Id = previous.Id };
-                    EnsureUniqueProject(all.Where(item => item.Id != previous.Id), updated);
-                    ProjectStore.Save(all.Select(x => x.Id == previous.Id ? updated : x).ToList()); return Project(updated);
+                    var updated = ProjectStore.Update(all =>
+                    {
+                        var previous = all.First(x => x.Id == S("id"));
+                        var project = ApplyProjectInput(previous, true) with { Id = previous.Id };
+                        EnsureUniqueProject(all.Where(item => item.Id != previous.Id), project);
+                        all[all.IndexOf(previous)] = project;
+                        return (all, project);
+                    }, ct);
+                    return Project(updated);
                 } finally { persistenceGate.Release(); }
             case "project.history.clear":
                 await persistenceGate.WaitAsync(ct);
@@ -362,14 +376,25 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     available.Add(Register(new(project.Server, project.Database, legacyConnection.ConnectionString)));
                 }
                 if (method == "project.targets") return available;
+                var settingsSaved = true;
                 await persistenceGate.WaitAsync(ct);
                 try
                 {
-                    var state = SettingsStore.Load(); state.ActiveProjectId = project.Id; state.ProjectLastAccess[project.Id] = DateTimeOffset.Now;
-                    state.Workspace = project.SourcePath; SettingsStore.Save(state);
+                    SettingsStore.Update(state =>
+                    {
+                        state.ActiveProjectId = project.Id;
+                        state.ProjectLastAccess[project.Id] = DateTimeOffset.Now;
+                        state.Workspace = project.SourcePath;
+                    }, ct);
+                }
+                catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
+                {
+                    // Opening the project can continue even when its history cannot be saved.
+                    settingsSaved = false;
+                    Trace.TraceWarning("Không lưu được lịch sử mở dự án ({0}).", error.GetType().Name);
                 }
                 finally { persistenceGate.Release(); }
-                return new { project = Project(project), targets = available, targetsDeferred = deferTargets };
+                return new { project = Project(project), targets = available, targetsDeferred = deferTargets, settingsSaved };
             case "workspace.reveal":
                 var path = S("path");
                 if (!Path.IsPathFullyQualified(path))
@@ -413,9 +438,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     var sourceVersion = requestedVersion.Length == 0 ? "" : SourceVersions().FirstOrDefault(item =>
                         item.Version.Equals(requestedVersion, StringComparison.OrdinalIgnoreCase))?.Version
                         ?? throw new ArgumentException("Phiên bản nguồn không tồn tại.");
-                    var sourceSettings = SettingsStore.Load();
-                    sourceSettings.SourceCollectionVersion = sourceVersion;
-                    SettingsStore.Save(sourceSettings);
+                    SettingsStore.Update(settings => settings.SourceCollectionVersion = sourceVersion, ct);
                     return sourceVersion;
                 }
                 finally { persistenceGate.Release(); }
@@ -453,36 +476,32 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 await persistenceGate.WaitAsync(ct);
                 try
                 {
-                    var saved = ProjectStore.Load();
-                    var projectId = S("projectId");
-                    var selected = projectId.Length > 0
-                        ? saved.Find(project => project.Id == projectId) ?? throw new InvalidOperationException("Dự án không còn trong danh sách.")
-                        : null;
-                    var code = selected?.Field("StandardProjectCode");
-                    if (string.IsNullOrWhiteSpace(code)) code = selected?.Name;
-                    var matchingRows = selected is null ? syncRows
-                        : syncRows.Where(row => row.Code.Trim().Equals(code, StringComparison.OrdinalIgnoreCase)).ToArray();
-                    if (selected is not null && matchingRows.Length == 0)
-                        throw new InvalidOperationException("Không tìm thấy dự án này trong danh mục chuẩn của bạn.");
-                    var plan = selected is null
-                        ? StandardProjectSync.Plan(saved, matchingRows, ct, preserveInactive: true)
-                        : StandardProjectSync.Plan([selected], matchingRows, ct);
-                    if (selected is not null)
+                    var plan = ProjectStore.Update(saved =>
                     {
-                        if (plan.Summary.Skipped > 0)
-                            throw new InvalidOperationException(plan.Summary.Projects.First(item => item.Status == "skipped").Note);
-                        saved[saved.FindIndex(project => project.Id == selected.Id)] = plan.Projects.Single();
-                        plan = plan with { Projects = saved };
-                    }
-                    ct.ThrowIfCancellationRequested();
-                    if (plan.Summary.Added > 0 || plan.Summary.Updated > 0)
-                        ProjectStore.Save(plan.Projects);
-                    var standardSettings = SettingsStore.Load();
+                        var projectId = S("projectId");
+                        var selected = projectId.Length > 0
+                            ? saved.Find(project => project.Id == projectId) ?? throw new InvalidOperationException("Dự án không còn trong danh sách.")
+                            : null;
+                        var code = selected?.Field("StandardProjectCode");
+                        if (string.IsNullOrWhiteSpace(code)) code = selected?.Name;
+                        var matchingRows = selected is null ? syncRows
+                            : syncRows.Where(row => row.Code.Trim().Equals(code, StringComparison.OrdinalIgnoreCase)).ToArray();
+                        if (selected is not null && matchingRows.Length == 0)
+                            throw new InvalidOperationException("Không tìm thấy dự án này trong danh mục chuẩn của bạn.");
+                        var result = selected is null
+                            ? StandardProjectSync.Plan(saved, matchingRows, ct, preserveInactive: true)
+                            : StandardProjectSync.Plan([selected], matchingRows, ct);
+                        if (selected is not null)
+                        {
+                            if (result.Summary.Skipped > 0)
+                                throw new InvalidOperationException(result.Summary.Projects.First(item => item.Status == "skipped").Note);
+                            saved[saved.FindIndex(project => project.Id == selected.Id)] = result.Projects.Single();
+                            result = result with { Projects = saved };
+                        }
+                        return (result.Summary.Added > 0 || result.Summary.Updated > 0 ? result.Projects : null, result);
+                    }, ct);
                     if (syncRows.Length > 0)
-                    {
-                        standardSettings.StandardCatalogUser = standardUser;
-                        SettingsStore.Save(standardSettings);
-                    }
+                        SettingsStore.Update(settings => settings.StandardCatalogUser = standardUser, ct);
                     return new { currentUser = standardUser, summary = new { plan.Summary.Added, plan.Summary.Updated, plan.Summary.Unchanged, plan.Summary.Skipped },
                         projects = plan.Projects.Select(Project).ToArray() };
                 }
@@ -884,7 +903,7 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     }
                     if (S("profilerPath").Length > 0) {
                         SqlTraceSession.ValidateProfilerPath(S("profilerPath"));
-                        var preferences = SettingsStore.Load(); preferences.Profiler18Path = S("profilerPath"); SettingsStore.Save(preferences);
+                        SettingsStore.Update(settings => settings.Profiler18Path = S("profilerPath"), ct);
                     }
                     var template = ProfilerTemplate.Default(t.Database);
                     if (S("templatePath").Length > 0) template = template with { TraceTemplatePath = S("templatePath") };
@@ -972,21 +991,23 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
         await persistenceGate.WaitAsync(ct);
         try
         {
-            var existing = ProjectStore.Load();
-            if (preserveProgramPath)
+            ProjectStore.Update(existing =>
             {
-                var previous = existing.FirstOrDefault(p => p.Id == project.Id);
-                project = WithUpdatePath(project, previous?.Field("UpdatePath") ?? "");
-                var customPath = previous?.Field("ProgramPath");
-                if (!string.IsNullOrWhiteSpace(customPath))
+                if (preserveProgramPath)
                 {
-                    var raw = XmlTools.Parse(project.RawXml).Root!;
-                    raw.SetElementValue("ProgramPath", customPath);
-                    project = project with { RawXml = raw.ToString(SaveOptions.DisableFormatting) };
+                    var previous = existing.FirstOrDefault(p => p.Id == project.Id);
+                    project = WithUpdatePath(project, previous?.Field("UpdatePath") ?? "");
+                    var customPath = previous?.Field("ProgramPath");
+                    if (!string.IsNullOrWhiteSpace(customPath))
+                    {
+                        var raw = XmlTools.Parse(project.RawXml).Root!;
+                        raw.SetElementValue("ProgramPath", customPath);
+                        project = project with { RawXml = raw.ToString(SaveOptions.DisableFormatting) };
+                    }
                 }
-            }
-            else EnsureUniqueProject(existing, project);
-            ProjectStore.Save(ProjectImporter.Merge(existing, [project], true).Projects);
+                else EnsureUniqueProject(existing, project);
+                return (ProjectImporter.Merge(existing, [project], true).Projects, true);
+            }, ct);
         }
         finally { persistenceGate.Release(); }
     }

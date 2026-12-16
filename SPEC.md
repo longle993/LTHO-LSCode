@@ -1,5 +1,42 @@
 # Mục tiêu LSCode
 
+## Thiết kế lại Cài đặt WebView
+
+Phạm vi đã chốt ngày 16/12/2026. Giữ hộp Cài đặt, tổ chức lại nội dung theo sáu mục với điều hướng dọc bên trái. Bố cục dùng hệ giao diện của LSCode, lấy cảm hứng từ ảnh tham chiếu. [Đối chiếu hiện trạng và thiết kế](contexte/thiet-ke-cai-dat-webview.md)
+
+| Mã | Tiêu chí nghiệm thu dự kiến |
+| --- | --- |
+| SET-01 | Mở được Cài đặt từ điểm vào hiện tại và mở thẳng Phím tắt từ bảng lệnh. Điều hướng qua các mục và trở về vùng làm việc bằng bàn phím, đưa focus về vị trí phù hợp. Workbench và tab tài liệu giữ trạng thái khi vào, ra Cài đặt. |
+| SET-02 | Giữ một bản nháp xuyên suốt các mục. Xem trước theme trong Cài đặt và chỉ đổi IDE sau khi **Lưu thay đổi** thành công. Hủy, Esc và đóng hộp thoại hỏi trước khi bỏ bản nháp nếu có thay đổi. Lỗi lưu giữ bản nháp để thử lại. Kiểm tra trùng phím tắt và tương phản màu nút trên toàn bản nháp. |
+| SET-03 | Kiểm tra bốn theme, cửa sổ rộng và hẹp, Windows scale 100% và 150%. Không cuộn ngang ngoài các danh sách có chủ đích. Trạng thái chọn, lỗi và focus đọc được bằng bàn phím và trình đọc màn hình. Thanh thao tác không che phần tử đang nhận focus. |
+| SET-04 | Các cài đặt editor, lối tắt, SQL và công cụ vẫn có thể thao tác như hiện tại. Cập nhật vẫn kiểm tra phát hành khi người dùng bấm nút, có hủy và xử lý tài liệu chưa lưu theo hợp đồng hiện có. |
+| SET-05 | Đo thời gian mở Cài đặt và phản hồi khi đổi mục trên cùng máy và cùng bản fixture. Preview tĩnh, tận dụng token và tải lười của LSCode. |
+
+## Độ phản hồi khi chạy hai phiên WebView
+
+- Hai tiến trình chạy cùng bản LSCode giữ giao diện và thao tác đóng phản hồi khi mở hai dự án, kể cả khi fixture mô phỏng đọc source chậm. Lượt kiểm tra thay đổi file giữ khả năng phát hiện chỉnh sửa từ bên ngoài.
+- Bản nháp thuộc đúng phiên. Hai phiên có thể lưu phục hồi và thoát độc lập. Kiểm tra cả trường hợp phiên thứ hai không có bản nháp và trường hợp phục hồi từ phiên đã thoát bất thường.
+- Hai tiến trình mở hoặc cập nhật các dự án khác nhau có thể giữ cả hai thay đổi của danh mục và lịch sử truy cập. Dự án vẫn mở được khi tệp thiết lập cục bộ bị hỏng và tệp lỗi được giữ để phục hồi.
+- Đo một phiên và hai phiên với cùng kịch bản, ghi độ trễ luồng UI và CPU/GPU theo tiến trình. Đối chiếu WebView2 của LSCode, trình duyệt đang chạy và DWM tại thời điểm giật. Dùng fixture trong kiểm thử hồi quy.
+
+## Cập nhật LSCode từ GitHub Releases
+
+Mỗi lần push lên `main`, GitHub Actions build và kiểm thử LSCode Windows x64. Sau khi các kiểm tra đạt, workflow công bố bản chạy trực tiếp và bộ cài Inno Setup lên GitHub Releases của `longle993/LTHO-LSCode`. Từ bản đầu có updater, người dùng kiểm tra và cài bản mới trong **Cài đặt → Cập nhật**.
+
+| Mã | Tiêu chí nghiệm thu |
+| --- | --- |
+| UPD-01 | Workflow chạy khi push `main`, tái sử dụng build WebView và hai bộ kiểm thử .NET của repo. Cả hai gói được tạo từ cùng bản Windows x64 self-contained và dùng chung phiên bản tăng dần, gắn với commit đã build. Phiên bản hiển thị trong ứng dụng, bộ cài và tag phát hành khớp nhau. |
+| UPD-02 | Chỉ công bố release sau khi build, test và đóng gói thành công. Release có đủ gói chạy trực tiếp và bộ cài cùng metadata SHA-256. Lỗi hoặc lần chạy bị hủy giữ nguyên bản phát hành gần nhất. Lần chạy cũ hoặc chạy lại cùng phiên bản không được đưa kênh cập nhật lùi về sau. Gói phát hành chỉ chứa mẫu `appsettings.json` trống. |
+| UPD-03 | Bấm **Cập nhật** mới kiểm tra. Giao diện hiển thị phiên bản đang dùng, kết quả đang kiểm tra, đã mới nhất, có bản mới, hoặc lỗi có thể thử lại. Chỉ phiên bản hợp lệ mới hơn mới có nút **Cài đặt và khởi động lại**. Chọn đúng gói cho bản cài hoặc bản chạy trực tiếp. Người dùng xác nhận trước khi thay file và có thể hủy ở các bước chưa áp dụng cập nhật. |
+| UPD-04 | Kênh mở từ URL HTTPS cố định của GitHub Releases cho đúng repo. Dùng tên gói được quy định và đối chiếu SHA-256 từ metadata GitHub với dữ liệu tải trước khi chạy bộ cài hoặc giải nén. Sai hash, thiếu digest, sai gói, chuyển hướng ngoài máy chủ tải của GitHub, hoặc file ZIP có đường dẫn thoát thư mục hay tên đích trùng đều dừng trước khi sửa bản đang dùng. |
+| UPD-05 | Cập nhật dùng luồng đóng ứng dụng hiện có để xử lý thay đổi chưa lưu. Nếu người dùng hủy đóng hoặc một tiến trình khác giữ file, updater không thay file trong lúc LSCode còn chạy. Bộ cài nâng cấp đúng thư mục hiện tại. Bản chạy trực tiếp giữ nguyên đường dẫn EXE và chỉ thay các file thuộc gói ứng dụng. Cả hai giữ nguyên `appsettings.json`, hồ sơ, dữ liệu người dùng và các file ngoài phạm vi gói. |
+| UPD-06 | Bản chạy trực tiếp phải xác minh và chuẩn bị cả gói trước khi đóng LSCode. Lưu bản sao các file ứng dụng sẽ thay và thông tin khôi phục trước khi ghi. Thất bại khi thay file hoặc khi bản mới không khởi động đến trạng thái sẵn sàng sẽ phục hồi bản cũ tại đúng đường dẫn. Sau gián đoạn, lần chạy lại bộ cập nhật nhận ra cập nhật dở dang và phục hồi trước khi thử tiếp. Cập nhật lặp đồng thời cùng thư mục chỉ áp dụng một lần. |
+| UPD-07 | Kiểm thử khóa hợp đồng phiên bản, kết quả của nút, chọn gói, xác minh tải xuống, bảo toàn dữ liệu và phục hồi tại chỗ. Kiểm chứng luồng tải và cập nhật từ gói thử nghiệm ở thư mục tạm, xác nhận EXE mới ở đúng đường dẫn và dữ liệu cũ còn nguyên. Tài liệu nêu cách cài thủ công bản đầu có updater. Vòng triển khai này bàn giao bản staging để duyệt, trước khi push `main` và phát hành công khai. |
+
+Phạm vi bản đầu là Windows x64, một kênh cập nhật từ `main`, với xác nhận của người dùng trước khi cài đặt. Gói tải không chứa token GitHub hay cấu hình kết nối của máy build.
+
+Bản chạy trực tiếp có thể tiếp nhận DLL chẩn đoán .NET x64 có tên theo phiên bản còn sót trong thư mục cũ nếu SHA-256 của tệp trùng với tệp cùng tên trong gói cập nhật đã xác minh. Tệp không khớp hoặc tệp ngoài mẫu tên này vẫn chặn cập nhật trước khi thay đổi bản cài.
+
 ## Cấu hình kết nối đồng bộ dự án
 
 - WebView đọc kết nối danh mục dự án từ `appsettings.json` cạnh EXE. Ưu tiên `ConnectionStrings.ConnectStrEncrypted` theo định dạng FCode `ConnectStr`, rồi dùng `ConnectionStrings.ConnectStr` nếu ô mã hóa để trống.
@@ -170,7 +207,7 @@ Khi lưu **Dynamic Template Studio**, lỗi kiểm tra dữ liệu chỉ rõ tem
 
 ## Tốc độ cuộn chuột trong editor WebView
 
-- Trong **Cài đặt → Giao diện & công cụ → Tốc độ cuộn chuột**, chọn 0,5×, 1×, 1,5×, 2× hoặc 3×. **Lưu cài đặt** áp dụng ngay cho các editor đang mở và lưu cho lần khởi động sau. Đóng cài đặt mà chưa lưu giữ tốc độ hiện tại.
+- Trong **Cài đặt → Trình soạn thảo → Tốc độ cuộn chuột**, chọn 0,5×, 1×, 1,5×, 2× hoặc 3×. **Lưu thay đổi** áp dụng ngay cho các editor đang mở và lưu cho lần khởi động sau. Chọn bỏ bản nháp khi đóng Cài đặt giữ tốc độ hiện tại.
 - Hồ sơ thiếu thiết lập hoặc có hệ số ngoài danh sách dùng 1×. Hệ số áp dụng cho cuộn dọc và cuộn ngang bằng con lăn trong Monaco, gồm editor chính, editor chia đôi và cửa sổ xem nhanh entity. Cử chỉ Ctrl + con lăn vẫn dùng để đổi cỡ chữ. Phiên bản WPF/AvalonEdit đời trước nằm ngoài phạm vi.
 
 ## Ghost text trong editor XML và SQL

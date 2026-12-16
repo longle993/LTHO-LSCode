@@ -10,6 +10,16 @@ Ngày 10/11/2026. Stack được chọn: React 18, TypeScript, Monaco Editor, WP
 
 Mở `artifacts/publish-webview/LSCode.WebView.exe`. Giữ nguyên toàn bộ thư mục đi kèm, đặc biệt `wwwroot`, `Assets`, `Template`, DLL và `LSCode.TraceHost.exe`; không chỉ sao chép một file EXE. `build-webview.ps1 -Publish` tạo bản Windows x64 self-contained nên máy chạy không cần cài .NET 10 Desktop Runtime; vẫn cần Microsoft Edge WebView2 Runtime.
 
+## Cập nhật LSCode
+
+Nếu bản đang dùng chưa có nút **Cập nhật**, hãy cài thủ công bản đầu có tính năng này từ [GitHub Releases của LSCode](https://github.com/longle993/LTHO-LSCode/releases). Với bản cài Windows, dùng bộ cài Inno Setup và giữ thư mục cài hiện tại. Với bản chạy trực tiếp, giải nén toàn bộ gói ZIP, giữ `appsettings.json` đang dùng cạnh EXE và chạy từ thư mục mới có đủ file đi kèm.
+
+Trong LSCode, mở **Cài đặt → Cập nhật** rồi bấm **Cập nhật** để kiểm tra. Khi có phiên bản mới, chọn **Cài đặt và khởi động lại**. Nếu còn bản nháp Cài đặt, LSCode hỏi trước khi bỏ bản nháp, sau đó xử lý các tài liệu chưa lưu. Bản cài và bản chạy trực tiếp đều giữ thư mục hiện tại, cấu hình kết nối và dữ liệu người dùng.
+
+Nếu bản chạy trực tiếp báo `Unmanaged destination already exists` với `mscordaccore_amd64_amd64_*.dll`, trình cập nhật cũ đã dừng trước khi thay tệp vì DLL có sẵn nhưng nằm ngoài danh sách tệp của bản đang chạy. Bản sửa cho phép cập nhật khi DLL trùng SHA-256 với tệp trong gói đã xác minh. Nếu đã có bản chạy trực tiếp dùng trình cập nhật cũ, hãy dùng bản có helper đã sửa trước khi thử lại.
+
+Nếu bản chạy trực tiếp không khởi động thành công sau khi thay file, trình cập nhật khôi phục bản trước. Nếu cập nhật bị gián đoạn, LSCode chỉ tới tệp `Recover-LSCode.cmd` của lần cập nhật. Nếu EXE chưa mở được, tìm tệp này trong thư mục con tương ứng dưới `%LOCALAPPDATA%\LSCode\Updates`. Chạy tệp phục hồi trước khi thử cập nhật lại.
+
 ### Khởi động và thao tác trong trình soạn thảo
 
 - Màn chờ xanh hiện từ cửa sổ Windows trước khi WebView2 khởi tạo. Màn chờ đóng khi giao diện đã vẽ xong màn chọn dự án. Nếu WebView2 lỗi hoặc quá 45 giây, app hiển thị lỗi để người dùng có thể đóng và mở lại. Tailwind v4 điều khiển chuyển động của màn chờ web và thanh tải, không bật Preflight. Tùy chọn giảm chuyển động được áp dụng cho các hiệu ứng tải.
@@ -21,7 +31,7 @@ Mở `artifacts/publish-webview/LSCode.WebView.exe`. Giữ nguyên toàn bộ th
 - Trong tab **DB**, gõ tên object để tìm. App đợi 280 ms sau lần gõ cuối, hoặc 500 ms khi bật **Tìm nội dung**, hủy yêu cầu cũ và giữ kết quả trước trong lúc chờ. Kết quả phân trang 200 dòng bằng `ROW_NUMBER()` và `TOP`, tương thích SQL Server không hỗ trợ `OFFSET … FETCH`. Bộ nhớ đệm tối đa 24 trang trong 30 giây. Nút **Tìm**, Enter và **Tải lại** truy vấn trực tiếp.
 - Bấm **Ẩn không gian dự án** ở đầu sidebar. Bấm biểu tượng **File dự án**, **Chức năng ERP** hoặc **Database** ở thanh dọc để hiện lại vùng tương ứng.
 - Kéo mép trên của panel kết quả để đổi chiều cao. Có thể Tab đến mép này rồi dùng mũi tên lên/xuống, Shift để tăng bước, hoặc Home/End để chọn chiều cao nhỏ nhất/lớn nhất.
-- **SQL Profiler** mở thành tab cạnh các file. Tên đăng nhập mặc định là `profile`. Khi nhận sự kiện, lưới cuộn xuống cuối và hiện SQL của sự kiện mới nhất. Chọn hoặc cuộn đến dòng cũ sẽ tạm ngưng tự cuộn trong khi phiên thu tiếp tục. Bấm **Theo dõi cuối lưới** để theo tiếp. Kéo qua các ô rồi nhấn **Ctrl+C** để dán vùng vào Excel. Đổi tab giữ phiên thu, đóng tab sẽ dừng phiên.
+- **SQL Profiler** mở thành tab cạnh các file. Tên đăng nhập mặc định là `profile`. Chọn đường dẫn executable trong **Cài đặt → SQL và công cụ**. Khi nhận sự kiện, lưới cuộn xuống cuối và hiện SQL của sự kiện mới nhất. Chọn hoặc cuộn đến dòng cũ sẽ tạm ngưng tự cuộn trong khi phiên thu tiếp tục. Bấm **Theo dõi cuối lưới** để theo tiếp. Kéo qua các ô rồi nhấn **Ctrl+C** để dán vùng vào Excel. Đổi tab giữ phiên thu, đóng tab sẽ dừng phiên.
 - Nhấn `Ctrl+Shift+T` để mở một tab **Cấu trúc và dữ liệu** cạnh đường dẫn file. Con trỏ vào ngay ô **Bảng**. Nhấn Tab để đi qua **Cột SELECT**, **WHERE**, **ORDER BY**. Dùng mũi tên để chọn gợi ý rồi nhấn Tab để chèn và chuyển ô. Gợi ý chèn tên cột thông thường trực tiếp, dùng ngoặc vuông cho tên có ký tự đặc biệt. Nhập tên bảng để dùng schema `dbo`, hoặc nhập `schema.bảng` cho schema khác. Đổi **App/Sys** ngay trong tab để tra cùng tên bảng trên DB khác. Mỗi tab giữ kết nối riêng, và đổi DB sẽ xóa bộ lọc và kết quả của DB trước.
 - Chế độ **Cấu trúc** hiển thị khóa chính, khóa ngoại và ràng buộc duy nhất. Chọn các dòng rồi nhấn chuột phải. **Gen ADD COLUMN** và **Gen ALTER COLUMN** sao chép script theo định nghĩa hiện tại của cột để bạn dán vào tab SQL, chỉnh và chạy. **DROP COLUMN** chạy lệnh trên kết nối hiện tại sau khi xác nhận. SQL Server sẽ từ chối nếu cột còn phụ thuộc vào khóa hoặc ràng buộc.
 - Để tạo script phân kỳ ERP, mở bảng trên kết nối **App**. Nếu tên gốc khớp `dbo.sysgendata.basetable`, chẳng hạn `d46`, `d46$` hoặc `d46$000000`, script tác động tới bảng mẫu, bảng `$log` nếu có và gọi `FastBusiness$Partition$Execute` cho các bảng `$%Partition`. Khoảng chạy lấy từ ngày nhỏ nhất trong `dmstt.ngay_gh1` đến ngày lớn nhất trong `dmstt.ngay_gh2`. Với **ADD**, script bỏ qua các cột đã có và cập nhật `NULL` thành chuỗi rỗng cho cột kiểu ký tự cho phép `NULL`. Với **ALTER**, script đổi kiểu và khả năng nhận `NULL` của cột hiện có.
@@ -42,7 +52,7 @@ $env:LSCODE_TEST_SQL_SERVER = '(localdb)\MSSQLLocalDB'
 dotnet run --project tests/LSCode.WebView.Tests -c Release -- --sql
 ```
 
-Để tạo bộ cài Windows x64, sau khi build frontend, publish self-contained vào thư mục mới. Chạy Inno Setup với `scripts/LSCode.WebView.iss` và `/DPublishDir=<thư mục publish>`. Đặt bộ khởi động WebView2 của Microsoft ở `artifacts/installer-tools/MicrosoftEdgeWebview2Setup.exe` trước khi biên dịch bộ cài. Kết quả nằm tại `artifacts/installer/LSCode-WebView-Setup-x64.exe`.
+Để đóng gói Windows x64, chạy `./build-webview.ps1 -Test -Publish -Package -Version 1.1.1 -PublishDirectory artifacts/release-publish -PackageDirectory artifacts/release` trong PowerShell 7 với Inno Setup. Lệnh tạo ZIP và `LSCode-WebView-Setup-1.1.1-win-x64.exe` từ cùng thư mục publish sạch. [Hướng dẫn cài đặt và đóng gói](CAI-DAT-LSCODE.vi.md)
 
 1. Chọn dự án trong thanh ngữ cảnh, hoặc mở thư mục/file để làm việc độc lập.
 2. Với dự án đã đồng bộ, mở tab SQL sẽ có các target App/SYS do .NET đọc từ cấu hình. Target được giữ riêng cho từng tab.
@@ -66,8 +76,8 @@ Trong trình soạn thảo XML, khối CDATA dùng màu cú pháp SQL, còn CDAT
 - Các category trong preview Dir là tab theo thứ tự khai báo trong view. Các field chưa gán category luôn hiển thị phía trên thanh tab. Nội dung phía dưới gồm field và Grid chi tiết của category đang chọn. Dùng **← / →** để chuyển tab khi thanh tab đang được chọn.
 - **Dự án của bạn** xếp dự án đã mở gần nhất lên đầu. Có thể xóa profile sau khi xác nhận. Profile tạo thủ công trùng sẽ được báo lỗi. Trường **Thư mục update** mặc định là `\\172.168.5.14\CustomerUpdate\<Tên dự án>\update\` và có thể sửa trong thông tin profile.
 - Nhấn **Ctrl+Shift+N** để mở cửa sổ LSCode mới và chọn dự án khác. Trong không gian dự án, cuộn ngang để đọc tên file và menu dài. Bấm **×** cạnh nhóm controller để bỏ nhóm khỏi cây File.
-- Cây File làm nổi bật hàng thư mục và đường dẫn của file đang xem. Trong **Cài đặt → Giao diện & công cụ**, chỉnh riêng **Cỡ chữ Không gian dự án** (11–19 px) và **Cỡ chữ editor** (10–24 px), rồi bấm **Lưu cài đặt**.
-- Chỉnh **Tốc độ cuộn chuột** ngay dưới **Cỡ chữ editor**. Chọn **0,5×** để cuộn chậm, **1× (Mặc định)** để trở về tốc độ ban đầu, hoặc **1,5×**, **2×**, **3×** để cuộn nhanh hơn. Bấm **Lưu cài đặt** để áp dụng ngay và giữ mức đã chọn khi mở lại LSCode. Hệ số dùng cho cuộn dọc và cuộn ngang trong Monaco, kể cả editor chia đôi và cửa sổ xem nhanh entity.
+- Cây File làm nổi bật hàng thư mục và đường dẫn của file đang xem. Trong **Cài đặt → Trình soạn thảo**, chỉnh riêng **Cỡ chữ Không gian dự án** (11–19 px) và **Cỡ chữ editor** (10–24 px), rồi bấm **Lưu thay đổi**.
+- Chỉnh **Tốc độ cuộn chuột** ngay dưới **Cỡ chữ editor**. Chọn **0,5×** để cuộn chậm, **1× (Mặc định)** để trở về tốc độ ban đầu, hoặc **1,5×**, **2×**, **3×** để cuộn nhanh hơn. Bấm **Lưu thay đổi** để áp dụng ngay và giữ mức đã chọn khi mở lại LSCode. Hệ số dùng cho cuộn dọc và cuộn ngang trong Monaco, kể cả editor chia đôi và cửa sổ xem nhanh entity.
 - Trên cửa sổ đủ rộng, kéo vạch ở mép phải **Không gian dự án** để đổi chiều rộng. Có thể đưa focus vào vạch rồi dùng **← / →**. LSCode lưu độ rộng khi thả chuột hoặc chỉnh bằng bàn phím.
 
 Trình duyệt tại `http://127.0.0.1:4173` chỉ dùng xem/kiểm tra giao diện. Không có HTTP backend hoặc kết nối SQL trong bản xem này. Mở EXE để dùng chức năng thật.
@@ -224,7 +234,7 @@ Phạm vi: `MenuEditor.NextCommandId` trong `src/LSCode.Infrastructure/MenuEdito
 
 - Mở bảng lệnh từ ô **Tìm file, lệnh và công cụ…** trên thanh tiêu đề hoặc bằng `Ctrl+Shift+P`. Bấm đường dẫn trên thanh dự án để mở thư mục hiện tại. Dùng nút **Sao chép đường dẫn thư mục** hoặc nhấp chuột phải trên đường dẫn để sao chép. **Mở thư mục** chọn một thư mục khác.
 - Mở **Thao tác dự án** để **Làm mới web.config** hoặc xem trước các tệp cần xóa trong **Structure/App**. LSCode chỉ xóa sau khi bạn xác nhận.
-- Chọn **Cài đặt → Giao diện → Theme → Giáng sinh** rồi **Lưu cài đặt**. Mục **Màu nút tùy chỉnh** mở phần xem trước, chỉnh và đặt lại màu cho theme đang chọn.
+- Chọn thẻ **Giáng sinh** trong **Cài đặt → Giao diện → Chủ đề**, rồi bấm **Lưu thay đổi** để áp dụng cho IDE. Mục **Màu nút tùy chỉnh** mở phần xem trước, chỉnh và đặt lại màu cho theme đang chọn.
 - Theme Giáng sinh dùng nền xanh băng. Cây thông, chữ Merry Christmas, các nhân vật, căn nhà và xe tuần lộc được tách từ hai tranh gốc. Bông tuyết rơi và xoay. Bỏ chọn **Hiệu ứng hạt** hoặc bật giảm chuyển động của Windows để cố định bông tuyết, dây đèn và xe tuần lộc.
 
 ## Thanh công cụ, đóng nhóm file và SQL Debug / Watch (15/11/2026)

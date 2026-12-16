@@ -27,11 +27,11 @@ internal sealed class ExecuteStudioCommandHandler(
             case "document.open":
                 var open = Text("path");
                 if (open.Length == 0) open = dialogs.OpenFile() ?? "";
-                return open.Length == 0 ? null : await documents.OpenAsync(open, cancellationToken);
+                return open.Length == 0 ? null : await Task.Run(() => documents.OpenAsync(open, cancellationToken), cancellationToken);
             case "document.openMany":
                 var opened = new List<DocumentInfo>();
                 foreach (var file in dialogs.OpenFiles())
-                    opened.Add(await documents.OpenAsync(file, cancellationToken));
+                    opened.Add(await Task.Run(() => documents.OpenAsync(file, cancellationToken), cancellationToken));
                 return opened;
             case "file.pick":
                 return await dialogs.PickFileAsync();
@@ -51,7 +51,8 @@ internal sealed class ExecuteStudioCommandHandler(
                 }
                 if (string.IsNullOrEmpty(path)) return null;
                 var newPath = Flag("saveAs") || Text("path").Length == 0;
-                var saved = await documents.SaveAsync(Text("id"), path, Text("text"), payload.GetProperty("version").GetInt64(), cancellationToken, Flag("overwriteReadOnly"));
+                var saved = await Task.Run(() => documents.SaveAsync(Text("id"), path, Text("text"),
+                    payload.GetProperty("version").GetInt64(), cancellationToken, Flag("overwriteReadOnly")), cancellationToken);
                 if (newPath) tools.InvalidateControllerIndex(path);
                 return saved;
             case "requestTracking.exportTemplate":
@@ -68,7 +69,7 @@ internal sealed class ExecuteStudioCommandHandler(
                 var exportId = Guid.NewGuid().ToString("N");
                 try
                 {
-                    await documents.SaveAsync(exportId, exportPath, Text("text"), 1, cancellationToken);
+                    await Task.Run(() => documents.SaveAsync(exportId, exportPath, Text("text"), 1, cancellationToken), cancellationToken);
                     return exportPath;
                 }
                 finally
@@ -76,7 +77,7 @@ internal sealed class ExecuteStudioCommandHandler(
                     documents.Release(exportId);
                 }
             case "document.changed":
-                return await documents.ChangedAsync(Text("id"), cancellationToken);
+                return await Task.Run(() => documents.ChangedAsync(Text("id"), cancellationToken), cancellationToken);
             case "document.close":
                 documents.Release(Text("id"));
                 return true;

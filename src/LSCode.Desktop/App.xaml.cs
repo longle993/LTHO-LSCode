@@ -22,6 +22,24 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        try
+        {
+            var startup = DesktopUpdate.CheckStartup(e.Args);
+            if (startup != DesktopUpdate.StartupResult.Allowed)
+            {
+                if (startup == DesktopUpdate.StartupResult.RecoveryNeeded)
+                    MessageBox.Show(DesktopUpdate.GetRecoveryMessage(), "LSCode");
+                Shutdown(1);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!e.Args.Contains("--update-ready"))
+                MessageBox.Show("Không thể kiểm tra trạng thái cập nhật. " + ex.Message, "LSCode");
+            Shutdown(1);
+            return;
+        }
         var smoke=e.Args.Contains("--smoke");
         if(smoke)
         {
@@ -35,6 +53,9 @@ public partial class App : System.Windows.Application
                 Environment.SetEnvironmentVariable("LSCODE_DATA_HOME",data);
             }
         }
-        new StudioWindow(smoke).Show();
+        var window = new StudioWindow(smoke);
+        window.Show();
+        if (!smoke && DesktopUpdate.TakeUpdateError() is { Length: > 0 } error)
+            MessageBox.Show(window, "Cập nhật LSCode chưa hoàn tất.\n\n" + error, "LSCode");
     }
 }

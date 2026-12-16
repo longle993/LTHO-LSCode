@@ -100,6 +100,7 @@ const TableTool = lazy(() => loadTableTools().then(m => ({ default: m.TableTool 
 const TableToolErrorBoundary = lazy(() => loadTableTools().then(m => ({ default: m.TableToolErrorBoundary })));
 
 type Tab = DocumentInfo & { saved: string; target?: Target; project?: string };
+type RecoveryDocument = Pick<DocumentInfo, "name" | "text" | "encoding" | "bom" | "newline">;
 type SqlRunResult = QueryResult & { failed?: true };
 const safeSqlDebugReplayErrors = new Set([102, 105, 137, 156, 195, 207, 208, 319, 4104]);
 type TableTab = { id: string; number: number; target?: Target; table?: string; projectConnection?: "pending" | "ready" };
@@ -619,6 +620,7 @@ export default function App({
   }, [split]);
   const suppress = useRef(false),
     notified = useRef(new Set<string>()),
+    externalFileCheck = useRef<Pick<Tab, "id" | "path"> & { cancel: () => void }>(),
     dbGeneration = useRef(0),
     dbLoadedQuery = useRef(""),
     dbRequest = useRef<ReturnType<typeof operation<Table>>>(),
@@ -1166,21 +1168,37 @@ export default function App({
     if (native) await request("document.close", { id: t.id });
   }
   const closingSession = useRef(false);
-  const persistRecovery = useCallback(
-    () =>
-      request("recovery.save", {
-        documents: latest.current.tabs.filter(dirty).map((t) => ({
-          name: t.name,
-          text: textOf(t),
-          encoding: t.encoding,
-          bom: t.bom,
-          newline: t.newline,
-        })),
-      }),
-    [],
-  );
-  const closeWindow = useCallback(async (restartForUpdate = false) => {
+  const beforeSettingsWindowClose = useRef<() => Promise<boolean>>();
+  const recoveryReady = useRef(false);
+  const lastRecovery = useRef<RecoveryDocument[]>([]);
+  const recoveryWrite = useRef<Promise<unknown> | undefined>(undefined);
+  const persistRecovery = useCallback(async () => {
+    if (!recoveryReady.current || recoveryWrite.current) return;
+    const documents: RecoveryDocument[] = [];
+    for (const tab of latest.current.tabs) {
+      const text = textOf(tab);
+      if (text === tab.saved) continue;
+      const { name, encoding, bom, newline } = tab;
+      documents.push({ name, text, encoding, bom, newline });
+    }
+    const previous = lastRecovery.current;
+    if (documents.length === previous.length && documents.every((doc, index) => {
+      const saved = previous[index];
+      return doc.name === saved.name && doc.text === saved.text && doc.encoding === saved.encoding &&
+        doc.bom === saved.bom && doc.newline === saved.newline;
+    })) return;
+    const write = operation("recovery.save", { documents }, 10000).promise;
+    recoveryWrite.current = write;
+    try {
+      await write;
+      lastRecovery.current = documents;
+    } finally {
+      recoveryWrite.current = undefined;
+    }
+  }, []);
+  const closeWindow = useCallback(async (updateToken?: string, restartForUpdate = false) => {
     if (closingSession.current) return;
+    if (!updateToken && beforeSettingsWindowClose.current && !await beforeSettingsWindowClose.current()) return;
     if (watchBusy.current) { setStatus("Dừng Watch trước khi đóng ứng dụng."); return; }
     if (menuBusy.current) { setStatus("Menu đang xử lý. Thử đóng lại khi hoàn tất."); return; }
     if (menuDirty.current && !await confirmMenu("Các thay đổi menu chưa lưu sẽ bị bỏ khi đóng ứng dụng.")) return;
@@ -1204,9 +1222,14 @@ export default function App({
       }
     }
     closingSession.current = true;
+    externalFileCheck.current?.cancel();
     try {
-      await request("recovery.save", { documents: [] });
-      await request("window.close", { restartForUpdate });
+      if (recoveryReady.current) {
+        await recoveryWrite.current?.catch(() => {});
+        await operation("recovery.save", { documents: [] }, 10000).promise;
+        lastRecovery.current = [];
+      }
+      await request("window.close", updateToken ? { updateToken } : restartForUpdate ? { restartForUpdate } : {});
     } finally {
       closingSession.current = false;
     }
@@ -1214,7 +1237,7 @@ export default function App({
   useEffect(
     () =>
       subscribe((e) => {
-        if (e.type === "window.closing") void guard(closeWindow);
+        if (e.type === "window.closing") void guard(() => closeWindow());
         else if (e.type === "files.dropped" && e.paths?.length) {
           void guard(async () => {
             for (const path of e.paths!) await open(path);
@@ -1263,17 +1286,9 @@ export default function App({
         await openProject(selected);
         performance.measure("startup.project", { start, end: performance.now() });
       }).finally(() => setOpeningInitialProject(false));
-      const recovery = await guard(() => request<
-        {
-          name: string;
-          text: string;
-          encoding: string;
-          bom: boolean;
-          newline: string;
-        }[]
-      >("recovery.load")) ?? [];
+      const recovery = await guard(() => request<RecoveryDocument[]>("recovery.load"));
       await opening;
-      for (const r of recovery) {
+      for (const r of recovery ?? []) {
         const d = await request<DocumentInfo>("document.restore", {
           ...r,
           id: crypto.randomUUID(),
@@ -1283,11 +1298,14 @@ export default function App({
         setTabs((old) => [...old, { ...d, saved: "" }]);
         setActiveId(d.id);
       }
+      // A failed load leaves the old snapshot unclaimed. New edits can still use a separate snapshot.
+      recoveryReady.current = true;
+      lastRecovery.current = recovery ?? [];
       setReady(true);
       setStatus(
-        recovery.length
+        recovery?.length
           ? `Đã khôi phục ${recovery.length} file chưa lưu`
-          : "Đã kết nối .NET",
+          : recovery ? "Đã kết nối .NET" : "Đã kết nối .NET. Chưa đọc được bản nháp phục hồi.",
       );
     }).finally(() => setOpeningInitialProject(false));
   }, [guard]);
@@ -1336,16 +1354,23 @@ export default function App({
   useEffect(() => {
     if (!native || !ready) return;
     const timer = setInterval(() => {
-      if (!closingSession.current) void guard(persistRecovery);
+      if (!closingSession.current) void persistRecovery().catch(() => {
+        if (!closingSession.current) setStatus("Chưa lưu được bản nháp phục hồi.");
+      });
     }, 8000);
     return () => clearInterval(timer);
-  }, [ready, guard, persistRecovery]);
+  }, [ready, persistRecovery]);
+  useEffect(() => {
+    const check = externalFileCheck.current;
+    if (check && !tabs.some((tab) => tab.id === check.id && tab.path === check.path)) check.cancel();
+  }, [tabs]);
   useEffect(() => {
     if (!native || !ready) return;
     let busy = false;
+    let disposed = false;
     let nextBackground = 0;
     const timer = setInterval(async () => {
-      if (busy) return;
+      if (busy || closingSession.current || document.hidden) return;
       busy = true;
       try {
         const { tabs, activeId } = latest.current;
@@ -1357,21 +1382,39 @@ export default function App({
           batch.push(background[nextBackground++ % background.length]);
         }
         for (const t of batch) {
-          if (await request<boolean>("document.changed", { id: t.id })) {
-            const current = latest.current.tabs.find((tab) => tab.id === t.id);
-            if (!current || current.path !== t.path) continue;
+          if (disposed || closingSession.current || document.hidden) break;
+          const findCurrent = () => latest.current.tabs.find((tab) => tab.id === t.id && tab.path === t.path);
+          if (!findCurrent()) continue;
+          const check = operation<boolean>("document.changed", { id: t.id }, 10000);
+          let cancelled = false;
+          const pending = { id: t.id, path: t.path, cancel: () => {
+            if (cancelled) return;
+            cancelled = true;
+            void check.cancel().catch(() => {});
+          } };
+          externalFileCheck.current = pending;
+          try {
+            if (!await check.promise || cancelled || disposed || closingSession.current) continue;
+            const current = findCurrent();
+            if (!current) continue;
             notified.current.add(t.id);
             setExternal(current);
             break;
+          } catch {
+            // A failed background probe can retry next cycle. Manual open and save still report errors.
+          } finally {
+            if (externalFileCheck.current === pending) externalFileCheck.current = undefined;
           }
         }
-      } catch (e) {
-        setError((e as Error).message);
       } finally {
         busy = false;
       }
     }, 2000);
-    return () => clearInterval(timer);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      externalFileCheck.current?.cancel();
+    };
   }, [ready]);
   useEffect(() => {
     if (!ready || !window.__LSCODE_SMOKE__) return;
@@ -2599,6 +2642,7 @@ export default function App({
       project: Project;
       targets: Target[];
       targetsDeferred?: boolean;
+      settingsSaved?: boolean;
     }>("project.open", { id: p.id, deferTargets: true }, 31_000).promise;
     if (version !== projectOpeningVersion.current) return;
     setProject(opened.project);
@@ -2636,6 +2680,7 @@ export default function App({
     setControllers([]);
     setExpandedController(undefined);
     setDialog("");
+    if (opened.settingsSaved === false) setStatus("Đã mở dự án. Chưa lưu được lịch sử truy cập.");
     let targetsPromise: Promise<Target | undefined> | undefined;
     projectConnectionLoad.current = () => targetsPromise ??= (
       opened.targetsDeferred
@@ -4274,11 +4319,16 @@ export default function App({
       )}
       {(dialog === "settings" || dialog === "shortcut-settings") && (
         <SettingsDialog
-          onRestart={() => { setDialog(""); void guard(() => closeWindow(true)); }}
+          beforeWindowClose={beforeSettingsWindowClose}
           initialSection={dialog === "shortcut-settings" ? "shortcuts" : "general"}
           settings={settings}
           commands={commandList}
           onClose={() => setDialog("")}
+          onInstallUpdate={async token => {
+            if (token === undefined) return closeWindow(undefined, true);
+            try { await closeWindow(token); }
+            finally { await request("update.cancel").catch(() => {}); }
+          }}
           onSave={async (next) => {
             await request("settings.save", { settings: next, saveShortcuts: true });
             setSettings(next);

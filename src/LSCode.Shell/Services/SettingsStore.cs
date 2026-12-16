@@ -44,26 +44,64 @@ public static class SettingsStore
     public static string Root => Environment.GetEnvironmentVariable("LSCODE_DATA_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LSCode");
     public static string FilePath => Path.Combine(Root, "settings.json");
     public static string ShortcutFilePath => Path.Combine(Root, "shortcuts.dat");
-    public static StudioSettings Load()
+    public static StudioSettings Load() => LoadCore(strictSettings: false, strictShortcuts: false);
+
+    private static StudioSettings LoadCore(bool strictSettings, bool strictShortcuts)
     {
         StudioSettings settings;
-        try { settings = File.Exists(FilePath) ? JsonSerializer.Deserialize<StudioSettings>(File.ReadAllText(FilePath)) ?? new() : new(); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { settings = new(); }
         try
         {
-            if (File.Exists(ShortcutFilePath))
+            using var file = ProfileFile.OpenRead(FilePath);
+            using var reader = file is null ? null : new StreamReader(file);
+            settings = reader is null ? new() : JsonSerializer.Deserialize<StudioSettings>(reader.ReadToEnd())
+                ?? throw new JsonException("Cài đặt không hợp lệ.");
+        }
+        catch (Exception ex) when (!strictSettings && ex is (IOException or JsonException or UnauthorizedAccessException)) { settings = new(); }
+        try
+        {
+            using var file = ProfileFile.OpenRead(ShortcutFilePath);
+            if (file is not null)
             {
-                var plaintext = ProtectedData.Unprotect(File.ReadAllBytes(ShortcutFilePath), null, DataProtectionScope.CurrentUser);
-                settings.Shortcuts = JsonSerializer.Deserialize<Dictionary<string, string[]>>(plaintext) ?? settings.Shortcuts;
+                using var bytes = new MemoryStream();
+                file.CopyTo(bytes);
+                var plaintext = ProtectedData.Unprotect(bytes.ToArray(), null, DataProtectionScope.CurrentUser);
+                settings.Shortcuts = JsonSerializer.Deserialize<Dictionary<string, string[]>>(plaintext)
+                    ?? throw new JsonException("Cấu hình phím tắt không hợp lệ.");
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or CryptographicException)
+        catch (Exception ex) when (!strictShortcuts && ex is (IOException or JsonException or UnauthorizedAccessException or CryptographicException))
         {
             System.Diagnostics.Trace.TraceWarning("Không đọc được cấu hình phím tắt: " + ex.Message);
         }
         return settings;
     }
     public static void Save(StudioSettings settings)
+    {
+        using var lease = AcquireWriteLease(default);
+        SaveLocked(settings, saveShortcuts: true);
+    }
+
+    public static void Update(Action<StudioSettings> update, CancellationToken cancellationToken)
+    {
+        Update(settings =>
+        {
+            update(settings);
+            return settings;
+        }, saveShortcuts: false, cancellationToken);
+    }
+
+    public static void Update(Func<StudioSettings, StudioSettings> update, bool saveShortcuts, CancellationToken cancellationToken)
+    {
+        using var lease = AcquireWriteLease(cancellationToken);
+        var settings = update(LoadCore(strictSettings: true, strictShortcuts: saveShortcuts));
+        cancellationToken.ThrowIfCancellationRequested();
+        SaveLocked(settings, saveShortcuts);
+    }
+
+    private static FileStream AcquireWriteLease(CancellationToken cancellationToken) =>
+        ProfileFile.AcquireWriteLease(FilePath, "Cài đặt đang được một phiên khác cập nhật.", cancellationToken);
+
+    private static void SaveLocked(StudioSettings settings, bool saveShortcuts)
     {
         if (settings.ButtonColors is { } themes)
             foreach (var (theme, roles) in themes)
@@ -80,11 +118,13 @@ public static class SettingsStore
                             throw new ArgumentException("Màu nút phải có dạng #RRGGBB.");
                 }
             }
-        Directory.CreateDirectory(Root);
         var json = JsonSerializer.SerializeToNode(settings)!.AsObject();
         json.Remove(nameof(StudioSettings.Shortcuts));
-        var encrypted = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(settings.Shortcuts), null, DataProtectionScope.CurrentUser);
-        WriteAtomic(ShortcutFilePath, encrypted);
+        if (saveShortcuts || (!File.Exists(ShortcutFilePath) && settings.Shortcuts is { Count: > 0 }))
+        {
+            var encrypted = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(settings.Shortcuts), null, DataProtectionScope.CurrentUser);
+            WriteAtomic(ShortcutFilePath, encrypted);
+        }
         WriteAtomic(FilePath, JsonSerializer.SerializeToUtf8Bytes(json, new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -94,11 +134,40 @@ public static class SettingsStore
         try
         {
             File.WriteAllBytes(temp, bytes);
-            File.Move(temp, path, true);
+            if (File.Exists(path)) File.Replace(temp, path, destinationBackupFileName: null);
+            else File.Move(temp, path);
         }
         finally
         {
             if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+}
+
+internal static class ProfileFile
+{
+    public static FileStream? OpenRead(string path)
+    {
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    public static FileStream AcquireWriteLease(string path, string contentionMessage, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var lockPath = path + ".lock";
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try { return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException error) when ((error.HResult & 0xFFFF) is 32 or 33)
+            {
+                if (elapsed.Elapsed >= TimeSpan.FromSeconds(10)) throw new IOException(contentionMessage, error);
+                _ = cancellationToken.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(50));
+            }
         }
     }
 }
