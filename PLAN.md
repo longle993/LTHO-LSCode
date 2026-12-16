@@ -40,6 +40,8 @@ Thứ tự tích hợp là I/O tài liệu và lưu trữ phiên, sau đó build
 
 ## Cập nhật LSCode từ GitHub Releases
 
+- [x] Hồi quy lỗi DLL chẩn đoán .NET x64 còn sót khi cập nhật bản chạy trực tiếp. Fixture tái hiện thông báo `Unmanaged destination already exists` trên helper cũ. Helper mới tiếp nhận đúng tệp cùng SHA-256 và giữ nguyên bytes. Fixture có DLL khác bytes vẫn dừng trước khi sửa bản cài.
+
 Phạm vi và tiêu chí nghiệm thu [UPD-01 đến UPD-07](SPEC.md#cập-nhật-lscode-từ-github-releases). Lập kế hoạch bằng `gpt-6.2-sol` mức medium và triển khai bằng `gpt-6.2-sol` mức low. Bản bàn giao là staging để người dùng duyệt trước khi push `main` hoặc phát hành công khai.
 
 Thứ tự tích hợp là P1 → P2 → P3 → P4 → P6. P5 chỉ phụ thuộc P1 và có thể làm độc lập với P2–P4. P6 nhận cả P4 và P5. Tên file mới dưới đây là dự kiến. Viết và chạy bộ kiểm thử hợp đồng cho P1–P5 trước khi sửa mã sản xuất, ghi kết quả **đỏ** đúng với hành vi thiếu, rồi chạy lại sau triển khai để ghi kết quả **xanh**. Đối chiếu plan với spec trước khi viết test. Sau triển khai, rà soát độc lập diff và bằng chứng theo cùng tiêu chí. Người dùng duyệt ở bản staging khi hoàn tất P6. [Quy trình lập kế hoạch nhiều pha của pstack](https://raw.githubusercontent.com/cursor/plugins/main/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md)

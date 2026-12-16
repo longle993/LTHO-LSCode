@@ -16,6 +16,8 @@ Nếu bản đang dùng chưa có nút **Cập nhật**, hãy cài thủ công b
 
 Trong LSCode, mở **Cài đặt → Cập nhật** rồi bấm **Cập nhật** để kiểm tra. Khi có phiên bản mới, chọn **Cài đặt và khởi động lại**. Nếu còn bản nháp Cài đặt, LSCode hỏi trước khi bỏ bản nháp, sau đó xử lý các tài liệu chưa lưu. Bản cài và bản chạy trực tiếp đều giữ thư mục hiện tại, cấu hình kết nối và dữ liệu người dùng.
 
+Nếu bản chạy trực tiếp báo `Unmanaged destination already exists` với `mscordaccore_amd64_amd64_*.dll`, trình cập nhật cũ đã dừng trước khi thay tệp vì DLL có sẵn nhưng nằm ngoài danh sách tệp của bản đang chạy. Bản sửa cho phép cập nhật khi DLL trùng SHA-256 với tệp trong gói đã xác minh. Nếu đã có bản chạy trực tiếp dùng trình cập nhật cũ, hãy dùng bản có helper đã sửa trước khi thử lại.
+
 Nếu bản chạy trực tiếp không khởi động thành công sau khi thay file, trình cập nhật khôi phục bản trước. Nếu cập nhật bị gián đoạn, LSCode chỉ tới tệp `Recover-LSCode.cmd` của lần cập nhật. Nếu EXE chưa mở được, tìm tệp này trong thư mục con tương ứng dưới `%LOCALAPPDATA%\LSCode\Updates`. Chạy tệp phục hồi trước khi thử cập nhật lại.
 
 ### Khởi động và thao tác trong trình soạn thảo

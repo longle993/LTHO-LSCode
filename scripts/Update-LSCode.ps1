@@ -206,6 +206,15 @@ function Clear-Transaction {
     [IO.File]::Delete($journalPath)
 }
 
+function File-Sha256([string] $Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        try { [BitConverter]::ToString($sha.ComputeHash($stream)) }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
+
 function Invoke-Portable {
     Assert-SafePath $prepared -Directory
     $before = Read-Manifest $install
@@ -226,14 +235,21 @@ function Invoke-Portable {
             $destination = Join-Path $install $relative
             Assert-SafePath $destination
             $exists = [IO.File]::Exists($destination)
-            if ($exists -and !$before.Files.Contains($relative)) { throw "Unmanaged destination already exists: $relative" }
-            if ($exists) { [IO.File]::Open($destination, 'Open', 'ReadWrite', 'None').Dispose() }
             $replace = $after.Files.Contains($relative) -or $relative -eq $configName
             if ($replace) {
                 $source = Join-Path $prepared $relative
                 Assert-SafePath $source
                 if (![IO.File]::Exists($source)) { throw "Prepared package is missing: $relative" }
             }
+            if ($exists -and !$before.Files.Contains($relative)) {
+                # An overlaid portable build can leave a versioned .NET DAC from another runtime.
+                # Keep the existing file unchanged when it already contains the exact package bytes.
+                if ($after.Files.Contains($relative) -and
+                    $relative -match '^mscordaccore_amd64_amd64_[0-9]+(?:\.[0-9]+){3}\.dll$' -and
+                    (File-Sha256 $destination) -ceq (File-Sha256 $source)) { continue }
+                throw "Unmanaged destination already exists: $relative"
+            }
+            if ($exists) { [IO.File]::Open($destination, 'Open', 'ReadWrite', 'None').Dispose() }
             @{ path = $relative; existed = $exists; replace = $replace }
         }
     )

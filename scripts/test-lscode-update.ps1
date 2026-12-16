@@ -271,6 +271,33 @@ static class FixtureApp
                 }
             }
 
+            foreach ($sameContents in @($true, $false)) {
+                Test-Case "P3 unlisted .NET DAC alias (matching contents: $sameContents)" {
+                    Use-Fixture "unlisted DAC alias $sameContents" 'ready' {
+                        param($f)
+                        $alias = 'mscordaccore_amd64_amd64_10.0.1526.53008.dll'
+                        $destination = Join-Path $f.Install $alias
+                        $source = Join-Path $f.Prepared $alias
+                        Set-Content -LiteralPath $source -Value 'fixture package DAC'
+                        if ($sameContents) { Copy-Item -LiteralPath $source -Destination $destination }
+                        else { Set-Content -LiteralPath $destination -Value 'different local contents' }
+                        $manifestPath = Join-Path $f.Prepared $manifestName
+                        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+                        $manifest.files = @($manifest.files) + $alias
+                        Write-Json $manifestPath $manifest
+                        $expected = Get-Snapshot $f.Install
+
+                        Assert-UpdateExit (Start-Update $f) $sameContents
+                        if ($sameContents) {
+                            $installed = Get-Content -LiteralPath (Join-Path $f.Install $manifestName) -Raw | ConvertFrom-Json
+                            Assert-True ($installed.version -eq $f.Version -and $installed.files -contains $alias) 'The matching alias was not adopted by the new manifest.'
+                            Assert-True ((Get-FileDigest $destination) -eq $expected[$alias]) 'The matching alias bytes changed.'
+                            Assert-True ((Get-FileDigest (Join-Path $f.Install 'appsettings.json')) -eq $expected['appsettings.json']) 'Settings changed during DAC alias adoption.'
+                        } else { Assert-Snapshot $f.Install $expected }
+                    }
+                }
+            }
+
             Test-Case 'P3 locked owned file fails without changing the install' {
                 Use-Fixture 'locked file' 'ready' {
                     param($f)

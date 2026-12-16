@@ -35,6 +35,8 @@ Mỗi lần push lên `main`, GitHub Actions build và kiểm thử LSCode Windo
 
 Phạm vi bản đầu là Windows x64, một kênh cập nhật từ `main`, với xác nhận của người dùng trước khi cài đặt. Gói tải không chứa token GitHub hay cấu hình kết nối của máy build.
 
+Bản chạy trực tiếp có thể tiếp nhận DLL chẩn đoán .NET x64 có tên theo phiên bản còn sót trong thư mục cũ nếu SHA-256 của tệp trùng với tệp cùng tên trong gói cập nhật đã xác minh. Tệp không khớp hoặc tệp ngoài mẫu tên này vẫn chặn cập nhật trước khi thay đổi bản cài.
+
 ## Cấu hình kết nối đồng bộ dự án
 
 - WebView đọc kết nối danh mục dự án từ `appsettings.json` cạnh EXE. Ưu tiên `ConnectionStrings.ConnectStrEncrypted` theo định dạng FCode `ConnectStr`, rồi dùng `ConnectionStrings.ConnectStr` nếu ô mã hóa để trống.
