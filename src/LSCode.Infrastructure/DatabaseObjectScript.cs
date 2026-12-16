@@ -1,6 +1,5 @@
 using LSCode.Shell.Services;
 using Microsoft.Data.SqlClient;
-using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 namespace LSCode.Infrastructure;
 
@@ -43,22 +42,9 @@ internal static class DatabaseObjectScript
         };
         var nameLiteral = qualified.Replace("'", "''", StringComparison.Ordinal);
         script = script.ReplaceLineEndings("\n").TrimEnd();
-        var body = type == "U" ? script : AsCreate(script).TrimEnd() + "\nGO";
+        var body = type == "U" ? script : TableDefinition.AsCreate(script).TrimEnd() + "\nGO";
         return $"IF EXISTS (SELECT 1 FROM sysobjects WHERE id = OBJECT_ID(N'{nameLiteral}') AND OBJECTPROPERTY(id, 'IsEncrypted') = 0) " +
             $"DROP {kind} {qualified}\nGO\n\n--SET QUOTED_IDENTIFIER OFF\n--GO\n{body}\n\n";
     }
 
-    private static string AsCreate(string script)
-    {
-        var tokens = new TSql150Parser(true).GetTokenStream(new StringReader(script), out _)
-            .Where(token => token.TokenType is not (TSqlTokenType.WhiteSpace or TSqlTokenType.SingleLineComment or TSqlTokenType.MultilineComment))
-            .Take(3).ToArray();
-        if (tokens.Length == 0 || tokens[0].TokenType is not (TSqlTokenType.Create or TSqlTokenType.Alter))
-            throw new InvalidDataException("Định nghĩa SQL không bắt đầu bằng CREATE hoặc ALTER.");
-        var last = tokens[0];
-        if (tokens.Length == 3 && tokens[0].TokenType == TSqlTokenType.Create &&
-            tokens[1].TokenType == TSqlTokenType.Or && tokens[2].TokenType == TSqlTokenType.Alter)
-            last = tokens[2];
-        return script[..tokens[0].Offset] + "CREATE" + script[(last.Offset + last.Text.Length)..];
-    }
 }

@@ -90,6 +90,40 @@ Check(viewDropCreate.Contains("DROP VIEW [dbo].[zvdmkh]\nGO", StringComparison.O
     functionDropCreate.Contains("DROP FUNCTION [dbo].[fn_GetName]\nGO", StringComparison.Ordinal) &&
     functionDropCreate.Contains("CREATE FUNCTION dbo.fn_GetName", StringComparison.Ordinal),
     "DB Object generates one DROP/CREATE sequence for views, tables and functions");
+{
+    static System.Data.DataTable Metadata(string fields)
+    {
+        var table = new System.Data.DataTable();
+        foreach (var field in fields.Split(' ')) table.Columns.Add(field, typeof(object));
+        return table;
+    }
+    var cols = Metadata("name type_name is_user_defined computed seed is_rowguidcol is_sparse is_nullable default_name default_value max_length");
+    cols.Rows.Add("id", "int", false, null, null, false, false, false, null, null, 4);
+    cols.Rows.Add("code", "varchar", false, null, null, false, false, false, "DF_code", "('')", 12);
+    cols.Rows.Add("source", "int", false, null, null, false, false, true, null, null, 4);
+    var ix = Metadata("index_id name type_desc is_primary_key is_unique_constraint is_unique has_filter filter_definition is_disabled column_name is_descending_key is_included_column filegroup_name");
+    ix.Rows.Add(1,"PK_demo","CLUSTERED",true,false,true,false,null,false,"id",false,false,"PRIMARY");
+    ix.Rows.Add(2,"UX_code","NONCLUSTERED",false,false,true,true,"([code]<>'')",false,"code",false,false,"PRIMARY");
+    ix.Rows.Add(3,"UX_source","NONCLUSTERED",false,false,true,true,"([source] IS NOT NULL)",false,"source",false,false,"PRIMARY");
+    ix.Rows.Add(4,"IX_code","NONCLUSTERED",false,false,false,false,null,false,"code",true,false,"PRIMARY");
+    ix.Rows.Add(4,"IX_code","NONCLUSTERED",false,false,false,false,null,false,"source",false,true,"PRIMARY");
+    var tr = Metadata("name schema_name is_disabled definition");
+    tr.Rows.Add("tr_demo","dbo",false,"ALTER TRIGGER dbo.tr_demo ON dbo.demo AFTER INSERT, UPDATE, DELETE AS BEGIN SET NOCOUNT ON; END;");
+    var render = typeof(DeveloperTools).Assembly.GetType("LSCode.Shell.Services.TableDefinition")!
+        .GetMethod("BuildScript", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+    string RenderTable() => (string)render.Invoke(null, ["[dbo].[demo]", cols, ix, new System.Data.DataTable(), tr])!;
+    var ddl = RenderTable();
+    Check(ddl.Contains("PRIMARY KEY CLUSTERED ([id])") && Regex.Matches(ddl,"CREATE UNIQUE NONCLUSTERED INDEX").Count == 2 &&
+        ddl.Contains("WHERE ([code]<>'') ON [PRIMARY]") && ddl.Contains("WHERE ([source] IS NOT NULL)") &&
+        ddl.Contains("([code] DESC) INCLUDE ([source])") && ddl.Contains("\nCREATE TRIGGER dbo.tr_demo") &&
+        ddl.Contains("ADD CONSTRAINT [DF_code] DEFAULT ('') FOR [code]") && Regex.Matches(ddl," DEFAULT ").Count == 1,
+        "Table script includes filtered indexes, included columns, trigger and named default exactly once");
+    new TSql150Parser(true).Parse(new StringReader(ddl), out var ddlErrors);
+    Check(ddlErrors.Count == 0, "Table script parses with GO batches");
+    ix.Rows[1]["filter_definition"] = DBNull.Value;
+    try { RenderTable(); throw new Exception("Expected missing index filter to block script generation"); }
+    catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+}
 var nextCommandMethod = typeof(DeveloperTools).Assembly.GetType("LSCode.Infrastructure.MenuEditor")!
     .GetMethod("NextCommandId", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
 string NextCommand(HashSet<string> used) => (string)nextCommandMethod.Invoke(null, [used])!;
