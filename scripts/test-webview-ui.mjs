@@ -1121,7 +1121,15 @@ try{
     await page.locator('.monaco-editor').first().click({position:{x:110,y:25}});
     await page.keyboard.press('Control+End');
     await page.keyboard.insertText('<!-- recovery_fixture -->');
+    const checksBeforeBlur=await page.evaluate(()=>{
+      window.__emitNativeEvent({type:'window.activity',active:false});
+      return window.__nativeCalls.filter(call=>call.method==='document.changed').length;
+    });
     await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='recovery.save'));
+    check(await page.evaluate(before=>window.__nativeCalls.filter(call=>call.method==='document.changed').length===before,checksBeforeBlur),
+      'An inactive Windows host pauses source checks while continuing to autosave drafts');
+    await page.evaluate(()=>window.__emitNativeEvent({type:'window.activity',active:true}));
+    await page.waitForFunction(before=>window.__nativeCalls.filter(call=>call.method==='document.changed').length>before,checksBeforeBlur);
     await page.waitForTimeout(8200);
     check(await page.evaluate(()=>{
       const writes=window.__nativeCalls.filter(call=>call.method==='recovery.save');
@@ -1290,6 +1298,20 @@ try{
     check(await village.locator('.christmas-village svg > image[clip-path]').count()===3 &&
       await sleigh.evaluate(el=>el.getAnimations().length>0 && el.querySelector('image[clip-path]')!==null),
       'Original house and sleigh artwork appears as clipped elements in the status bar');
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>false});
+      window.dispatchEvent(new Event('blur'));
+    });
+    check(await flake.evaluate(el=>getComputedStyle(el).animationPlayState==='paused') &&
+      await festiveLight.evaluate(el=>getComputedStyle(el).animationPlayState==='paused') &&
+      await sleigh.evaluate(el=>getComputedStyle(el).animationPlayState==='paused'),
+      'Christmas effects pause when a visible window loses focus');
+    await page.evaluate(()=>{
+      delete document.hasFocus;
+      window.dispatchEvent(new Event('focus'));
+    });
+    check(await sleigh.evaluate(el=>getComputedStyle(el).animationPlayState==='running'),
+      'Christmas effects resume when the window regains focus');
     await page.emulateMedia({reducedMotion:'reduce'});
     check(await artwork.isVisible() && await flake.isVisible() &&
       await flake.evaluate(el=>el.getAnimations().length===0 && getComputedStyle(el).transform==='none') &&

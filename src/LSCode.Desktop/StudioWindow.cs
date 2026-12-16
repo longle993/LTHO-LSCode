@@ -29,8 +29,10 @@ public sealed class StudioWindow : Window
     private readonly ServiceProvider services;
     private readonly ISender _sender;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> operations = new();
+    private readonly HashSet<CoreWebView2ProcessFailedKind> reportedWebViewFailures = new();
     private readonly DesktopUpdate update = new();
     private bool closeAllowed, shuttingDown, closing, bridgeReady;
+    private bool webViewFailed, checkingRendererOnClose;
     private readonly bool smoke;
     public StudioWindow(bool smoke)
     {
@@ -94,6 +96,9 @@ public sealed class StudioWindow : Window
             await InitializeAsync();
         };
         Closing += OnClosing;
+        Activated += OnWindowActivityChanged;
+        Deactivated += OnWindowActivityChanged;
+        StateChanged += OnWindowActivityChanged;
     }
     private void ShowStartupOverlay()
     {
@@ -145,7 +150,7 @@ public sealed class StudioWindow : Window
             ShowStartupOverlay();
             var assets = Path.Combine(AppContext.BaseDirectory, "wwwroot");
             if (!File.Exists(Path.Combine(assets, "index.html"))) throw new FileNotFoundException("Thiếu giao diện web. Chạy build-webview.ps1 trước khi mở ứng dụng.");
-            var data = Environment.GetEnvironmentVariable("LSCODE_DATA_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LSCode");
+            var data = SettingsStore.Root;
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(data, "WebView2"));
             await view.EnsureCoreWebView2Async(environment);
             var core = view.CoreWebView2;
@@ -161,10 +166,12 @@ public sealed class StudioWindow : Window
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             core.DownloadStarting += (_, e) => e.Cancel = true;
+            core.ProcessFailed += OnWebViewProcessFailed;
             core.WebMessageReceived += Receive;
             if(smoke)await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__LSCODE_SMOKE__ = true;");
             core.NavigationCompleted += async (_, e) =>
             {
+                if (webViewFailed) return;
                 if (!e.IsSuccess)
                 {
                     if (startupOverlay != null) ShowStartupError("Không tải được giao diện Studio Code: " + e.WebErrorStatus);
@@ -181,10 +188,71 @@ public sealed class StudioWindow : Window
             else ShowStartupError("Không khởi động được WebView2. Kiểm tra WebView2 Runtime và bản đóng gói.\n\n" + ex.Message);
         }
     }
+    private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        if (shuttingDown) return;
+        var kind = e.ProcessFailedKind;
+        if (reportedWebViewFailures.Add(kind))
+        {
+            var record = $"{DateTimeOffset.Now:O} PID={Environment.ProcessId} {kind} reason={e.Reason} exit={e.ExitCode} active={IsActive} state={WindowState}";
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var directory = Path.Combine(SettingsStore.Root, "diagnostics");
+                    Directory.CreateDirectory(directory);
+                    File.WriteAllText(Path.Combine(directory, $"webview-{kind}.log"), record);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Không ghi được chẩn đoán WebView2 ({0}).", error.GetType().Name);
+                }
+            });
+        }
+
+        if (webViewFailed || kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+        webViewFailed = true;
+        // Leave the WebView callback before replacing its visual tree.
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (closing || shuttingDown) return;
+            EndStartup();
+            var panel = new StackPanel { Margin = new Thickness(24) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "WebView2 đã dừng. Hãy đóng cửa sổ rồi mở lại LSCode. LSCode sẽ khôi phục bản nháp đã được lưu tự động.",
+                Foreground = Brushes.White,
+                TextWrapping = TextWrapping.Wrap
+            });
+            var close = new Button { Content = "Đóng LSCode", Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 4, 12, 4) };
+            close.Click += (_, _) => Close();
+            panel.Children.Add(close);
+            Content = panel;
+            close.Focus();
+        });
+    }
+    private void OnWindowActivityChanged(object? sender, EventArgs e) => NotifyWindowActivity();
+
+    private void NotifyWindowActivity()
+    {
+        if (!bridgeReady || closing || shuttingDown || webViewFailed) return;
+        try
+        {
+            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "window.activity",
+                active = IsActive && WindowState != WindowState.Minimized
+            }, Protocol.Json));
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Không gửi được trạng thái cửa sổ WebView2 ({0}).", error.GetType().Name);
+        }
+    }
     private static bool Trusted(string source) => Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.Host == "lscode.local" && uri.IsDefaultPort;
     private async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (!Trusted(e.Source) || closing) return;
+        if (!Trusted(e.Source) || closing || webViewFailed) return;
         Request? request = null;
         try
         {
@@ -213,6 +281,7 @@ public sealed class StudioWindow : Window
             {
                 EndStartup();
                 DesktopUpdate.SignalReady();
+                NotifyWindowActivity();
                 Reply(new(1, request.RequestId, true)); return;
             }
             if (request.Method == "operation.cancel")
@@ -278,7 +347,7 @@ public sealed class StudioWindow : Window
                     var requestId = request.RequestId;
                     command = command with { Progress = new Progress<object>(value =>
                     {
-                        if (shuttingDown || cts.IsCancellationRequested) return;
+                        if (shuttingDown || webViewFailed || cts.IsCancellationRequested) return;
                         object message = request.Method == "workspace.search"
                             ? new { type = "workspace.search.progress", requestId, hits = value }
                             : new { type = "project.controller.progress", requestId, source = value };
@@ -299,14 +368,30 @@ public sealed class StudioWindow : Window
     }
     private void Reply(Response response)
     {
-        if (!shuttingDown) view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(response, Protocol.Json));
+        if (!shuttingDown && !webViewFailed) view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(response, Protocol.Json));
     }
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (shuttingDown) return;
         e.Cancel = true;
-        if(closing)return;
-        if (!closeAllowed && bridgeReady && view.CoreWebView2 != null)
+        if (closing || checkingRendererOnClose) return;
+        if (!closeAllowed && !webViewFailed && reportedWebViewFailures.Contains(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive))
+        {
+            checkingRendererOnClose = true;
+            try
+            {
+                await view.ExecuteScriptAsync("true").WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (Exception error) when (error is TimeoutException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                if (!webViewFailed && MessageBox.Show(this,
+                    "Giao diện LSCode đang không phản hồi. Đóng ngay có thể mất những chỉnh sửa chưa kịp lưu tự động. Bạn muốn đóng cửa sổ?",
+                    "LSCode", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                closeAllowed = true;
+            }
+            finally { checkingRendererOnClose = false; }
+        }
+        if (!closeAllowed && !webViewFailed && bridgeReady && view.CoreWebView2 != null)
         {
             view.CoreWebView2.PostWebMessageAsJson("{\"type\":\"window.closing\"}"); return;
         }

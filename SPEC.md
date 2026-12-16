@@ -1,5 +1,10 @@
 # Mục tiêu LSCode
 
+## Quay lại LSCode sau khi chạy nền
+
+- Khi chuyển sang ứng dụng khác hoặc thu nhỏ cửa sổ, tạm dừng hiệu ứng Giáng sinh và kiểm tra thay đổi file nguồn. Khi quay lại, tiếp tục kiểm tra và cho thao tác trên cửa sổ. Bản nháp vẫn được lưu định kỳ trong lúc chạy nền.
+- Nếu WebView2 dừng hoặc báo renderer mất phản hồi, ghi loại lỗi và trạng thái cửa sổ. Khi renderer đã dừng, cửa sổ Windows cho phép đóng trực tiếp. Nếu renderer đang treo, thao tác đóng từ Windows cho phép xác nhận đóng sau khi kiểm tra phản hồi. Lần mở sau đọc lại bản nháp đã lưu tự động.
+
 ## Thiết kế lại Cài đặt WebView
 
 Phạm vi đã chốt ngày 16/12/2026. Giữ hộp Cài đặt, tổ chức lại nội dung theo sáu mục với điều hướng dọc bên trái. Bố cục dùng hệ giao diện của LSCode, lấy cảm hứng từ ảnh tham chiếu. [Đối chiếu hiện trạng và thiết kế](contexte/thiet-ke-cai-dat-webview.md)
