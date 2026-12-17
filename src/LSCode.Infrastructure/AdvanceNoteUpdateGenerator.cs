@@ -83,6 +83,45 @@ public static class AdvanceNoteUpdateGenerator
         }
     }
 
+    public static async Task<AdvanceNoteUpdateResult> GenerateGroupAsync(string root, string updatePath,
+        AdvanceNoteItem[] members, IReadOnlyDictionary<string, SqlTarget> targets, CancellationToken ct)
+    {
+        if (members.Length == 0 || string.IsNullOrWhiteSpace(updatePath))
+            throw new InvalidOperationException("Nhóm trống hoặc dự án chưa có đường dẫn update.");
+        var name = SafeName(members[0].GroupName ?? "Update");
+        var token = Guid.NewGuid().ToString("N")[..12];
+        var parent = Path.GetFullPath(updatePath.Trim());
+        var output = Path.Combine(parent, $"Update-{DateTime.Now:yyyyMMdd-HHmmss}-{name[..Math.Min(48, name.Length)]}-{token}");
+        var staging = Path.Combine(parent, ".lscode-group-" + token);
+        var scripts = new List<string>();
+        var count = 0;
+        Directory.CreateDirectory(staging);
+        try
+        {
+            foreach (var member in members)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var child = await GenerateAsync(root, staging, member, targets, ct);
+                    count += child.FileCount;
+                    scripts.AddRange(child.ScriptFiles.Select(file => Path.Combine(output, Path.GetRelativePath(staging, file))));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw new InvalidOperationException($"Yêu cầu “{member.Title}” — {ex.Message}", ex);
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            Directory.Move(staging, output);
+            return new(output, count, scripts.ToArray());
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+    }
+
     private static async Task<string> ScriptAsync(AdvanceNoteSql sql, SqlTarget? target, string database,
         CancellationToken cancellationToken)
     {

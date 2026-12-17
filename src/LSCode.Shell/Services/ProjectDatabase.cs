@@ -90,7 +90,25 @@ public static class ProjectDatabase
             app.InitialCatalog = candidates.FirstOrDefault(c => available.Contains(c, StringComparer.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException("Không truy cập được App DB: " + string.Join(" hoặc ", candidates));
         }
-        return [Target(app.ConnectionString), sys];
+        var primaryApp = Target(app.ConnectionString);
+        var unitApps = ConcreteTargets(entries.Where(entry =>
+            entry.Name.StartsWith("appConnectionString", StringComparison.OrdinalIgnoreCase)
+            || entry.Name.Equals("sysConnectionString", StringComparison.OrdinalIgnoreCase)))
+            .Where(candidate => !candidate.Database.Equals(sys.Database, StringComparison.OrdinalIgnoreCase))
+            .Select(candidate =>
+            {
+                var connection = new SqlConnectionStringBuilder(candidate.ConnectionString)
+                {
+                    Authentication = identity.Authentication,
+                    IntegratedSecurity = identity.IntegratedSecurity,
+                    UserID = identity.UserID,
+                    Password = identity.Password,
+                };
+                return candidate with { ConnectionString = connection.ConnectionString };
+            });
+        return new[] { primaryApp, sys }.Concat(unitApps)
+            .DistinctBy(candidate => (candidate.Server.ToUpperInvariant(), candidate.Database.ToUpperInvariant()))
+            .ToList();
     }
 
     private static bool CanUseSysForAppProbe(SqlConnectionStringBuilder app, SqlConnectionStringBuilder sys) =>

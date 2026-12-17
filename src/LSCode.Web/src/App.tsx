@@ -12,7 +12,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import {
   SunMoon,
   Minus,
-  Maximize2,
   Files,
   Search,
   Database,
@@ -40,7 +39,6 @@ import {
   GitCompareArrows,
   Blocks,
   Languages,
-  ArrowUpRight,
   NotebookPen,
   Copy,
   AlertTriangle,
@@ -124,6 +122,32 @@ type ControllerGroup = {
   menuName?: string;
 };
 const diagnosticPathKey = (path: string) => path.replaceAll("\\", "/").toLowerCase();
+const dbFilters = [
+  ["All", "All", "Tất cả"], ["SP", "Prc", "Stored procedure"], ["FN", "Fx", "Function"],
+  ["View", "Vw", "View"], ["Table", "Tbl", "Table"], ["TR", "Trg", "Trigger"],
+] as const;
+
+const dbGlyphs: Record<string, [string, string]> = {
+  SP: ["Stored procedure", "M10 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h5M7 7h5M7 11h2M12 10l6 4-6 4z"],
+  FN: ["Function", "M12 3c-3-1-4 1-4.5 4L6 14c-.5 3-2 4-4 3M4 8h7M12 11l5 6m0-6-5 6"],
+  VW: ["View", "M1.5 10Q10-3 18.5 10Q10 23 1.5 10ZM13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"],
+  TB: ["Table", "M4 3h12q1.5 0 1.5 1.5v11Q17.5 17 16 17H4q-1.5 0-1.5-1.5v-11Q2.5 3 4 3ZM3 7h14M3 12h14M8 7v10"],
+  TR: ["Trigger", "M11.5 2 4 11h5l-.5 7L16 9h-5z"],
+};
+
+function DbObjectIcon({ kind }: { kind: string }) {
+  const glyph = dbGlyphs[kind];
+  if (!glyph) return <Database size={16} />;
+  return (
+    <svg className="db-object-icon" data-kind={kind} width="17" height="17" viewBox="0 0 20 20"
+      fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"
+      role="img" aria-label={glyph[0]}>
+      <title>{glyph[0]}</title>
+      <path d={glyph[1]} />
+    </svg>
+  );
+}
+
 function unionControllerFiles(first: string[], second: string[]) {
   const paths = new Map<string, string>();
   for (const path of [...first, ...second]) {
@@ -188,46 +212,6 @@ type EntityPeek = {
     caretSide: "top" | "bottom";
   };
 };
-
-type SearchFolder = { folders: Map<string, SearchFolder>; files: Hit[] };
-
-function SearchResultTree({ hits, root, onOpen }: { hits: Hit[]; root: string; onOpen: (hit: Hit) => void }) {
-  const tree = useMemo(() => {
-    const tree: SearchFolder = { folders: new Map(), files: [] };
-    for (const hit of hits) {
-      const relative = pathIsWithin(hit.path, root)
-        ? hit.path.slice(root.replace(/[\\/]+$/, "").length + 1) : hit.path;
-      let folder = tree;
-      for (const name of relative.split(/[\\/]/).slice(0, -1)) {
-        let child = folder.folders.get(name);
-        if (!child) {
-          child = { folders: new Map(), files: [] };
-          folder.folders.set(name, child);
-        }
-        folder = child;
-      }
-      folder.files.push(hit);
-    }
-    return tree;
-  }, [hits, root]);
-  function render(folder: SearchFolder): React.ReactNode {
-    return <>
-      {[...folder.folders].map(([name, child]) => (
-        <details key={name} open>
-          <summary className="tree-row folder-row search-tree-folder"><Folder size={15} aria-hidden="true" /><span>{name}</span></summary>
-          <div className="tree-children">{render(child)}</div>
-        </details>
-      ))}
-      {folder.files.map(hit => (
-        <button key={hit.path} className="search-hit" title={hit.path} onClick={() => onOpen(hit)}>
-          <strong className="search-tree-filename"><FileIcon path={hit.path} />{hit.path.split(/[\\/]/).at(-1)}{hit.line > 0 ? `:${hit.line}` : ""}</strong>
-          {hit.preview && <span>{hit.preview}</span>}
-        </button>
-      ))}
-    </>;
-  }
-  return <div className="project-file-tree">{render(tree)}</div>;
-}
 
 type EditorSearchHit = {
   line: number;
@@ -450,7 +434,12 @@ export default function App({
   const [searchStopped, setSearchStopped] = useState(false);
   const submitSearch = useRef<() => void>();
   const stopSearch = useRef<() => void>();
+  const [dbScope, setDbScope] = useState<"app" | "sys">("app");
+  const [projectUnits, setProjectUnits] = useState<{ code: string; name: string; connection: Target }[]>([]);
+  const [chosenUnit, setChosenUnit] = useState("");
+  const [unitLoadError, setUnitLoadError] = useState("");
   const [objects, setObjects] = useState<Table>(),
+    [objectKind, setObjectKind] = useState("All"),
     [objectQuery, setObjectQuery] = useState(""),
     [objectOffset, setObjectOffset] = useState(0),
     [contentSearch, setContentSearch] = useState(false),
@@ -561,6 +550,8 @@ export default function App({
     return () => { active = false; };
   }, [workspace, nav, side]);
   const searchFolders = searchScope?.workspace === workspace ? searchScope.folders : [];
+  const searchResults = useMemo(() => new Map(hits.map(hit => [hit.path, hit])), [hits]);
+  const resultPaths = useMemo(() => Array.from(searchResults.keys()), [searchResults]);
   const selectedSearchFolder = searchFolders.find(entry => entry.path === searchFolder);
   const searchRoot = selectedSearchFolder?.path ?? workspace;
   const [unsavedPrompt, setUnsavedPrompt] = useState<{
@@ -637,6 +628,35 @@ export default function App({
   const active = tabs.find((t) => t.id === activeId),
     target = active?.target ?? defaultTarget.current,
     diagnostics = active ? diagnosticsByDocument[active.id] ?? [] : [];
+  const browserAppTarget = defaultTarget.current ?? target;
+  const unitSysId = projectSysTarget.current?.id;
+  const unitAppId = projectTargetIds.current[0];
+  useEffect(() => {
+    if (!project || !unitSysId || !unitAppId) return;
+    let current = true;
+    const load = operation<typeof projectUnits>("project.units", { targetId: unitSysId, appTargetId: unitAppId }, 15_000);
+    void load.promise.then(units => {
+      if (!current) return;
+      setProjectUnits(units);
+      const firstUnit = units[0];
+      if (firstUnit) {
+        setChosenUnit(JSON.stringify([firstUnit.connection.id, firstUnit.code]));
+        defaultTarget.current = firstUnit.connection;
+        setDbScope("app");
+        setSettings(previous => ({ ...previous, database: firstUnit.connection.database }));
+      }
+      const connections = [...new Map(units.map(unit => [unit.connection.id, unit.connection])).values()];
+      projectTargetIds.current = [...new Set([...projectTargetIds.current, ...connections.map(connection => connection.id)])];
+      setTargets(previous => [...previous, ...connections.filter(connection => !previous.some(item => item.id === connection.id))]);
+    }).catch(() => {
+      if (current) setUnitLoadError("Không đọc được bảng entity trong Sys DB.");
+    });
+    return () => {
+      current = false;
+      void load.cancel().catch(() => {});
+    };
+  }, [project?.id, unitSysId, unitAppId]);
+  const databaseTarget = (dbScope === "sys" ? projectSysTarget.current : undefined) ?? browserAppTarget;
   const activeController = controllerForPath(active?.path ?? null, controllers, new Set());
   const [controllerSourceInfo, setControllerSourceInfo] = useState<ControllerSourceInfo>();
   const [controllerInfoVisible, setControllerInfoVisible] = useState(false);
@@ -780,12 +800,15 @@ export default function App({
     setObjects(undefined);
     dbLoadedQuery.current = "";
     setObjectOffset(0);
-  }, [target?.id]);
+  }, [databaseTarget?.id]);
   useEffect(() => {
-    if (!side || nav !== "database" || !target) return;
+    if (!side || nav !== "database" || !databaseTarget) return;
     const key = dbQueryKey();
     if (dbLoadedQuery.current !== key) {
-      if (!dbLoadedQuery.current && !objectQuery.trim()) void guard(() => loadObjects());
+      dbLoadedQuery.current = "";
+      setObjects(undefined);
+      setObjectOffset(0);
+      if (!objectQuery.trim()) void guard(() => loadObjects());
       else dbTimer.current = window.setTimeout(() => void guard(() => loadObjects()), contentSearch ? 500 : 280);
     }
     return () => {
@@ -795,7 +818,7 @@ export default function App({
       dbRequest.current = undefined;
       setDbBusy(false);
     };
-  }, [side, nav, target?.id, objectQuery, contentSearch]);
+  }, [side, nav, databaseTarget?.id, objectQuery, contentSearch, objectKind]);
   useEffect(() => () => cancelControllerWork(), [workspace]);
   useEffect(() => {
     setHits([]);
@@ -1612,7 +1635,7 @@ export default function App({
   const projectConnectionLoad = useRef<() => Promise<Target | undefined>>();
   const projectOpeningVersion = useRef(0);
   const waitingForSqlApp = useRef<number>();
-  const needsProjectTargets = (side && nav === "database") || dialog === "catalog" ||
+  const needsProjectTargets = !!project || (side && nav === "database") || dialog === "catalog" ||
     selectedTool === "profiler" || selectedTool === "sql-watch" || selectedTool === "advance-note" ||
     (!!active && (language(active.name) === "sql" || language(active.name) === "xml"));
   useEffect(() => {
@@ -2222,8 +2245,8 @@ export default function App({
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
   }, [guard, tableTab?.id]);
-  function dbQueryKey(targetId = target?.id, query = objectQuery.trim(), content = contentSearch) {
-    return JSON.stringify([targetId, query, content]);
+  function dbQueryKey(targetId = databaseTarget?.id, query = objectQuery.trim(), content = contentSearch) {
+    return JSON.stringify([targetId, query, content, objectKind]);
   }
   function rememberDbPage(key: string, table: Table) {
     const cache = dbCache.current;
@@ -2234,6 +2257,7 @@ export default function App({
     cache.set(key, { table, expires: Date.now() + 30_000 });
   }
   async function loadObjects(offset = 0, refresh = false) {
+    const target = databaseTarget;
     if (!target) {
       setDialog("connection");
       return;
@@ -2258,6 +2282,7 @@ export default function App({
         targetId: target.id,
         query: objectQuery.trim(),
         content: contentSearch,
+        kind: objectKind,
         offset,
       });
       dbRequest.current = op;
@@ -2646,6 +2671,9 @@ export default function App({
     }>("project.open", { id: p.id, deferTargets: true }, 31_000).promise;
     if (version !== projectOpeningVersion.current) return;
     setProject(opened.project);
+    setProjectUnits([]);
+    setChosenUnit("");
+    setUnitLoadError("");
     setActiveId("");
     const oldTargetIds = [...projectTargetIds.current, ...closingTargets];
     defaultTarget.current = undefined;
@@ -2760,7 +2788,12 @@ export default function App({
   }
   const [fileToDelete, setFileToDelete] = useState<string>();
 
-  const renderDocumentFileTab = (t: Tab, controllerId?: string) => <div className={`document-tab ${controllerId ? "controller-child-tab" : ""} ${!selectedTool && t.id === activeId ? "active" : ""}`}
+  const groupColors = new Map(documentTabStrip.items.filter(item => item.kind === "controller").map((item, index) => {
+    const palette = ["#3b82f6", "#16a34a", "#8b5cf6", "#db2777", "#0891b2", "#dc2626"];
+    const hue = 85 + (((index - palette.length) * 137.508 + 19) % 280);
+    return [item.controller.id, palette[index] ?? `hsl(${hue} 65% 48%)`] as const;
+  }));
+  const renderDocumentFileTab = (t: Tab, controllerId?: string) => <div className={`document-tab ${language(t.name) === "sql" ? "sql-document-tab" : ""} ${controllerId ? "controller-child-tab" : ""} ${!selectedTool && t.id === activeId ? "active" : ""}`}
     key={`file:${t.id}`} data-tab-key={`file:${t.id}`} data-controller-owner={controllerId}
     onContextMenu={(event) => {
       if (!controllerForPath(t.path, controllers, new Set<string>())) return;
@@ -2847,7 +2880,7 @@ export default function App({
             label="Phóng to / khôi phục"
             onClick={() => void guard(() => request("window.maximize"))}
           >
-            <Maximize2 size={15} />
+            <Copy size={13} aria-hidden />
           </IconButton>
           <IconButton
             label="Đóng cửa sổ"
@@ -2865,6 +2898,25 @@ export default function App({
           <ChevronDown size={13} />
         </Button>
         <span className="context-divider" />
+        {project && <div className="context-unit" title={unitLoadError || undefined}>
+            <Select label="Chọn ĐVCS" value={chosenUnit}
+              options={[
+                { value: "", label: unitLoadError && !projectUnits.length ? "Không tải được ĐVCS" : "Chọn ĐVCS" },
+                ...projectUnits.map(unit => ({
+                  value: JSON.stringify([unit.connection.id, unit.code]),
+                  label: `${unit.code} · ${unit.name}`,
+                })),
+              ]}
+              onChange={id => {
+                setChosenUnit(id);
+                const unit = projectUnits.find(item => JSON.stringify([item.connection.id, item.code]) === id);
+                if (!unit) return;
+                defaultTarget.current = unit.connection;
+                setDbScope("app");
+                setSettings(current => ({ ...current, database: unit.connection.database }));
+                setStatus(`Đã chọn ĐVCS ${unit.code} · ${unit.connection.database}.`);
+              }} />
+        </div>}
         {workspace ? <>
           <button
             type="button"
@@ -3287,41 +3339,59 @@ export default function App({
                         : hits.length ? `${hits.length === 2000 ? "Ít nhất " : ""}${hits.length} tệp khớp`
                           : "Không tìm thấy tệp khớp.")}
                   </div>
-                  <SearchResultTree hits={hits} root={workspace}
-                    onOpen={hit => void guard(() => open(hit.path, hit.line || undefined, hit.column || undefined))} />
+                  {hits.length > 0 && <ControllerExplorer root={workspace} files={resultPaths}
+                    renderSearchHit={(path, name) => {
+                      const hit = searchResults.get(path)!;
+                      return <>
+                        <strong className="search-tree-filename"><FileIcon path={path} />{name}{hit.line > 0 ? `:${hit.line}` : ""}</strong>
+                        {hit.preview && <span>{hit.preview}</span>}
+                      </>;
+                    }}
+                    onOpen={path => {
+                      const hit = searchResults.get(path);
+                      void guard(() => open(path, hit?.line || undefined, hit?.column || undefined));
+                    }}
+                    onCopy={copyWorkspaceText}
+                    onReveal={revealWorkspacePath}
+                    onDuplicate={path => void guard(() => duplicateWorkspaceItem(path))}
+                    onDelete={setFileToDelete}
+                    onRename={renameWorkspaceItem}
+                    onSourceCollection={samples => setSourceCollection({ samples, destination: workspace })}
+                  />}
                 </div>
               </>
             )}
             {nav === "database" && (
               <>
                 <div className="side-form">
-                  <div className="section-label">
-                    {target?.database ?? "Chưa kết nối SQL"}
-                  </div>
-                  <input
-                    aria-label="Tên hoặc nội dung object"
-                    placeholder="Tìm bảng, view, procedure"
-                    value={objectQuery}
-                    onChange={(e) => setObjectQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void guard(() => loadObjects(0, true));
+                  <Select label="Database trong sidebar" value={databaseTarget ? (dbScope === "sys" && projectSysTarget.current ? "sys" : "app") : ""}
+                    options={[
+                      ...(browserAppTarget ? [{ value: "app", label: `App · ${browserAppTarget.database}` }] : [{ value: "", label: "Chọn kết nối SQL" }]),
+                      ...(projectSysTarget.current ? [{ value: "sys", label: `Sys · ${projectSysTarget.current.database}` }] : []),
+                    ]}
+                    onChange={value => {
+                      if (value === "app" || value === "sys") setDbScope(value);
+                      else setDialog("connection");
                     }}
                   />
-                  <div className="inline-checks">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={contentSearch}
-                        onChange={(e) => setContentSearch(e.target.checked)}
-                      />
-                      Tìm nội dung
-                    </label>
-                    <Button
-                      disabled={dbBusy}
-                      onClick={() => void guard(() => loadObjects(0, true))}
-                    >
-                      Tìm
-                    </Button>
+                  <div className="db-search-line">
+                    <input aria-label="Tìm đối tượng SQL"
+                      placeholder={contentSearch ? "Tìm nội dung SQL, tên cột…" : "Tìm tên đối tượng…"}
+                      value={objectQuery}
+                      onChange={e => setObjectQuery(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Enter") void guard(() => loadObjects(0, true));
+                      }}
+                    />
+                    <button type="button" aria-pressed={contentSearch}
+                      title="Tìm trong định nghĩa SQL hoặc tên cột của bảng"
+                      onClick={() => setContentSearch(!contentSearch)}>Tìm nội dung</button>
+                  </div>
+                  <div className="db-kinds" role="group" aria-label="Loại đối tượng SQL">
+                    {dbFilters.map(([kind, label, title]) => (
+                      <button type="button" key={kind} title={title} aria-label={title} aria-pressed={objectKind === kind}
+                        onClick={() => setObjectKind(kind)}>{label}</button>
+                    ))}
                   </div>
                 </div>
                 <div className="side-content loading-region" aria-busy={dbBusy}>
@@ -3329,8 +3399,10 @@ export default function App({
                   {objects?.rows.map((r, i) => (
                       <button
                         className="db-row"
+                        title={r[0] + "." + r[1] + " · " + r[2] + " · " + r[4]}
                         key={i}
                         onClick={() => {
+                          const target = databaseTarget;
                           if (!tableTab || !target || dbLoadedQuery.current !== dbQueryKey() ||
                             String(r[2] ?? "").toUpperCase().replaceAll("_", " ") !== "USER TABLE") return;
                           const schema = typeof r[0] === "string" && r[0].trim() ? r[0].trim() : "dbo";
@@ -3343,24 +3415,23 @@ export default function App({
                         }}
                         onDoubleClick={() =>
                           void guard(async () => {
+                            const target = databaseTarget;
+                            if (!target || dbLoadedQuery.current !== dbQueryKey()) return;
                             const script = await request<string>("schema.script", {
-                              targetId: target?.id,
+                              targetId: target.id,
                               object: quoteSqlName(r[0] ?? "", r[1] ?? ""),
                             });
                             scriptToFocus.current = newDocument(script, r[1] + ".sql", target).id;
                           })
                         }
                       >
-                        <Database size={14} />
-                        <span>
-                          {r[0]}.{r[1]}
-                          <small>{r[2]?.replaceAll("_", " ")}</small>
-                        </span>
-                        <ArrowUpRight size={12} />
+                        <DbObjectIcon kind={r[5] ?? ""} />
+                        <span title={r[0] + "." + r[1]}>{r[0] === "dbo" ? "" : r[0] + "."}{r[1]}</span>
+                        <time title="Sửa lần cuối">{r[4]}</time>
                       </button>
                     )) ?? (!dbBusy && (
                       <div className="empty">
-                        Nhấn Tìm để tải danh sách object.
+                        Chọn kết nối để tải danh sách.
                       </div>
                     ))}
                 </div>
@@ -3534,13 +3605,19 @@ export default function App({
             ref={documentTabsRef}
           >
             <div className="document-tab-group-row">
-              {documentTabStrip.items.map((item) => {
+              {(settings.sortDocumentTabs ? [...documentTabStrip.items].sort((a, b) => {
+                const sqlSide = settings.sqlTabsOnRight ? 1 : -1;
+                const position = (item: DocumentTabItem) => item.kind === "controller"
+                  ? -sqlSide : language(item.tab.name) === "sql" ? sqlSide : 0;
+                return position(a) - position(b);
+              }) : documentTabStrip.items).map((item) => {
                 if (item.kind === "file") return item.controllerId ? null : renderDocumentFileTab(item.tab);
                 const expanded = expandedTabController === item.controller.id,
-                  groupActive = !expanded && item.tabs.some((tab) => tab.id === activeId),
+                  groupActive = item.tabs.some((tab) => tab.id === activeId),
                   label = controllerLabel(item.controller);
                 return <div className={`document-tab controller-document-group ${expanded ? "expanded" : ""} ${!selectedTool && groupActive ? "active" : ""}`}
-                  key={`controller:${item.controller.id}`} data-tab-key={`controller:${item.controller.id}`}>
+                  key={`controller:${item.controller.id}`} data-tab-key={`controller:${item.controller.id}`}
+                  style={{ "--group-color": groupColors.get(item.controller.id) } as React.CSSProperties}>
                   <button role="tab" aria-selected={!selectedTool && groupActive} aria-expanded={expanded}
                     title={`${label} · ${item.tabs.length} file`} onClick={() => setExpandedTabController(current =>
                       current === item.controller.id ? undefined : item.controller.id)}>
@@ -3822,7 +3899,7 @@ export default function App({
           </section>}
           {advanceNoteOpen && project && <section id="advance-note-panel" className="profiler-panel" role="tabpanel"
             aria-labelledby="advance-note-tab" hidden={selectedTool !== "advance-note"}>
-            <AdvanceNote key={project.id} projectId={project.id} projectName={project.name} root={workspace}
+            <AdvanceNote active={selectedTool === "advance-note"} key={project.id} projectId={project.id} projectName={project.name} root={workspace}
               databaseTargets={{ App: defaultTarget.current?.id, Sys: projectSysTarget.current?.id }}
               dataCapture={advanceDataCapture}
               activeMenu={advanceMenuPick}

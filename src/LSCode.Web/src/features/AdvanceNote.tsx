@@ -32,6 +32,8 @@ type AdvanceNoteItem = {
   menuKind?: "web" | "mobile";
   sysId: string;
   link: string;
+  groupId?: string;
+  groupName?: string;
   sourceFiles: string[];
   updatedAt: string;
   sql?: Record<string, AdvanceNoteSql>;
@@ -53,6 +55,7 @@ function isAllowedSource(path: string) {
 }
 
 export function AdvanceNote({
+  active,
   projectId,
   projectName,
   root,
@@ -73,6 +76,7 @@ export function AdvanceNote({
   databaseTargets: { App?: string; Sys?: string };
   dataCapture?: AdvanceNoteDataCapture;
   activeMenu?: AdvanceNoteMenu;
+  active: boolean;
   source?: SourceGroup;
   onLoadMenu: (menu: AdvanceNoteMenu) => void;
   onFindMore?: () => void;
@@ -83,6 +87,10 @@ export function AdvanceNote({
 }) {
   const [items, setItems] = useState<AdvanceNoteItem[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [grouping, setGrouping] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [groupName, setGroupName] = useState("");
+  const [folder, setFolder] = useState("");
   const [query, setQuery] = useState("");
   const [sourceQuery, setSourceQuery] = useState("");
   const [appliedSourceQuery, setAppliedSourceQuery] = useState("");
@@ -112,6 +120,7 @@ export function AdvanceNote({
       if (!current) return;
       setSaved(JSON.stringify(document.items));
       setItems(document.items);
+      setFolder(document.items[0]?.groupId ?? "");
       setSelectedId(document.items[0]?.id ?? "");
       setProjectFiles(files);
       onDirtyChange(false);
@@ -159,11 +168,39 @@ export function AdvanceNote({
   }, [dataCapture?.sequence, loading, selectedId, items.length]);
 
   const selected = items.find(item => item.id === selectedId);
+  const folders = new Map(items.filter(item => item.groupId).map(item => [item.groupId!, item.groupName]));
+  const members = items.filter(item => item.groupId === folder);
+  function selectItem(id: string) {
+    setSelectedId(id);
+    setPendingFiles([]);
+    setEditingTitle(false);
+    setAppliedSourceQuery("");
+    setSourceQuery("");
+  }
+  function showFolder(id: string) {
+    setFolder(id);
+    setQuery("");
+    selectItem(items.find(item => !id || item.groupId === id)?.id ?? "");
+  }
+  function finishGroup() {
+    const id = crypto.randomUUID();
+    const name = groupName.trim();
+    if (!name || picked.length < 2) return;
+    setItems(current => current.map(item => picked.includes(item.id)
+      ? { ...item, groupId: id, groupName: name } : item));
+    setGrouping(false);
+    setFolder(id);
+    setQuery("");
+    selectItem(picked[0]);
+    setNotice("Đã gom yêu cầu. Nhấn Lưu để giữ nhóm hoặc Xuất nhóm để tạo gói.");
+  }
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle.length === 0 ? items : items.filter(item =>
+    const list = grouping ? items.filter(item => !item.groupId) :
+      folder ? items.filter(item => item.groupId === folder) : items;
+    return needle.length === 0 ? list : list.filter(item =>
       [item.title, item.menuCaption, item.sysId].some(value => value.toLowerCase().includes(needle)));
-  }, [items, query]);
+  }, [items, query, grouping, folder]);
 
   function update(changes: Partial<AdvanceNoteItem>) {
     setItems(current => current.map(item => item.id === selectedId
@@ -176,6 +213,8 @@ export function AdvanceNote({
       menuId: "", menuCaption: "", sysId: "", link: "", sourceFiles: [],
       updatedAt: new Date().toISOString(),
     };
+    setFolder("");
+    setQuery("");
     setItems(current => [item, ...current]);
     setSelectedId(item.id);
     setPendingFiles([]);
@@ -184,7 +223,10 @@ export function AdvanceNote({
   function remove(item: AdvanceNoteItem) {
     const remaining = items.filter(entry => entry.id !== item.id);
     setItems(remaining);
-    setSelectedId(remaining[0]?.id ?? "");
+    const next = remaining.find(entry => !folder || entry.groupId === folder);
+    if (!next) setFolder("");
+    selectItem(next?.id ?? remaining[0]?.id ?? "");
+    setPicked(ids => ids.filter(id => id !== item.id));
     setPendingFiles([]);
     setItemToDelete(undefined);
   }
@@ -219,8 +261,8 @@ export function AdvanceNote({
     }
   }
 
-  async function generateUpdate() {
-    if (!selected || generating || sourceIncomplete) return;
+  async function generateUpdate(group = false) {
+    if (!selected || generating || (!group && sourceIncomplete)) return;
     setGenerating(true);
     setGenerated(undefined);
     setError("");
@@ -230,7 +272,7 @@ export function AdvanceNote({
       const current = document.items.find(item => item.id === selected.id);
       if (!current) return;
       const result = await request<UpdateResult>("advanceNote.generateUpdate", {
-        projectId, root, item: current,
+        projectId, root, item: current, group,
         appTargetId: databaseTargets.App ?? "",
         sysTargetId: databaseTargets.Sys ?? "",
       });
@@ -259,7 +301,11 @@ export function AdvanceNote({
   const hasMenu = !!(selected?.link || selected?.sysId);
   const sourceIncomplete = hasMenu && (!sourceMatches || source?.state !== "ready");
   const sourceFiles = sourceMatches ? source!.files : [];
-  const sourceStores = sourceMatches && !/^[DV]$/i.test(source!.menuType ?? "") ? source!.stores : [];
+  const report = sourceMatches && !/^[DV]$/i.test(source!.menuType?.trim() ?? "");
+  useEffect(() => {
+    if (active && report && source?.state === "primary") onFindMore?.();
+  }, [active, report, source?.state, source?.link, selectedId]);
+  const sourceStores = report ? source!.stores : [];
   const sourceNeedle = key(appliedSourceQuery.trim());
   const visibleFiles = useMemo(() => {
     const candidates = sourceNeedle ? projectFiles : sourceFiles;
@@ -308,15 +354,52 @@ export function AdvanceNote({
     <aside className="advance-note-list advance-note-request-pane">
       <div className="advance-note-list-header">
         <div><strong>Yêu cầu</strong><small title={projectName}>{projectName}</small></div>
-        <Button disabled={loading} onClick={add}><Plus size={14} />Thêm</Button>
+        <Button disabled={loading || grouping} onClick={add}><Plus size={14} />Thêm</Button>
       </div>
+      {grouping ? <>
+        <input autoFocus aria-label="Tên thư mục update" placeholder="Tên thư mục update" maxLength={48}
+          value={groupName} onChange={event => setGroupName(event.target.value)} />
+        <div className="advance-note-actions">
+          <Button disabled={!groupName.trim() || picked.length < 2} onClick={finishGroup}>Gom YC ({picked.length})</Button>
+          <Button onClick={() => setGrouping(false)}>Hủy</Button>
+        </div>
+        <small>Chọn ít nhất hai yêu cầu chưa gom.</small>
+      </> : <Button disabled={loading || generating} onClick={() => {
+        setPicked([]); setGroupName(""); setGrouping(true); setQuery("");
+      }}><FolderOpen size={14} />Gom update</Button>}
       <input type="search" aria-label="Tìm yêu cầu" placeholder="Tìm tiêu đề hoặc chức năng…"
         value={query} onChange={event => setQuery(event.target.value)} />
+      {!grouping && folders.size > 0 && <>
+        <div className="advance-note-items update-folders" aria-label="Thư mục update">
+          {Array.from(folders, ([id, name]) => <button key={id} type="button" title={name}
+            aria-pressed={folder === id} onClick={() => showFolder(folder === id ? "" : id)}>
+            <FolderOpen size={15} /><span className="advance-note-item-title">{name}</span>
+            <small>{items.filter(item => item.groupId === id).length}</small>
+          </button>)}
+        </div>
+        <div className="advance-note-actions">
+          <button type="button" onClick={() => showFolder("")}>Tất cả YC</button>
+          {folder && <button type="button" disabled={generating} onClick={() => {
+            setItems(current => current.map(item => item.groupId === folder
+              ? { ...item, groupId: undefined, groupName: undefined } : item));
+            setFolder("");
+          }}>Tách nhóm</button>}
+        </div>
+        {folder && <Button disabled={generating || saving} onClick={() => void generateUpdate(true)}>
+          <PackageOpen size={14} />Xuất nhóm ({members.length} YC)
+        </Button>}
+      </>}
       <div className="advance-note-items">
         {loading ? <div className="advance-note-empty">Đang tải yêu cầu…</div> :
           filtered.length === 0 ? <div className="advance-note-empty">{items.length ? "Không tìm thấy yêu cầu." : "Chưa có yêu cầu. Nhấn Thêm để bắt đầu."}</div> :
-            filtered.map(item => <button key={item.id} type="button" aria-current={item.id === selectedId ? "page" : undefined}
-              onClick={() => { setSelectedId(item.id); setPendingFiles([]); }}>
+            filtered.map(item => grouping ? <label className="update-pick" key={item.id}>
+              <input type="checkbox" checked={picked.includes(item.id)} onChange={event => {
+                const checked = event.target.checked;
+                setPicked(ids => checked ? [...ids, item.id] : ids.filter(id => id !== item.id));
+              }} />
+              <span className="advance-note-item-title">{item.title}</span>
+            </label> : <button key={item.id} type="button" aria-current={item.id === selectedId ? "page" : undefined}
+              onClick={() => selectItem(item.id)}>
               <span className="advance-note-item-title">{item.title}</span>
               <span className="advance-note-item-meta">
                 <span>{item.menuCaption || "Chưa liên kết chức năng"}</span>
@@ -408,6 +491,13 @@ export function AdvanceNote({
           {sourceMatches && sourceIncomplete && <p className="tree-message" role="status">{source?.state === "primary-loading"
             ? "Đang tải source chính…" : source?.state === "loading" ? "Đang tìm thêm source…"
               : "Bấm Tìm thêm để dò đủ source trước khi tạo gói."}</p>}
+          {sourceStores.length > 0 && <section className="advance-note-source-stores" aria-label="Store đang dùng">
+            <header><Database size={15} /><strong>Store đang dùng ({sourceStores.length})</strong></header>
+            {sourceStores.map(store => <button key={store} type="button" onClick={() => addProcedure(store)}
+              title={`Thêm ${store} vào SQL Object ${database}`}>
+              <Plus size={13} /><span>{store}</span><small>{database}</small>
+            </button>)}
+          </section>}
           <ControllerExplorer root={root} files={visibleFiles} activePath={null}
             pinnedFile={sourceMatches ? source?.primaryFile : undefined}
             emptyMessage={sourceNeedle ? "Không tìm thấy file phù hợp." : "Nhấn đúp một menu ERP để hiện cây source."}
@@ -415,13 +505,6 @@ export function AdvanceNote({
               ? [...current.filter(file => key(file) !== key(path)), path]
               : current.filter(file => key(file) !== key(path)))}
             onCopy={onCopy} onReveal={onReveal} />
-          {!sourceNeedle && sourceStores.length > 0 && <section className="advance-note-source-stores" aria-label="Store đang dùng">
-            <header><Database size={15} /><strong>Store đang dùng ({sourceStores.length})</strong></header>
-            {sourceStores.map(store => <button key={store} type="button" onClick={() => addProcedure(store)}
-              title={`Thêm ${store} vào SQL Object ${database}`}>
-              <Plus size={13} /><span>{store}</span><small>{database}</small>
-            </button>)}
-          </section>}
         </div>
         <div className="advance-note-source-actions">
           <span>{pendingFiles.length ? `${pendingFiles.length} file đã chọn` : "Chọn file trong cây để thêm"}</span>

@@ -40,11 +40,12 @@ export const folderKind = (name: string) =>
   categories.find((category) => category.toLowerCase() === name.toLowerCase())?.toLowerCase() ?? "folder";
 
 export default function ControllerExplorer({
-  root, files, activePath, onOpen, onCopy, onReveal, onDuplicate, onRename, onSourceCollection, onDelete,
+  root, files, renderSearchHit, activePath, onOpen, onCopy, onReveal, onDuplicate, onRename, onSourceCollection, onDelete,
   selectedFiles, onToggleFile, onToggleFiles, selectionFiles, problemsByPath, pinnedFile,
   emptyMessage = "Mở một chức năng ERP để xem file của controller.",
 }: {
   root: string;
+  renderSearchHit?: (path: string, name: string) => React.ReactNode;
   selectedFiles?: string[];
   onToggleFile?: (path: string, checked: boolean) => void;
   onToggleFiles?: (paths: string[], checked: boolean) => void;
@@ -151,6 +152,10 @@ export default function ControllerExplorer({
   }
   function renderItem(item: ExplorerItem, inheritedKind = "folder"): React.ReactNode {
     if (!item.directory) {
+      if (renderSearchHit) return <button key={item.path} className="search-hit"
+        {...actions(item)} onClick={() => onOpen?.(item.path)}>
+        {renderSearchHit(item.path, item.name)}
+      </button>;
       const errors = (normalizedProblems.get(pathKey(item.path)) ?? [])
         .filter(problem => problem.severity === "error");
       const firstError = errors[0];

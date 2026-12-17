@@ -318,6 +318,19 @@ Check(generatedUpdate.FileCount == 1 && Path.GetDirectoryName(generatedUpdate.Ou
     scriptText.IndexOf("-- TOP SCRIPT", StringComparison.Ordinal) < scriptText.IndexOf("-- OBJECT", StringComparison.Ordinal) &&
     scriptText.IndexOf("-- OBJECT", StringComparison.Ordinal) < scriptText.IndexOf("-- DATA", StringComparison.Ordinal),
     "Generate Update copies selected source relatively and writes ordered UTF16 App/Sys SQL scripts");
+var grouped = updateItem with { GroupId = "sample", GroupName = "Sample group" };
+await AdvanceNoteStore.SaveAsync(noteProject, [grouped, grouped with { Id = "request-2" }], default);
+var children = (await AdvanceNoteStore.LoadAsync(noteProject, default)).Items;
+Check(children.All(child => child.GroupId == "sample" && child.GroupName == "Sample group"), "Group metadata round trip");
+var bundle = await AdvanceNoteUpdateGenerator.GenerateGroupAsync(updateProjectRoot, updateOutput, children,
+    new Dictionary<string, LSCode.Shell.Services.SqlTarget>(), default);
+Check(Directory.GetDirectories(bundle.OutputPath).Length == 2 && bundle.FileCount == 2 &&
+    bundle.ScriptFiles.Length == 4 && bundle.ScriptFiles.All(File.Exists), "Same-title requests retain separate packages");
+var beforeFailure = Directory.GetDirectories(updateOutput).Length;
+await Reject<InvalidOperationException>(() => AdvanceNoteUpdateGenerator.GenerateGroupAsync(updateProjectRoot, updateOutput,
+    [grouped, grouped with { SourceFiles = [], Sql = null }], new Dictionary<string, LSCode.Shell.Services.SqlTarget>(), default),
+    "Reject incomplete groups");
+Check(Directory.GetDirectories(updateOutput).Length == beforeFailure, "No partial group");
 var generatedAgain = await AdvanceNoteUpdateGenerator.GenerateAsync(updateProjectRoot, updateOutput, updateItem, default);
 Check(generatedAgain.OutputPath != generatedUpdate.OutputPath && File.Exists(appScript),
     "Each Generate Update creates a separate package and retains the first package");
@@ -2065,7 +2078,7 @@ if (args.Contains("--sql"))
             (ResultSet)(await Call("schema.objects", new { targetId = target.Id, query, offset, content }))!;
         var firstPage = await ObjectPage("paging_", 0);
         var secondPage = await ObjectPage("paging_", 200);
-        Check(firstPage.Rows.Length == 200 && secondPage.Rows.Select(r => r[1]).SequenceEqual(new[] { "paging_200", "paging_201", "paging_202" }),
+        Check(firstPage.Rows.Length == 200 && secondPage.Rows.Length == 3 && firstPage.Rows.Concat(secondPage.Rows).Select(r => r[1]).Distinct().Count() == 203 && firstPage.Rows[0][1] == "paging_202",
             "Object search pages deterministically at compatibility level 100");
         Check((await ObjectPage("paging%", 0)).Rows.Length == 0, "Object search treats wildcard characters literally");
         await Call("sql.execute", new { targetId = target.Id, sql = "CREATE PROCEDURE dbo.search_fixture AS SELECT 'lscode_definition_marker';" });

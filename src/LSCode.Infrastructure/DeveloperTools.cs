@@ -174,6 +174,14 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                     if (id.Length > 0 && targets.TryGetValue(id, out var registered))
                         updateTargets[database] = registered.Connection;
                 }
+                if (B("group"))
+                {
+                    if (string.IsNullOrWhiteSpace(updateItem.GroupId)) throw new ArgumentException("Chưa chọn nhóm.");
+                    var notes = await AdvanceNoteStore.LoadAsync(S("projectId"), ct);
+                    var members = notes.Items.Where(note => note.GroupId == updateItem.GroupId).ToArray();
+                    return await AdvanceNoteUpdateGenerator.GenerateGroupAsync(S("root"), UpdatePath(updateProject),
+                        members, updateTargets, ct);
+                }
                 return await AdvanceNoteUpdateGenerator.GenerateAsync(S("root"), UpdatePath(updateProject), updateItem,
                     updateTargets, ct);
             case "studio.bootstrap":
@@ -590,31 +598,61 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 return Table(await RequestTracking.StatisticsAsync(requestTarget, year, ct));
             }
             case "sql.refresh": SqlSchemaCompletion.Clear(); return true;
+            case "project.units":
+                var unitSys = RegisteredTarget(p);
+                if (!unitSys.IsProjectSys) throw new InvalidOperationException("Cần kết nối Sys của dự án để đọc entity.");
+                if (!targets.TryGetValue(S("appTargetId"), out var unitApp) || unitApp.IsProjectSys)
+                    throw new InvalidOperationException("Cần kết nối App của dự án.");
+                var unitRows = await ProjectDatabase.ReadAllAsync(unitSys.Connection, """
+                    SELECT RTRIM(code), RTRIM(cname), LTRIM(RTRIM(cdata))
+                    FROM dbo.entity
+                    WHERE NULLIF(RTRIM(code), '') IS NOT NULL AND NULLIF(LTRIM(RTRIM(cdata)), '') IS NOT NULL
+                    ORDER BY code
+                    """, ct);
+                var unitConnections = new Dictionary<string, TargetInfo>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [unitApp.Connection.Database] = new(S("appTargetId"), unitApp.Connection.Server, unitApp.Connection.Database),
+                };
+                return unitRows.Rows.Cast<System.Data.DataRow>()
+                    .Select(row =>
+                    {
+                        var database = (string)row[2];
+                        if (!unitConnections.TryGetValue(database, out var connection))
+                        {
+                            var builder = new SqlConnectionStringBuilder(unitApp.Connection.ConnectionString) { InitialCatalog = database };
+                            connection = Register(ProjectDatabase.Target(builder.ConnectionString));
+                            unitConnections.Add(database, connection);
+                        }
+                        return new { code = Convert.ToString(row[0]), name = Convert.ToString(row[1]), connection };
+                    }).ToArray();
             case "schema.objects":
                 var search = S("query").Trim();
                 var objectOffset = Math.Max(0, I("offset"));
-                // Metadata-only searches avoid reading module definitions on every keystroke.
                 var filter = search.Length == 0 ? "" : B("content")
                     ? """
-                        AND CASE
-                            WHEN CHARINDEX(@q, o.name) > 0 THEN 1
-                            WHEN o.type <> 'U' AND CHARINDEX(@q, OBJECT_DEFINITION(o.object_id)) > 0 THEN 1
-                            ELSE 0
-                        END = 1
+                        AND ((o.type <> 'U' AND CHARINDEX(@q, OBJECT_DEFINITION(o.object_id)) > 0)
+                            OR (o.type = 'U' AND EXISTS (SELECT 1 FROM sys.columns c
+                                WHERE c.object_id = o.object_id AND CHARINDEX(@q,c.name) > 0)))
                         """
-                    : "AND CHARINDEX(@q, o.name) > 0";
+                    : "AND CHARINDEX(@q, s.name + '.' + o.name) > 0";
                 return Table(await ProjectDatabase.ReadAsync(Target(p), """
                     WITH matching AS (
                         SELECT s.name AS [Schema], o.name AS [Name], o.type_desc AS [Type], o.object_id AS [Id],
-                            ROW_NUMBER() OVER (ORDER BY s.name, o.name, o.object_id) AS position
+                            CONVERT(char(16), o.modify_date, 120) AS Modified,
+                            CASE WHEN o.type IN ('P','PC') THEN 'SP' WHEN o.type = 'U' THEN 'TB'
+                                WHEN o.type = 'V' THEN 'VW' WHEN o.type IN ('TR','TA') THEN 'TR' ELSE 'FN' END AS Badge,
+                            o.modify_date AS ModifiedAt
                         FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
-                        WHERE o.is_ms_shipped = 0 AND o.type IN ('U','V','P','FN','IF','TF')
+                        WHERE o.is_ms_shipped = 0 AND o.type IN ('U','V','P','PC','FN','IF','TF','FS','FT','AF','TR','TA')
                     """ + "\n" + filter + """
 
+                    ), filtered AS (
+                        SELECT *, ROW_NUMBER() OVER (ORDER BY ModifiedAt DESC, [Id] DESC) AS rn FROM matching
+                        WHERE @kind = 'All' OR Badge = @kind
                     )
-                    SELECT TOP (200) [Schema], [Name], [Type], [Id]
-                    FROM matching WHERE position > @offset ORDER BY position
-                    """, ct, new SqlParameter("@q", search), new SqlParameter("@offset", objectOffset)));
+                    SELECT TOP (200) [Schema], [Name], [Type], [Id], Modified, Badge
+                    FROM filtered WHERE rn > @offset ORDER BY rn
+                    """, ct, new SqlParameter("@kind", S("kind") switch { "Table" => "TB", "View" => "VW", "SP" or "FN" or "TR" => S("kind"), _ => "All" }), new SqlParameter("@q", search), new SqlParameter("@offset", objectOffset)));
             case "schema.columns":
                 return Table(await ProjectDatabase.ReadAsync(Target(p), "SELECT c.name AS [Column],t.name AS [Type],c.max_length AS [Length],c.is_nullable AS [Nullable],c.is_identity AS [Identity] FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(@object) ORDER BY c.column_id", ct, new SqlParameter("@object", S("object"))));
             case "table.names":

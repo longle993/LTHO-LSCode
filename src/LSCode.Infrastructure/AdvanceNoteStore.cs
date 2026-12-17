@@ -10,6 +10,8 @@ public sealed record AdvanceNoteItem(string Id, string Title, string Status, str
     string MenuId, string MenuCaption, string SysId, string Link, string[] SourceFiles, DateTimeOffset UpdatedAt,
     Dictionary<string, AdvanceNoteSql>? Sql = null)
 {
+    public string? GroupId { get; init; }
+    public string? GroupName { get; init; }
     public string? MenuKind { get; init; }
 }
 
@@ -101,6 +103,8 @@ public static class AdvanceNoteStore
                 db => new AdvanceNoteSql(db.Element("objects")?.Value ?? "", db.Element("data")?.Value ?? "",
                     db.Element("topScript")?.Value ?? "")))
         {
+            GroupId = (string?)element.Attribute("groupId"),
+            GroupName = (string?)element.Attribute("groupName"),
             MenuKind = ValidMenuKind((string?)element.Attribute("menuKind"))
         };
     }
@@ -110,6 +114,7 @@ public static class AdvanceNoteStore
         new XAttribute("updatedAt", item.UpdatedAt.ToUniversalTime().ToString("O")),
         Attribute("menuId", item.MenuId), Attribute("menuCaption", item.MenuCaption),
         Attribute("sysId", item.SysId), Attribute("link", item.Link),
+        Attribute("groupId", item.GroupId ?? ""), Attribute("groupName", item.GroupName ?? ""),
         Attribute("menuKind", ValidMenuKind(item.MenuKind) ?? ""),
         new XElement("title", item.Title), new XElement("details", item.Details),
         item.Sql?.Select(pair => new XElement("database", new XAttribute("name", pair.Key),
