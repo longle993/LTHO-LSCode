@@ -13,6 +13,8 @@ public sealed class StudioSettings
     public Dictionary<string, Dictionary<string, Dictionary<string, string>>>? ButtonColors { get; set; }
     public int ExplorerFontSize { get; set; } = 12;
     public int EditorFontSize { get; set; } = 14;
+    public bool SortDocumentTabs { get; set; }
+    public bool SqlTabsOnRight { get; set; }
     private double editorMouseWheelScrollSensitivity = 1;
     public double EditorMouseWheelScrollSensitivity
     {

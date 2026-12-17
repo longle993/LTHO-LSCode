@@ -309,6 +309,26 @@ export function SettingsDialog({
                     }))}
                     onChange={(value) => setDraft({ ...draft, editorMouseWheelScrollSensitivity: Number(value) })} />
                 </label>
+                <label>
+                  Sắp xếp các thẻ
+                  <Select label="Sắp xếp các thẻ" value={draft.sortDocumentTabs ? "on" : "off"}
+                    options={[{ value: "off", label: "Tắt" }, { value: "on", label: "Bật" }]}
+                    onChange={value => setDraft({ ...draft, sortDocumentTabs: value === "on" })} />
+                </label>
+                {draft.sortDocumentTabs && <>
+                  <label>
+                    Tab SQL
+                    <Select label="Vị trí tab SQL" value={draft.sqlTabsOnRight ? "right" : "left"}
+                      options={[{ value: "left", label: "Bên trái" }, { value: "right", label: "Bên phải" }]}
+                      onChange={value => setDraft({ ...draft, sqlTabsOnRight: value === "right" })} />
+                  </label>
+                  <label>
+                    Tab chức năng
+                    <Select label="Vị trí tab chức năng" value={draft.sqlTabsOnRight ? "left" : "right"}
+                      options={[{ value: "left", label: "Bên trái" }, { value: "right", label: "Bên phải" }]}
+                      onChange={value => setDraft({ ...draft, sqlTabsOnRight: value === "left" })} />
+                  </label>
+                </>}
               </div>
             )}
             {section === "tools" && (
