@@ -1,5 +1,15 @@
 # Mục tiêu LSCode
 
+## QLYC theo ngày duyệt
+
+Hộp Lệnh có ba thẻ QLYC, Xem lỗi và Thống kê. Danh sách yêu cầu và lỗi cho lọc theo mã dự án. Hạn hoàn thành hôm nay và ngày mai được tô đỏ. Danh sách trạng thái căn thẳng cột mã và tên, mã có nền nổi bật. Khi sửa, cho nhập khoảng ngày lập trình dự kiến và chọn đầu mục với số lượng mặc định 1, lập trình viên và tester chính của yêu cầu.
+
+Khi lưu trạng thái hoặc chỉ sửa Category, ghi ID của người sử dụng trong Đồng bộ dự án vào `nbphyc.user_id2`. Hủy giao dịch nếu tên người dùng trống hoặc không tra được đúng một ID.
+
+Xem lỗi dùng `dbo.nb_bcctl` theo khoảng ngày OK và dự án, lọc từng dòng theo lập trình viên và tester. Mặc định lấy lập trình viên từ đồng bộ dự án và tất cả tester. Dùng dropdown tùy chỉnh và Ctrl+E để sửa yêu cầu đang chọn. Ô số lượng nhận số nguyên, bảo toàn số lẻ của dòng chưa sửa.
+
+Danh sách lọc theo ngày duyệt, người xử lý và nhiều mã trạng thái cách nhau bằng dấu phẩy. Người dùng có thể mở rộng vùng xem theo cửa sổ, cố định cột và lưu trạng thái cùng lựa chọn, số lượng đầu mục trong một giao dịch. Khi có xung đột trên giá trị đang sửa, ứng dụng báo tải lại.
+
 ## Decrypt SQL
 
 - Tab luôn kết nối trực tiếp bằng tên instance, tài khoản SQL và mật khẩu. Cột trái lần lượt chứa phần đăng nhập, bộ chọn database luôn hiển thị và chỉ cho chọn sau khi kết nối, ô đối tượng SQL và danh sách đối tượng tìm thấy.

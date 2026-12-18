@@ -285,7 +285,113 @@ const isoDate = (date: Date) => {
   return local.toISOString().slice(0, 10);
 };
 
-function RequestCategories({ requestId, showDecimals }: { requestId: string; showDecimals: boolean }) {
+type RequestDetails = { developer: string; tester: string; start: string; end: string };
+const inputDate = (date: string) => date.split("/").reverse().join("-");
+
+function RequestEditor({ details, requestId, original, categories, onClose, onSaved }: {
+  details: RequestDetails; requestId: string; original: string; categories: Table; onClose: () => void; onSaved: () => void;
+}) {
+  const [start, setStart] = useState(details.start);
+  const [end, setEnd] = useState(details.end);
+  const schedule = start !== details.start || end !== details.end ? {
+    start: start || null, end: end || null, originalStart: details.start || null, originalEnd: details.end || null,
+  } : undefined;
+  const [status, setStatus] = useState(original);
+  const [options, setOptions] = useState<Table>(emptyTable);
+  const [initialRows] = useState(() => categories.rows.map(row => {
+    const copy = [...row];
+    copy[3] = String(Math.trunc(Number(row[3])));
+    return copy;
+  }));
+  const [rows, setRows] = useState(initialRows);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    void request<Table>("requestTracking.statuses").then(setOptions, e => setError(e.message));
+  }, []);
+
+  function update(index: number, selected: boolean, quantity: string) {
+    setRows(previous => previous.map((row, i) => {
+      if (i !== index) return row;
+      const next = [...row];
+      next[2] = selected ? "1" : "0";
+      if (selected && initialRows[index][2] !== "1") {
+        next[4] = details.developer;
+        next[5] = details.tester;
+      }
+      next[3] = selected ? quantity : "0";
+      return next;
+    }));
+  }
+
+  const changes = rows.flatMap(([code, , selected, quantity, , , line], i) => {
+    if (rows[i] === initialRows[i]) return [];
+    const [, , oldSelected, oldQuantity] = categories.rows[i];
+    if (selected === oldSelected && Number(quantity) === Number(oldQuantity)) return [];
+    return [{ code, line, oldSelected: Number(oldSelected), oldQuantity: Number(oldQuantity),
+      selected: Number(selected), quantity: Number(quantity) }];
+  });
+
+  async function save() {
+    setSaving(true);
+    try {
+      await request("requestTracking.save", { requestId, original, status, changes, schedule });
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+      setSaving(false);
+    }
+  }
+
+  return <Modal className="request-edit-modal" title={`Sửa yêu cầu · ${requestId}`} onClose={() => { if (!saving) onClose(); }}>
+    <form className="request-edit" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <div>Trạng thái yêu cầu
+        <Select floating disabled={saving} label="Trạng thái yêu cầu" value={status} onChange={setStatus}
+          renderOption={({ value, label }) => <span className="request-status-option">
+            <b className="request-code-chip">{value || "—"}</b>{label.split(" · ").at(-1)}
+          </span>}
+          options={[
+            ...options.rows.some(([code]) => code === original) ? [] : [{ value: original, label: original || "Chưa có" }],
+            ...options.rows.map(([code, name]) => ({ value: code!, label: `${code} · ${name}` })),
+          ]} />
+      </div>
+      <div className="request-schedule">
+        <label>Ngày lập trình dự kiến từ<input type="date" value={start} disabled={saving}
+          max={end || undefined} onChange={event => setStart(event.target.value)} /></label>
+        <label>Đến ngày<input type="date" value={end} disabled={saving}
+          min={start || undefined} onChange={event => setEnd(event.target.value)} /></label>
+      </div>
+      <div className="request-edit-list">
+        <div className="request-edit-columns"><strong>Category</strong><strong>Số lượng</strong><strong>Lập trình</strong><strong>Tester</strong></div>
+        {rows.map(([code, name, selected, quantity, developer, tester], index) => <div key={code}
+          onClick={event => {
+            if (!saving && !(event.target as Element).closest("label,input")) update(index, selected !== "1", "1");
+          }}>
+          <label><input type="checkbox" checked={selected === "1"} disabled={saving}
+            onChange={event => update(index, event.target.checked, "1")} />
+            {name}</label>
+          <input type="number" min="0" step="1" inputMode="numeric" required aria-label={`Số lượng ${name}`}
+            disabled={saving || selected !== "1"} value={quantity ?? ""}
+            onChange={event => update(index, true, event.target.value)} />
+          <span>{selected === "1" && developer || "—"}</span>
+          <span>{selected === "1" && tester || "—"}</span>
+        </div>)}
+      </div>
+      {error && <p role="alert" className="request-tracking-error">{error}</p>}
+      <div className="request-edit-actions">
+        <Button type="button" disabled={saving} onClick={onClose}>Hủy</Button>
+        <Button type="submit" variant="primary" disabled={saving || (status === original && !changes.length && !schedule)}>
+          {saving ? "Đang lưu…" : "Lưu thay đổi"}
+        </Button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function RequestCategories({ details, requestId, showDecimals, status, onSaved, busy }: {
+  details: RequestDetails; requestId: string; showDecimals: boolean; status: string; onSaved: () => void; busy: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<Table | Error>();
   useEffect(() => {
     if (!requestId) return;
@@ -297,10 +403,26 @@ function RequestCategories({ requestId, showDecimals }: { requestId: string; sho
     return () => { active = false; };
   }, [requestId]);
 
+  useEffect(() => {
+    if (!requestId || busy || editing || !result || result instanceof Error) return;
+    function editShortcut(event: KeyboardEvent) {
+      if (!event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== "e") return;
+      if (!(event.target instanceof Element && event.target.closest("dialog.request-tracking-modal"))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setEditing(true);
+    }
+    window.addEventListener("keydown", editShortcut, true);
+    return () => window.removeEventListener("keydown", editShortcut, true);
+  }, [requestId, busy, editing, result]);
+
   return <section className="request-category" aria-labelledby="request-category-title">
     <div className="request-tracking-heading">
       <strong id="request-category-title">Category</strong>
       {requestId && <span title={requestId}>{requestId}</span>}
+      {result && !(result instanceof Error) && <Button disabled={busy} aria-keyshortcuts="Control+E" title="Sửa yêu cầu (Ctrl+E)" onClick={() => setEditing(true)}>Sửa yêu cầu · Ctrl+E</Button>}
+      {editing && result && !(result instanceof Error) && <RequestEditor details={details} requestId={requestId} original={status}
+        categories={result} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onSaved(); }} />}
     </div>
     {!requestId ? <div className="empty">Chọn một yêu cầu để xem đầu mục.</div>
       : !result ? <div className="empty" role="status">Đang tải đầu mục…</div>
@@ -324,17 +446,27 @@ function RequestCategories({ requestId, showDecimals }: { requestId: string; sho
   </section>;
 }
 
-export function RequestTracking({ onClose }: { onClose: () => void }) {
+export function RequestTracking({ onClose, initialMode }: {
+  onClose: () => void; initialMode: "requests" | "errors" | "statistics";
+}) {
   const today = useMemo(() => new Date(), []);
   const first = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today]);
   const [ready, setReady] = useState(false);
   const [showDecimals, setShowDecimals] = useState(false);
   const [user, setUser] = useState("");
+  const [developer, setDeveloper] = useState("");
+  const [tester, setTester] = useState("");
+  const [statuses, setStatuses] = useState("");
+  const [freeze, setFreeze] = useState("1");
+  const [notice, setNotice] = useState("");
   const userEdited = useRef(false);
   const [from, setFrom] = useState(isoDate(first));
   const [to, setTo] = useState(isoDate(today));
   const [year, setYear] = useState(String(today.getFullYear()));
-  const [mode, setMode] = useState<"requests" | "statistics">("requests");
+  const [mode, setMode] = useState(initialMode);
+  const [project, setProject] = useState("");
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const dueDates = [isoDate(today), isoDate(tomorrow)];
   const [table, setTable] = useState<Table>(emptyTable);
   const [requestRevision, setRequestRevision] = useState(0);
   const [requestId, setRequestId] = useState("");
@@ -347,6 +479,7 @@ export function RequestTracking({ onClose }: { onClose: () => void }) {
     void request<{ defaultUser?: string }>("requestTracking.info")
       .then((info) => {
         if (!active) return;
+        setDeveloper(info.defaultUser?.trim() ?? "");
         if (!userEdited.current) setUser(info.defaultUser?.trim() ?? "");
       })
       .catch(() => {})
@@ -354,18 +487,38 @@ export function RequestTracking({ onClose }: { onClose: () => void }) {
     return () => { active = false; };
   }, []);
 
-  async function loadRequests() {
+  useEffect(() => {
+    if (!ready) return;
+    if (initialMode === "errors") void loadErrors();
+    if (initialMode === "statistics") void loadStatistics();
+  }, [ready, initialMode]);
+
+  async function loadRequests(savedId = "") {
+    setNotice(savedId ? `Đã lưu ${savedId}` : "");
     setBusy(true); setError("");
     try {
-      const requests = await request<Table>("requestTracking.list", { user, from, to });
+      const requests = await request<Table>("requestTracking.list", { user, from, to, statuses, project });
       setTable(requests);
-      setRequestId(requests.rows[0]?.[requests.columns.indexOf("Số yêu cầu")]?.trim() ?? "");
+      const idIndex = requests.columns.indexOf("Số yêu cầu");
+      const current = requests.rows.find(row => row[idIndex] === savedId) ?? requests.rows[0];
+      setRequestId(current?.[idIndex]?.trim() ?? "");
       setRequestRevision(previous => previous + 1);
       setMode("requests");
     } catch (exception) {
       setError((exception as Error).message);
     } finally { setBusy(false); }
   }
+  async function loadErrors() {
+    setBusy(true);
+    setError("");
+    try {
+      setTable(await request<Table>("requestTracking.errors", { user: developer, tester, from, to, project }));
+    } catch (exception) {
+      setTable(emptyTable);
+      setError((exception as Error).message);
+    } finally { setBusy(false); }
+  }
+
   async function loadStatistics(selectedYear = Number(year)) {
     setBusy(true); setError("");
     try {
@@ -376,45 +529,76 @@ export function RequestTracking({ onClose }: { onClose: () => void }) {
     } finally { setBusy(false); }
   }
 
+  const current = table.rows.find(row => row[requestIdIndex] === requestId);
+  const field = (name: string) => current?.[table.columns.indexOf(name)] ?? "";
   return (
     <Modal title="QLYC" onClose={onClose} wide className="request-tracking-modal">
       <div className="request-tracking-body">
         <div className="request-tracking-toolbar">
-          {mode === "requests" ? <>
+          {mode !== "statistics" && <label><span>Dự án</span><input placeholder="Tất cả" value={project}
+            onChange={event => setProject(event.target.value)} /></label>}
+          {mode === "errors" ? <>
+            <label><span>Lập trình</span><input value={developer} placeholder="Tất cả" onChange={event => setDeveloper(event.target.value)} /></label>
+            <label><span>Tester</span><input value={tester} placeholder="Tất cả" onChange={event => setTester(event.target.value)} /></label>
+            <label><span>Từ ngày OK</span><input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
+            <label><span>Đến ngày OK</span><input type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
+            <Button variant="primary" disabled={busy} onClick={() => void loadErrors()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
+            <Button disabled={busy} onClick={() => { setMode("requests"); setTable(emptyTable); setError(""); }}>Quay lại QLYC</Button>
+          </> : mode === "requests" ? <>
             <label><span>Người xử lý</span><input value={user} onChange={(event) => {
               userEdited.current = true;
               setUser(event.target.value);
             }} placeholder="Tất cả" /></label>
-            <label><span>Từ ngày</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-            <label><span>Đến ngày</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+            <label><span>Trạng thái</span><input value={statuses} placeholder="VD: HT, OK"
+              onChange={event => setStatuses(event.target.value)} /></label>
+            <label><span>Từ ngày duyệt</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+            <label><span>Đến ngày duyệt</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
             <Button variant="primary" disabled={busy || !ready} onClick={() => void loadRequests()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
-            <Button disabled={busy || !ready} onClick={() => {
-              const selectedYear = Number(to.slice(0, 4)) || today.getFullYear();
-              setYear(String(selectedYear));
-              void loadStatistics(selectedYear);
-            }}>View All</Button>
           </> : <>
             <label><span>Năm</span><input className="request-year" type="number" min="2000" max="9999" value={year}
               onChange={(event) => setYear(event.target.value)} /></label>
             <Button variant="primary" disabled={busy} onClick={() => void loadStatistics()}>{busy ? "Đang tải…" : "Xem thống kê"}</Button>
             <Button disabled={busy} onClick={() => { setMode("requests"); setTable(emptyTable); setRequestId(""); setError(""); }}>Quay lại QLYC</Button>
           </>}
-          <label className="request-decimal-toggle"><input type="checkbox" checked={showDecimals}
-            onChange={event => setShowDecimals(event.target.checked)} /> Hiển thị phần thập phân</label>
+          {mode !== "errors" && <label className="request-decimal-toggle"><input type="checkbox" checked={showDecimals}
+            onChange={event => setShowDecimals(event.target.checked)} /> Hiển thị phần thập phân</label>}
         </div>
         <div className="request-tracking-heading">
-          <strong>{mode === "statistics" ? "Request Processing Statistics" : "Danh sách yêu cầu"}</strong>
+          <strong>{mode === "statistics" ? "Request Processing Statistics" : mode === "errors" ? "Danh sách lỗi" : "Danh sách yêu cầu"}</strong>
+          {mode !== "statistics" && <>
+            <span role="status">{notice}</span>
+            <div className="request-freeze">Đóng băng cột
+              <Select floating label="Đóng băng cột" value={freeze} onChange={setFreeze} options={[
+                { value: "0", label: "Không" }, { value: "1", label: "Số yêu cầu" }, { value: "2", label: "Đến Dự án" },
+              ]} />
+            </div>
+          </>}
           <span>{table.rows.length ? `${table.rows.length} dòng` : "Chưa có dữ liệu"}</span>
         </div>
         {error && <p className="request-tracking-error" role="alert">{error}</p>}
         {!ready ? <div className="empty" role="status">Đang kiểm tra kết nối QLYC…</div>
           : mode === "statistics" ? table.columns.length ? <StatisticsGrid table={table} showDecimals={showDecimals} /> : <div className="empty">Chưa có dữ liệu thống kê.</div>
-          : <div className="request-tracking-content">
+          : mode === "errors" ? <div className="request-tracking-content request-errors" data-freeze={freeze}>
+              {table.rows.length ? <DataGrid table={table} rangeSelection /> :
+                <div className="empty">{busy ? "Đang tải lỗi…" : "Không có lỗi phù hợp."}</div>}
+            </div>
+          : <div className="request-tracking-content" data-freeze={freeze}>
             {table.columns.length ? <DataGrid table={table} rangeSelection
+              renderCell={(column, value) => {
+                if (column === "Trạng thái") return <span className="request-code-chip">{value}</span>;
+                if (column === "Hạn hoàn thành" && dueDates.includes(inputDate(value)))
+                  return <strong className="request-due">{value}</strong>;
+                return value;
+              }}
               onRow={row => setRequestId(row[requestIdIndex]?.trim() ?? "")}
               rowClassName={row => requestId && row[requestIdIndex]?.trim() === requestId ? "request-selected" : undefined} />
               : <div className="empty">{busy ? "Đang tải dữ liệu…" : "Chọn điều kiện rồi tải dữ liệu."}</div>}
-            <RequestCategories key={JSON.stringify([requestRevision, requestId])} requestId={requestId} showDecimals={showDecimals} />
+            <RequestCategories key={JSON.stringify([requestRevision, requestId])} requestId={requestId} showDecimals={showDecimals}
+              busy={busy} status={field("Trạng thái")} details={{
+                developer: field("Người xử lý"), tester: field("Tester"),
+                start: inputDate(field("LT dự kiến từ")), end: inputDate(field("LT dự kiến đến")),
+              }}
+              onSaved={() => void loadRequests(requestId)} />
           </div>}
       </div>
     </Modal>

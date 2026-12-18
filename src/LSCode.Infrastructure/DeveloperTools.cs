@@ -590,12 +590,26 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 return CompletionSnippets.Get(jsSnippets, S("beforeCaret")).ToArray();
             case "requestTracking.info":
                 return new { defaultUser = SettingsStore.Load().StandardCatalogUser };
+            case "requestTracking.errors":
             case "requestTracking.list":
             {
                 var requestTarget = RequestTracking.Resolve();
                 if (!DateTime.TryParse(S("from"), out var from) || !DateTime.TryParse(S("to"), out var to))
                     throw new ArgumentException("Khoảng ngày QLYC không hợp lệ.");
-                return Table(await RequestTracking.ReadAsync(requestTarget, S("user"), from, to, ct));
+                if (from.Date > to.Date) throw new ArgumentException("Từ ngày phải trước hoặc bằng Đến ngày.");
+                if (method == "requestTracking.errors")
+                    return Table(await RequestTracking.ErrorsAsync(requestTarget, S("user"), S("tester"), S("project"), from, to, ct));
+                return Table(await RequestTracking.ReadAsync(requestTarget, S("user"), from, to, S("statuses"), S("project"), ct));
+            }
+            case "requestTracking.statuses":
+                return Table(await RequestTracking.StatusesAsync(ct));
+            case "requestTracking.save":
+            {
+                var changes = p.GetProperty("changes").Deserialize<RequestTracking.Change[]>(JsonSerializerOptions.Web);
+                var schedule = p.TryGetProperty("schedule", out var dates)
+                    ? dates.Deserialize<RequestTracking.Schedule>(JsonSerializerOptions.Web) : null;
+                await RequestTracking.SaveAsync(S("requestId"), S("original"), S("status"), changes ?? [], schedule, ct);
+                return true;
             }
             case "requestTracking.categories":
             {

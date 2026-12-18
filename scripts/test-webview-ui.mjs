@@ -477,8 +477,11 @@ await page.addInitScript(()=>{
         break;
       }
       case 'requestTracking.info':result={defaultUser:settings.standardCatalogUser??''};break;
-      case 'requestTracking.list':result={columns:['Khách hàng','Người xử lý','Số yêu cầu'],rows:[
-        ['Yêu cầu mẫu A','DEV03','fixture-a'],['Yêu cầu mẫu B','DEV03','fixture-b'],
+      case 'requestTracking.statuses':result={columns:['Mã','Tên'],rows:[['HT','Hoàn thành'],['OK','Test OK']]};break;
+      case 'requestTracking.save':result=true;break;
+      case 'requestTracking.errors':result={columns:['Số yêu cầu','Dự án','Nội dung lỗi'],rows:[['fixture-a','DA01','Lỗi mẫu']]};break;
+      case 'requestTracking.list':result={columns:['Số yêu cầu','Dự án','Ngày duyệt','Người xử lý','Trạng thái','Nội dung','Tester','Hạn hoàn thành'],rows:[
+        ['fixture-a','DA01','01/12/2026','DEV03','HT','Yêu cầu mẫu A','QA01',new Date().toLocaleDateString('en-GB')],['fixture-b','DA02','02/12/2026','DEV03','OK','Yêu cầu mẫu B','QA02',null],
       ]};break;
       case 'requestTracking.categories':{
         const {requestId}=request.payload;
@@ -558,11 +561,12 @@ async function testRequestTracking(){
   check(true,'QLYC defaults to the latest assignee entered during project sync');
   check(await source.count()===0,'QLYC has no connection dropdown');
   await assignee.fill('DEV03');
+  await requests.getByLabel('Trạng thái',{exact:true}).fill('HT, OK');
   await page.evaluate(()=>{window.__holdRequestCategories=true;});
   await requests.getByRole('button',{name:'Tải dữ liệu',exact:true}).click();
   await requests.getByRole('cell',{name:'Yêu cầu mẫu A',exact:true}).waitFor();
   check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.list'&&
-    !('targetId' in call.payload)&&call.payload.user==='DEV03'&&!('legacy' in call.payload))),
+    !('targetId' in call.payload)&&call.payload.user==='DEV03'&&call.payload.statuses==='HT, OK'&&!('legacy' in call.payload))),
     'QLYC list uses the edited assignee and its dedicated configuration');
 
   await page.waitForFunction(()=>typeof window.__releaseRequestCategories==='function');
@@ -606,8 +610,46 @@ async function testRequestTracking(){
   await requests.getByRole('button',{name:'Tải dữ liệu',exact:true}).click();
   await categoryRow.waitFor();
   check(true,'Reloading the same request retries its Category query');
+  await requests.getByLabel('Đóng băng cột').click();
+  await page.getByRole('option',{name:'Đến Dự án'}).click();
+  check(await requests.locator('.data-grid thead th').nth(2).evaluate(cell=>getComputedStyle(cell).position==='sticky'),
+    'QLYC freezes through the project column');
+  check(await requests.locator('.request-due').count()===1,'QLYC marks today’s deadline');
+  await page.keyboard.press('Control+e');
+  const editor=page.getByRole('dialog',{name:/Sửa yêu cầu/});
+  await editor.getByLabel('Ngày lập trình dự kiến từ').fill('2026-12-08');
+  await editor.getByLabel('Đến ngày',{exact:true}).fill('2026-12-10');
+  await editor.getByLabel('Trạng thái yêu cầu').click();
+  await page.getByRole('option',{name:/OK.*Test OK/}).click();
+  const quantity=editor.getByRole('spinbutton');
+  check(await quantity.inputValue()==='2','QLYC editor shows integers');
+  await quantity.fill('1.25');
+  check(await quantity.evaluate(input=>input.validity.stepMismatch),'QLYC rejects fractional input');
+  await quantity.fill('3');
+  await editor.getByRole('button',{name:'Lưu thay đổi'}).click();
+  await requests.getByText('Đã lưu fixture-a').waitFor();
+  check(await page.evaluate(()=>window.__nativeCalls.some(({method,payload})=>method==='requestTracking.save'&&
+    payload.schedule.end==='2026-12-10'&&payload.status==='OK'&&payload.original==='HT'&&payload.changes[0].quantity===3)), 'QLYC sends edited status and quantity');
+  async function openCard(name) {
+    await requests.getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.getByRole('button',{name:'Mở ô lệnh QLYC',exact:true}).click();
+    await page.locator('.command-suggestion').filter({hasText:name}).click();
+  }
+  await openCard('Xem lỗi');
+  await requests.getByText('Lỗi mẫu').waitFor();
+  check(await requests.getByLabel('Lập trình',{exact:true}).inputValue()==='DEV02'&&
+    await requests.getByLabel('Tester',{exact:true}).inputValue()==='', 'QLYC errors default to sync user and all testers');
+  await requests.getByLabel('Tester',{exact:true}).fill('QA02');
+  await requests.getByLabel('Dự án',{exact:true}).fill('DA01');
+  await requests.getByLabel('Từ ngày OK').fill('2026-12-01');
+  await requests.getByLabel('Đến ngày OK').fill('2026-12-18');
+  await requests.getByRole('button',{name:'Tải dữ liệu'}).click();
+  await page.waitForFunction(()=>window.__nativeCalls.some(({method,payload})=>method==='requestTracking.errors'&&
+    payload.project==='DA01'&&payload.from==='2026-12-01'&&payload.tester==='QA02'&&payload.user==='DEV02'));
+  await requests.getByRole('button',{name:'Quay lại QLYC'}).click();
 
-  await requests.getByRole('button',{name:'View All',exact:true}).click();
+  await openCard('Thống kê');
+  await decimals.check();
   const totalRows=requests.locator('.request-department-total');
   const lthoTotal=totalRows.filter({hasText:'Tổng LTHO'});
   await lthoTotal.waitFor();
@@ -652,8 +694,8 @@ async function testRequestTracking(){
   await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.statistics'&&
     call.payload.year===2025&&!('targetId' in call.payload)&&!('legacy' in call.payload)));
   await requests.getByRole('button',{name:'Quay lại QLYC',exact:true}).click();
-  check(await source.count()===0&&await assignee.inputValue()==='DEV03'&&await decimals.isChecked(),
-    'Returning from statistics restores request controls and retains the manual assignee');
+  check(await source.count()===0&&await assignee.inputValue()==='DEV02'&&await decimals.isChecked(),
+    'Returning from statistics restores request controls and uses the synced assignee');
 }
 async function testProfiler(){
   await page.getByRole('button',{name:'SQL Profiler',exact:true}).click();

@@ -90,6 +90,7 @@ export function Select({
   searchOptions,
   floating = false,
   treeGroups = false,
+  renderOption,
   popupMinWidth = 248,
   onContextMenu,
 }: {
@@ -101,6 +102,7 @@ export function Select({
   searchOptions?: string;
   floating?: boolean;
   treeGroups?: boolean;
+  renderOption?: (option: { value: string; label: string }) => ReactNode;
   popupMinWidth?: number;
   onContextMenu?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
@@ -290,7 +292,7 @@ export function Select({
                 root.current?.querySelector("button")?.focus();
               }}
             >
-              {o.label}
+              {renderOption ? renderOption(o) : o.label}
               {o.value === value && <Check size={14} />}
             </button>
             </Fragment>
@@ -367,6 +369,7 @@ export function DataGrid({
   onRow,
   onCellDoubleClick,
   rowClassName,
+  renderCell,
   selectedRows,
   onSelectionChange,
   onRowContextMenu,
@@ -378,6 +381,7 @@ export function DataGrid({
   table: Table;
   onRow?: (row: (string | null)[]) => void;
   onCellDoubleClick?: (row: number, column: number, values: (string | null)[]) => void;
+  renderCell?: (column: string, value: string) => ReactNode;
   rowClassName?: (row: (string | null)[], index: number) => string | undefined;
   selectedRows?: number[];
   onSelectionChange?: (rows: number[]) => void;
@@ -709,7 +713,7 @@ export function DataGrid({
                     if (e.key === "Enter") select(first + i, k, e.shiftKey);
                   }}
                 >
-                  {v === null ? <span className="muted">NULL</span> : v}
+                  {v === null ? <span className="muted">NULL</span> : renderCell ? renderCell(table.columns[k], v) : v}
                 </td>
               ))}
             </tr>

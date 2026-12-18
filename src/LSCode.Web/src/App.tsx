@@ -425,6 +425,7 @@ export default function App({
     [hideF, setHideF] = useState(false),
     [split, setSplit] = useState(false),
     [panel, setPanel] = useState(true);
+  const [trackingMode, setTrackingMode] = useState<"requests" | "errors" | "statistics">("requests");
   const [dialog, setDialog] = useState(""),
     [palette, setPalette] = useState(""),
     [ready, setReady] = useState(!native),
@@ -4607,8 +4608,8 @@ export default function App({
           })} />
       )}
       {dialog === "request.command" && <CommandBox onClose={() => setDialog("")}
-        onOpenRequestTracking={() => setDialog("request.tracking")} />}
-      {dialog === "request.tracking" && <RequestTracking
+        onOpenRequestTracking={mode => { setTrackingMode(mode); setDialog("request.tracking"); }} />}
+      {dialog === "request.tracking" && <RequestTracking initialMode={trackingMode}
         onClose={() => setDialog("")} />}
       {dialog === "codex" && <CodexPanel
         workspace={workspace}

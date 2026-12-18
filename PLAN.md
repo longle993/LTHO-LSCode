@@ -1,5 +1,18 @@
 # Kế hoạch và nghiệm thu
 
+## QLYC ngày 18/12/2026
+
+- [x] Chuyển Xem lỗi sang `nb_bcctl`, kiểm tra cột trên SQL QLYC, kiểm thử SQL mẫu và chạy Playwright cho ba thẻ.
+
+- [x] Tách thẻ Xem lỗi và Thống kê, bổ sung lọc dự án, cảnh báo hạn, lịch lập trình và người phụ trách đầu mục.
+
+- [x] Ghi người sửa khi lưu QLYC và bổ sung kiểm thử SQL cho đổi trạng thái, chỉ sửa Category và tên người dùng không tồn tại.
+
+- [x] Thêm Xem lỗi theo khoảng ngày, lập trình và tester, thay dropdown, thêm Ctrl+E và nhập số nguyên cho Category.
+
+- [x] Đối chiếu trường ngày duyệt, trạng thái, đầu mục và nguồn ghi chú, lỗi trên SQL Server.
+- [x] Kiểm tra bộ lọc và lưu bằng SQL fixture, chạy Playwright với `--request-tracking-regression`, build và publish staging. Bộ SQL chung dừng sau các ca QLYC tại ca controller `legacy.f`.
+
 ## Decrypt SQL
 
 Thứ tự triển khai là SQL-1 → SQL-2 → SQL-3. Bố cục A đã được duyệt.

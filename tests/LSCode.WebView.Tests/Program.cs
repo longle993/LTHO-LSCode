@@ -1506,6 +1506,20 @@ if (args.Contains("--sql"))
                 ('YC01','DA01','20261105 08:30','DEV01','HT',N'Hoàn thành'),
                 ('YC02','DA02','20261106 09:15','DEV01','UP',N'Cập nhật'),
                 ('YC03','DA03','20261107 10:00','DEV02','MO',N'Đang mở');
+            ALTER TABLE dbo.nbphyc ADD ngay_bd_th smalldatetime, ngay_dk_ht smalldatetime, ngay_dn_ht smalldatetime, ngay_duyet datetime, ma_tester1 varchar(20), user_id2 int;
+            CREATE TABLE dbo.userinfo(id int, name char(16));
+            INSERT dbo.userinfo VALUES (101,'DEV01'),(102,'DEV02');
+            EXEC('UPDATE dbo.nbphyc SET ngay_duyet=DATEADD(month,1,ngay_ht), ma_tester1=''QA01''');
+            CREATE TABLE dbo.nbdmttyc(ma_ttyc char(2), ten_ttyc nvarchar(50), status char(1), corder int);
+            CREATE TABLE dbo.nbctyc(stt_rec varchar(20), stt_rec0 char(3), ma_da varchar(20), xtype char(1),
+                ma_lt char(16), ma_tester char(16), datetime0 datetime, trang_thai char(2),
+                ma_loai_loi char(16), noi_dung nvarchar(50), ghi_chu_lt nvarchar(50));
+            INSERT dbo.nbctyc VALUES
+                ('YC01','001','DA01','2','DEV02','QA01',NULL,'HT','A','A',''),
+                ('YC01','002','DA01','2','DEV02','QA02','20261208 23:59','HT','B','B',''),
+                ('YC01','003','DA01','1','DEV02','QA02','20261208 23:59','HT','','',''),
+                ('YC01','004','DA01','2','DEV01','QA02',NULL,'HT','C','C','');
+            INSERT dbo.nbdmttyc VALUES ('HT','HT','1',1),('OK','OK','1',2);
             INSERT dbo.nbdsdaumuclt VALUES ('01',N'Bổ sung chứng từ'),('02',N'Thêm báo cáo');
             INSERT dbo.nbctdaumuc VALUES
                 ('YC01','001','01',N'Bổ sung chứng từ',1,2,'DEV01','QA01',1),
@@ -1513,10 +1527,30 @@ if (args.Contains("--sql"))
             """ });
         var requestRows = (ResultSet)(await Call("requestTracking.list", new
         {
-            user = "DEV01", from = "2026-11-01", to = "2026-11-30"
+            user = "DEV01", from = "2026-12-01", to = "2026-12-31", statuses = "ht, UP"
         }))!;
         Check(requestRows.Rows.Length == 2 && requestRows.Rows.All(row => row[3] == "DEV01"),
             "QLYC filters requests by user and date through its own configuration");
+        await Call("sql.execute", new { targetId = target.Id, sql = """
+            CREATE PROCEDURE dbo.nb_bcctl @dfrom smalldatetime, @dto smalldatetime, @ma_nhv varchar(4000),
+                @ma_da varchar(4000), @ma_bo_phan varchar(4000) AS
+            SELECT c.*, c.noi_dung AS noi_dung_loi, p.ngay_duyet, p.ngay_ht, p.ma_lt1, p.ma_tester1,
+                NULL AS ma_nv1, NULL AS ten_menu, NULL AS ten_da, NULL AS bp_lt, NULL AS ngay_giao,
+                NULL AS ngay_test, NULL AS fcode1, NULL AS tlks_yn, NULL AS trang_tlks,
+                CAST('20261208 23:59' AS datetime) AS ngay_ok
+            FROM dbo.nbctyc c JOIN dbo.nbphyc p ON c.stt_rec=p.stt_rec WHERE c.xtype='2'
+                AND @dfrom='20261208' AND @dto='20261208' AND @ma_da=c.ma_da AND @ma_nhv='' AND @ma_bo_phan=''
+            """ });
+        var allTesters = (ResultSet)(await Call("requestTracking.errors", new
+        {
+            user = "DEV02", tester = "", project = "DA01", from = "2026-12-08", to = "2026-12-08"
+        }))!;
+        var oneTester = (ResultSet)(await Call("requestTracking.errors", new
+        {
+            user = "DEV02", tester = "QA02", project = "DA01", from = "2026-12-08", to = "2026-12-08"
+        }))!;
+        Check(allTesters.Rows.Length == 2 && oneTester.Rows.Single()[6] == "B" && oneTester.Rows.Single()[2] == "08/12/2026",
+            "QLYC uses nb_bcctl with OK dates, project, developer and optional tester");
         var requestStatistics = (ResultSet)(await Call("requestTracking.statistics", new
         {
             year = 2026
@@ -1553,6 +1587,50 @@ if (args.Contains("--sql"))
             decimal.Parse(remainingCategory[3]!, System.Globalization.CultureInfo.InvariantCulture) == 0m &&
             string.IsNullOrEmpty(remainingCategory[4]) && string.IsNullOrEmpty(remainingCategory[5]),
             "QLYC categories include unassigned master entries without borrowing details from other requests");
+        await Call("requestTracking.save", new
+        {
+            requestId = "YC01", original = "HT", status = "OK",
+            schedule = new { start = "2026-12-08", end = "2026-12-10" },
+            changes = new[]
+            {
+                new { code = "01", line = "001", oldSelected = 1, oldQuantity = 2, selected = 0, quantity = 0m },
+                new { code = "02", line = "", oldSelected = 0, oldQuantity = 0, selected = 1, quantity = 3m }
+            }
+        });
+        async Task<string?> LastEditor()
+        {
+            var result = (ExecutionResult)(await Call("sql.execute", new { targetId = target.Id,
+                sql = "SELECT user_id2 FROM dbo.nbphyc WHERE stt_rec='YC01'" }))!;
+            return result.Tables[0].Rows[0][0];
+        }
+        Check(await LastEditor() == "102", "QLYC records the sync user on status changes");
+        var categoryEdit = new
+        {
+            requestId = "YC01", original = "OK", status = "OK",
+            changes = new[] { new { code = "02", line = "002", oldSelected = 1, oldQuantity = 3, selected = 1, quantity = 4 } }
+        };
+        SettingsStore.Update(settings => settings.StandardCatalogUser = "UNKNOWN", default);
+        await Reject<SqlException>(() => Call("requestTracking.save", categoryEdit),
+            "QLYC rejects an unknown editor");
+        Check(await LastEditor() == "102", "QLYC preserves the previous editor on failure");
+        SettingsStore.Update(settings => settings.StandardCatalogUser = " DEV01 ", default);
+        await Call("requestTracking.save", categoryEdit);
+        Check(await LastEditor() == "101", "QLYC updates the editor on Category-only saves");
+        SettingsStore.Update(settings => settings.StandardCatalogUser = "DEV02", default);
+        var filtered = (ResultSet)(await Call("requestTracking.list", new
+        {
+            user = "DEV01", from = "2026-12-01", to = "2026-12-31", statuses = "OK, DD", project = "DA01"
+        }))!;
+        Check(filtered.Rows.Single()[7] == "08/12/2026" && filtered.Rows.Single()[8] == "10/12/2026",
+            "QLYC saves both planned programming dates");
+        var excluded = (ResultSet)(await Call("requestTracking.list", new
+        {
+            project = "DA99", from = "2026-12-01", to = "2026-12-31"
+        }))!;
+        Check(excluded.Rows.Length == 0, "QLYC filters by project");
+        var edited = (ResultSet)(await Call("requestTracking.categories", new { requestId = "YC01" }))!;
+        Check(filtered.Rows.Single()[0] == "YC01" && edited.Rows.Single(row => row[0] == "01")[2] == "0"
+            && edited.Rows.Single(row => row[0] == "02")[3] == "4.00" && edited.Rows.Single(row => row[0] == "02")[5] == "QA01", "QLYC saves status and Category together");
         await Call("sql.execute", new { targetId = admin.Id, sql = $"CREATE DATABASE [{menuAppDatabase}]" });
         menuAppCreated = true;
         var menuAppTarget = (TargetInfo)(await Call("sql.connect", new { server, database = menuAppDatabase, integratedSecurity = true, trustCertificate = true }))!;

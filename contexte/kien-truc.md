@@ -155,6 +155,16 @@ Hiệu chỉnh 26/11/2026: trạng thái `suppressControllerFileSelection` tách
 
 ## Điều hướng XML và QLYC
 
+Hộp Lệnh mở QLYC bằng `@@`, Xem lỗi bằng `@L`, Thống kê bằng `@T`. Theo xác nhận ngày 18/12/2026, lịch lập trình dùng `nbphyc.ngay_bd_th` và `ngay_dk_ht`, hạn hoàn thành dùng `ngay_dn_ht`. Khi chọn mới đầu mục, lấy `ma_lt1` và `ma_tester1` từ yêu cầu cho `nbctdaumuc.ma_lt` và `ma_tester`. Truy vấn và lưu được kiểm tra trên SQL mẫu.
+
+Khi lưu, `RequestTracking.SaveAsync` đọc lại `StandardCatalogUser` từ SettingsStore, tra `userinfo.name` lấy `id` trong cùng giao dịch và ghi `nbphyc.user_id2`. Với database kết thúc bằng `_A`, tra database cùng tên thay hậu tố bằng `_S`. Với tên khác, tra tại chính database kết nối. Các ô lọc trên lưới độc lập với người ghi nhận thay đổi.
+
+Xem lỗi hiện gọi `dbo.nb_bcctl` với khoảng ngày OK và mã dự án. Truyền rỗng cho nhân viên và bộ phận, sau đó lọc `ma_lt` và `ma_tester` trên từng dòng vì store gộp ba vai trò trên phiếu. Đã đối chiếu các cột trả về trên SQL QLYC ngày 18/12/2026.
+
+Phiên bản trước khi dùng store: Xem lỗi đọc `nbctyc.xtype = '2'`, lọc `ma_lt` và `ma_tester` độc lập. Ngày duyệt lấy từ `nbphyc.ngay_duyet` qua `stt_rec`. Chọn ngày tạo lỗi dùng `nbctyc.datetime0`, loại các dòng thiếu ngày tạo. Mặc định dùng ngày duyệt vì phần lớn dòng lỗi thiếu ngày tạo khi kiểm tra SQL ngày 18/12/2026. Đối chiếu mã người dùng trong `nbphyc.user_id0` và `user_id2` với `userinfo.id` của cơ sở dữ liệu hệ thống.
+
+Ngày 18/12/2026, đối chiếu `RequestTracking.cs`, `RequestTracking.tsx` và cấu trúc SQL QLYC. Danh sách dùng `nbphyc.ngay_duyet`, View All dùng `ngay_ht`. Trạng thái yêu cầu lấy từ `nbphyc.trang_thai`, danh mục từ `nbdmttyc`. Lỗi nằm ở `nbctyc` với trạng thái riêng, loại lỗi và nội dung. Ghi chú nằm ở `nbphycnote.ghi_chu`. Liên kết bằng `stt_rec`. Lưu sửa trực tiếp trạng thái và dòng mới nhất của từng đầu mục trong `nbctdaumuc`. Dòng mới lấy người lập trình và tester từ `ma_lt1`, `ma_tester1`. Kiểm chứng ghi bằng SQL fixture và giao diện bằng Playwright.
+
 Modal Ctrl+G dùng hai cột TAG và DETAIL theo bố cục tham chiếu FCodeViewer. Mỗi TAG dùng một màu từ nhóm token thư mục hiện có và giữ tương phản theo theme LSCode. `fields` trỏ Start vào field đầu, End vào field cuối. `views` là nhóm độc lập và liệt kê từng `view id`. Parser bỏ `items`, bỏ `text` trong script và chỉ nhận khai báo hàm JavaScript. Điểm nhảy lấy theo offset trong buffer đang sửa. Phạm vi kiểm chứng ngày 18/11/2026 gồm fixture XML cho đủ năm nhóm, TypeScript/Vite production build và publish Windows x64 self-contained; chưa smoke trực quan modal với file ERP thật.
 
 `FileSections.tsx` phân tích buffer editor thành nhóm thẻ và mục con để Ctrl+G nhảy theo offset, không đọc lại file trên đĩa. `Ctrl+Alt+C` là lệnh riêng: `CommandBox` nhận `@@`, sau đó `RequestTracking` gọi các bridge `requestTracking.list` và `requestTracking.statistics` trong `DeveloperTools`.
