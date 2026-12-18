@@ -44,9 +44,12 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHa
 if ($manifest -isnot [System.Collections.IDictionary] -or
     $manifest['version'] -isnot [string] -or $manifest['commit'] -isnot [string] -or
     $manifest['version'] -cne $Version -or $manifest['commit'] -cne $Commit -or
+    ($manifest['buildNumber'] -isnot [int] -and $manifest['buildNumber'] -isnot [long]) -or
+    $manifest['buildNumber'] -lt 1 -or $manifest['buildNumber'] -gt 65534 -or
     $manifest['assets'] -isnot [array] -or $manifest['assets'].Count -ne $packages.Count) {
     throw 'The release manifest does not match the expected version, commit and asset count.'
 }
+$label = "LSCode build $($manifest['buildNumber'])"
 $assets = @{}
 foreach ($name in $packages) {
     $entries = @($manifest['assets'] | Where-Object {
@@ -95,7 +98,7 @@ foreach ($asset in @(Get-GitHubPages $assetRoute)) {
     if ($asset.name -cnotin $packages) { throw 'The draft has an unexpected asset.' }
     # A prior attempt may have uploaded a partial asset. Only replace files on this private draft.
     $expected = $assets[$asset.name]
-    if ($asset.state -eq 'uploaded' -and $asset.size -eq $expected.size -and $asset.digest -ceq $expected.digest) {
+    if ($asset.state -eq 'uploaded' -and $asset.size -eq $expected.size -and $asset.digest -ceq $expected.digest -and $asset.label -ceq $label) {
         $expected.uploaded = $true
     } else {
         Invoke-GitHubApi DELETE "$apiRoot/releases/assets/$($asset.id)" | Out-Null
@@ -104,7 +107,7 @@ foreach ($asset in @(Get-GitHubPages $assetRoute)) {
 foreach ($name in $packages) {
     $expected = $assets[$name]
     if (!$expected.uploaded) {
-        Invoke-GitHubApi POST "https://uploads.github.com/$draftRoute/assets?name=$name" @(
+        Invoke-GitHubApi POST "https://uploads.github.com/$draftRoute/assets?name=$name&label=$([uri]::EscapeDataString($label))" @(
             '--input', $expected.path, '-H', 'Content-Type: application/octet-stream'
         ) | Out-Null
     }
@@ -116,8 +119,9 @@ foreach ($name in $packages) {
     $expected = $assets[$name]
     $matchesForName = @($uploaded | Where-Object { $_.name -ceq $name })
     if ($matchesForName.Count -ne 1 -or $matchesForName[0].state -ne 'uploaded' -or
-        $matchesForName[0].size -ne $expected.size -or $matchesForName[0].digest -cne $expected.digest) {
-        throw "GitHub failed package SHA-256 verification for $name."
+        $matchesForName[0].size -ne $expected.size -or $matchesForName[0].digest -cne $expected.digest -or
+        $matchesForName[0].label -cne $label) {
+        throw "GitHub failed package SHA-256 or build label verification for $name."
     }
 }
 

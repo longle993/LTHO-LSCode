@@ -33,6 +33,7 @@ internal sealed class DesktopUpdate : IDisposable
     private sealed record PreparedUpdate(string Token, string Work, string Request, string Helper);
 
     public static string CurrentVersion => $"{Current.Major}.{Current.Minor}.{Math.Max(0, Current.Build)}";
+    public static int CurrentBuild => Math.Max(0, Current.Revision);
     internal enum StartupResult { Allowed, UpdateRunning, RecoveryNeeded }
 
     public async Task<object> CheckAsync()
@@ -48,7 +49,8 @@ internal sealed class DesktopUpdate : IDisposable
             var release = await Releases.CheckAsync(Current, IsInstalled(), timeLimit.Token);
             timeLimit.Token.ThrowIfCancellationRequested();
             offer = release;
-            return new { currentVersion = CurrentVersion, availableVersion = offer?.Version.ToString() };
+            return new { currentVersion = CurrentVersion, currentBuild = CurrentBuild,
+                availableVersion = offer?.Version.ToString(), availableBuild = offer?.BuildNumber };
         }
         finally
         {
@@ -82,9 +84,10 @@ internal sealed class DesktopUpdate : IDisposable
             var preparedPath = installed ? package : Path.Combine(work, "payload");
             if (!installed)
             {
-                await Task.Run(() => ExtractPortable(package, preparedPath, asset.Version, cancellation.Token), cancellation.Token);
+                await Task.Run(() => ExtractPortable(package, preparedPath, asset, cancellation.Token), cancellation.Token);
                 File.Delete(package);
             }
+            else VerifyBuild(package, asset);
             cancellation.Token.ThrowIfCancellationRequested();
             var helper = Path.Combine(work, "Update-LSCode.ps1");
             File.Copy(Path.Combine(Install, Path.GetFileName(helper)), helper);
@@ -98,6 +101,7 @@ internal sealed class DesktopUpdate : IDisposable
                 appPid = Environment.ProcessId,
                 timeoutSeconds = 60,
                 version = asset.Version.ToString(),
+                buildNumber = asset.BuildNumber,
                 applicationLaunched = true
             }));
             prepared = new(token, work, request, helper);
@@ -271,7 +275,16 @@ internal sealed class DesktopUpdate : IDisposable
     private const string Manifest = "lscode-portable.json";
     private const string Settings = "appsettings.json";
 
-    private static void ExtractPortable(string zip, string target, Version version, CancellationToken token)
+    private static void VerifyBuild(string executable, UpdateReleaseAsset asset)
+    {
+        if (asset.BuildNumber == 0) return;
+        var info = FileVersionInfo.GetVersionInfo(executable);
+        if (info.FileMajorPart != asset.Version.Major || info.FileMinorPart != asset.Version.Minor ||
+            info.FileBuildPart != asset.Version.Build || info.FilePrivatePart != asset.BuildNumber)
+            throw new InvalidDataException("Số phiên bản hoặc số bản dựng của gói không khớp metadata phát hành.");
+    }
+
+    private static void ExtractPortable(string zip, string target, UpdateReleaseAsset asset, CancellationToken token)
     {
         using var archive = ZipFile.OpenRead(zip);
         var archiveFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -327,7 +340,9 @@ internal sealed class DesktopUpdate : IDisposable
                 throw new InvalidDataException("Danh sách tệp cập nhật chứa tên trùng hoặc tệp cấu hình.");
         }
         archiveFiles.Remove(Settings);
-        if (json.RootElement.GetProperty("version").GetString() != version.ToString() ||
+        var buildNumber = json.RootElement.TryGetProperty("buildNumber", out var build) ? build.GetInt32() : 0;
+        if (json.RootElement.GetProperty("version").GetString() != asset.Version.ToString() ||
+            buildNumber != asset.BuildNumber ||
             !archiveFiles.SetEquals(expected) ||
             !files.Any(file => file.Name == "LSCode.WebView.exe"))
             throw new InvalidDataException("Danh sách tệp cập nhật không khớp gói tải xuống.");
@@ -353,6 +368,7 @@ internal sealed class DesktopUpdate : IDisposable
             }
             if (length != entry.Length) throw new InvalidDataException("Tệp trong gói bị thiếu dữ liệu.");
         }
+        VerifyBuild(Path.Combine(target, "LSCode.WebView.exe"), asset);
     }
 
     private static string ValidatePackagePath(string name)

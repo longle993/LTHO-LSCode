@@ -90,9 +90,9 @@ function Assert-Snapshot([string] $Install, [hashtable] $Expected) {
     }
 }
 
-function Start-Update($Fixture, [int] $Timeout = 4, [int] $AppPid = 0, [switch] $Recover) {
+function Start-Update($Fixture, [int] $Timeout = 4, [int] $AppPid = 0, [switch] $Recover, [int] $BuildNumber = 0) {
     $requestPath = Join-Path $Fixture.Path ("request-{0}.json" -f [Guid]::NewGuid())
-    Write-Json $requestPath @{
+    $request = @{
         mode = 'portable'
         installDirectory = $Fixture.Install
         preparedPath = $Fixture.Prepared
@@ -101,6 +101,8 @@ function Start-Update($Fixture, [int] $Timeout = 4, [int] $AppPid = 0, [switch] 
         timeoutSeconds = $Timeout
         version = $Fixture.Version
     }
+    if ($PSBoundParameters.ContainsKey('BuildNumber')) { $request.buildNumber = $BuildNumber }
+    Write-Json $requestPath $request
     $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$helper`" -RequestPath `"$requestPath`""
     if ($Recover) { $arguments += ' -Recover' }
     $process = Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments -WorkingDirectory $Fixture.Path `
@@ -246,6 +248,32 @@ static class FixtureApp
                     $expected = Get-FileDigest (Join-Path $f.Prepared 'appsettings.json')
                     Assert-UpdateExit (Start-Update $f) $true
                     Assert-True ((Get-FileDigest (Join-Path $f.Install 'appsettings.json')) -eq $expected) 'The portable template was not seeded.'
+                }
+            }
+
+            Test-Case 'P3 portable hotfix installs a newer build of the same version only' {
+                Use-Fixture 'same version hotfix' 'ready' {
+                    param($f)
+                    $f.Version = '99.0.1'
+                    $installedManifest = Join-Path $f.Install $manifestName
+                    $installed = Get-Content -LiteralPath $installedManifest -Raw | ConvertFrom-Json -AsHashtable
+                    $installed.buildNumber = 1
+                    Write-Json $installedManifest $installed
+                    $preparedManifest = Join-Path $f.Prepared $manifestName
+                    $offered = Get-Content -LiteralPath $preparedManifest -Raw | ConvertFrom-Json -AsHashtable
+                    $offered.version = $f.Version
+                    $offered.buildNumber = 2
+                    Write-Json $preparedManifest $offered
+                    $before = Get-Snapshot $f.Install
+                    Assert-UpdateExit (Start-Update $f -BuildNumber 1) $false
+                    Assert-Snapshot $f.Install $before
+                    Assert-UpdateExit (Start-Update $f -BuildNumber 2) $true
+                    Assert-Version $f '99.0.1'
+                    Assert-True ((Get-Content -LiteralPath $installedManifest -Raw | ConvertFrom-Json).buildNumber -eq 2) 'The installed build number is not 2.'
+                    Stop-FixtureApp $f
+                    $before = Get-Snapshot $f.Install
+                    Assert-UpdateExit (Start-Update $f -BuildNumber 2) $false
+                    Assert-Snapshot $f.Install $before
                 }
             }
 

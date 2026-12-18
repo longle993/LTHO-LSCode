@@ -4,6 +4,9 @@
 #ifndef AppVersion
   #define AppVersion "1.1.0"
 #endif
+#ifndef AppBuildNumber
+  #define AppBuildNumber "0"
+#endif
 #ifndef ReleaseDir
   #define ReleaseDir "..\artifacts\installer"
 #endif
@@ -15,7 +18,8 @@
 AppId=LSCode.WebView
 AppName=LSCode WebView
 AppVersion={#AppVersion}
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.{#AppBuildNumber}
+VersionInfoProductVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\LSCode WebView
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

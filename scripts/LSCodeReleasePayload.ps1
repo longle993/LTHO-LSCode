@@ -31,12 +31,13 @@ function Get-PayloadFiles([string]$Directory) {
     }
 }
 
-function New-PortableManifest([string]$Directory, [string]$Version) {
+function New-PortableManifest([string]$Directory, [string]$Version, [int]$BuildNumber) {
     $manifest = 'lscode-portable.json'
     $files = @(Get-PayloadFiles $Directory | Where-Object { $_ -notin @('appsettings.json', $manifest) })
     if ('LSCode.WebView.exe' -notin $files) { throw 'The publish output is missing LSCode.WebView.exe.' }
     @{
         version = $Version
+        buildNumber = $BuildNumber
         files = @($files + $manifest | Sort-Object)
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Directory $manifest) -Encoding utf8NoBOM
 }

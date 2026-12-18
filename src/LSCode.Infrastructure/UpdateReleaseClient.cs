@@ -27,13 +27,21 @@ public sealed class UpdateReleaseClient(HttpClient http)
                 !Version.TryParse(tag[1..], out var version))
                 throw new InvalidDataException("Tag phát hành không hợp lệ.");
             var current = new Version(currentVersion.Major, currentVersion.Minor, Math.Max(0, currentVersion.Build));
-            if (version <= current) return null;
+            if (version < current) return null;
 
             var name = installed ? $"LSCode-WebView-Setup-{version}-win-x64.exe" : $"LSCode-WebView-{version}-win-x64.zip";
             var matches = release.GetProperty("assets").EnumerateArray()
                 .Where(asset => asset.GetProperty("name").GetString() == name).ToArray();
             if (matches.Length != 1) throw new InvalidDataException("Bản phát hành thiếu gói tương thích hoặc có gói trùng.");
             var package = matches[0];
+            var buildNumber = 0;
+            var label = package.TryGetProperty("label", out var labelValue) ? labelValue.GetString() : null;
+            const string buildPrefix = "LSCode build ";
+            if (label?.StartsWith(buildPrefix, StringComparison.Ordinal) == true &&
+                (!int.TryParse(label.AsSpan(buildPrefix.Length), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out buildNumber) || buildNumber is < 1 or > 65534))
+                throw new InvalidDataException("Số bản dựng của gói cập nhật không hợp lệ.");
+            if (version == current && buildNumber <= Math.Max(0, currentVersion.Revision)) return null;
             var expectedUrl = $"https://github.com/{Repository}/releases/download/{tag}/{name}";
             var digest = package.GetProperty("digest").GetString() ?? "";
             var size = package.GetProperty("size").GetInt64();
@@ -41,7 +49,7 @@ public sealed class UpdateReleaseClient(HttpClient http)
                 package.GetProperty("browser_download_url").GetString() != expectedUrl ||
                 !Regex.IsMatch(digest, @"\Asha256:[a-fA-F0-9]{64}\z"))
                 throw new InvalidDataException("Thông tin tải xuống hoặc SHA-256 không hợp lệ.");
-            return new UpdateReleaseAsset(name, version, new Uri(expectedUrl), digest[7..], size);
+            return new UpdateReleaseAsset(name, version, buildNumber, new Uri(expectedUrl), digest[7..], size);
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or FormatException)
         {
@@ -109,10 +117,11 @@ public sealed class UpdateReleaseClient(HttpClient http)
 
 public sealed class UpdateReleaseAsset
 {
-    internal UpdateReleaseAsset(string name, Version version, Uri downloadUri, string digest, long size)
+    internal UpdateReleaseAsset(string name, Version version, int buildNumber, Uri downloadUri, string digest, long size)
     {
         Name = name;
         Version = version;
+        BuildNumber = buildNumber;
         DownloadUri = downloadUri;
         Digest = digest;
         Size = size;
@@ -120,6 +129,7 @@ public sealed class UpdateReleaseAsset
 
     public string Name { get; }
     public Version Version { get; }
+    public int BuildNumber { get; }
     internal Uri DownloadUri { get; }
     internal string Digest { get; }
     internal long Size { get; }

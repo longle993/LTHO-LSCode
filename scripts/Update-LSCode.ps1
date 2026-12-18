@@ -66,6 +66,26 @@ function Relative-File([string] $Path) {
     $normalized
 }
 
+function Get-PackageVersion($Metadata) {
+    $version = [version]::Parse($Metadata.version)
+    $property = $Metadata.PSObject.Properties['buildNumber']
+    $build = 0
+    if ($null -ne $property) {
+        $value = $property.Value
+        if (($value -isnot [int] -and $value -isnot [long]) -or $value -lt 0 -or $value -gt 65534) {
+            throw 'Invalid update build number.'
+        }
+        $build = [int]$value
+    }
+    if ($version.Build -lt 0 -or $version.Revision -ge 0) { throw 'Invalid update version.' }
+    [version]::new($version.Major, $version.Minor, $version.Build, $build)
+}
+
+function Get-ExecutableVersion([string] $Path) {
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+}
+
 function Read-Manifest([string] $Root) {
     $path = Join-Path $Root $manifestName
     Assert-SafePath $path
@@ -84,7 +104,7 @@ function Read-Manifest([string] $Root) {
             $parent = [IO.Path]::GetDirectoryName($parent)
         }
     }
-    [pscustomobject]@{ Version = [version]::Parse($manifest.version); Files = $files }
+    [pscustomobject]@{ Version = (Get-PackageVersion $manifest); Files = $files }
 }
 
 function Write-Journal {
@@ -219,7 +239,7 @@ function Invoke-Portable {
     Assert-SafePath $prepared -Directory
     $before = Read-Manifest $install
     $after = Read-Manifest $prepared
-    if ($after.Version -ne [version]::Parse($request.version)) { throw 'Prepared package version differs from the request.' }
+    if ($after.Version -ne (Get-PackageVersion $request)) { throw 'Prepared package version differs from the request.' }
     if ($after.Version -le $before.Version) { throw 'The installed portable version is already current or newer.' }
 
     $paths = [Collections.Generic.HashSet[string]]::new($after.Files, [StringComparer]::OrdinalIgnoreCase)
@@ -354,11 +374,12 @@ pause
 }
 
 function Test-InstallerUpdate {
-    $installed = [Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
-    $currentVersion = [version]::new($installed.FileMajorPart, $installed.FileMinorPart, $installed.FileBuildPart)
-    $offeredVersion = [version]::Parse($request.version)
-    if ($offeredVersion.Build -lt 0 -or $offeredVersion.Revision -ge 0) { throw 'Invalid installer package version.' }
+    $currentVersion = Get-ExecutableVersion $exePath
+    $offeredVersion = Get-PackageVersion $request
     if ($offeredVersion -le $currentVersion) { throw 'The installed version is already current or newer.' }
+    if ($offeredVersion.Revision -gt 0 -and (Get-ExecutableVersion $prepared) -ne $offeredVersion) {
+        throw 'Installer version differs from the request.'
+    }
     [IO.File]::Open($exePath, 'Open', 'ReadWrite', 'None').Dispose()
     if ([IO.File]::Exists((Join-Path $install $manifestName))) {
         $manifest = Read-Manifest $install
@@ -454,6 +475,10 @@ try {
                 if ($setup.ExitCode -ne 0) { throw "Inno Setup failed ($($setup.ExitCode))." }
             } finally { $setup.Dispose() }
             Assert-SafePath $exePath
+            $expectedVersion = Get-PackageVersion $request
+            if ($expectedVersion.Revision -gt 0 -and (Get-ExecutableVersion $exePath) -ne $expectedVersion) {
+                throw 'Installed version differs from the verified package.'
+            }
             Clear-ApplicationRecovery
             $mutex.ReleaseMutex()
             $locked = $false

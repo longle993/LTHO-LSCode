@@ -12,6 +12,10 @@ Mở `artifacts/publish-webview/LSCode.WebView.exe`. Giữ nguyên toàn bộ th
 
 ## Cập nhật LSCode
 
+Từ bản **1.1.9**, mục **Cài đặt → Cập nhật** hiển thị thêm số bản dựng. LSCode ưu tiên phiên bản có số cao hơn. Nếu phiên bản giống nhau, LSCode nhận gói khi số bản dựng mới cao hơn số đang cài. Người dùng vẫn xác nhận cài đặt trước khi ứng dụng đóng và khởi động lại.
+
+Bản phát hành đầu tiên dùng `-Version 1.1.9 -BuildNumber 1` với `build-webview.ps1`. Khi đóng gói hotfix 1.1.9 dùng `-BuildNumber 2` hoặc số cao hơn bản đã đăng. Gói ZIP và bộ cài trên GitHub dùng nhãn asset `LSCode build 2` tương ứng với số đã build. Quy trình phát hành tự điền nhãn cho release mới. Khi thay hai asset trên release đã có, đặt nhãn cho cả hai và đối chiếu digest với `lscode-release.json` trước khi công bố. Máy đang dùng updater từ 1.1.8 trở về trước cần nâng lên 1.1.9 một lần để nhận được hotfix cùng phiên bản.
+
 Nếu bản đang dùng chưa có nút **Cập nhật**, hãy cài thủ công bản đầu có tính năng này từ [GitHub Releases của LSCode](https://github.com/longle993/LTHO-LSCode/releases). Với bản cài Windows, dùng bộ cài Inno Setup và giữ thư mục cài hiện tại. Với bản chạy trực tiếp, giải nén toàn bộ gói ZIP, giữ `appsettings.json` đang dùng cạnh EXE và chạy từ thư mục mới có đủ file đi kèm.
 
 Trong LSCode, mở **Cài đặt → Cập nhật** rồi bấm **Cập nhật** để kiểm tra. Khi có phiên bản mới, chọn **Cài đặt và khởi động lại**. Nếu còn bản nháp Cài đặt, LSCode hỏi trước khi bỏ bản nháp, sau đó xử lý các tài liệu chưa lưu. Bản cài và bản chạy trực tiếp đều giữ thư mục hiện tại, cấu hình kết nối và dữ liệu người dùng.

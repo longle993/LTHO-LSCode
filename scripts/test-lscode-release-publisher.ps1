@@ -62,8 +62,9 @@ function gh {
     }
     $uploadRoot = "https://uploads.github.com/$fixtureRepo/releases/41/assets?name="
     if ($method -ceq 'POST' -and $route.StartsWith($uploadRoot, [StringComparison]::Ordinal)) {
-        $assetName = $route.Substring($uploadRoot.Length)
+        $assetName, $label = $route.Substring($uploadRoot.Length) -split '&label=', 2
         if ($assetName -cnotin @($portable, $setup)) { throw 'Unexpected upload name.' }
+        if ([uri]::UnescapeDataString($label) -cne 'LSCode build 2') { throw 'The published asset must carry the verified build number.' }
         if ($fixtureMode -eq 'interrupted' -and $assetName -ceq $setup) {
             $global:LASTEXITCODE = 1
             return
@@ -72,7 +73,7 @@ function gh {
         $file = Get-Item -LiteralPath $args[$inputIndex + 1]
         $digest = 'sha256:' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($fixtureMode -eq 'wrong-digest') { $digest = 'sha256:' + ('0' * 64) }
-        $fixtureAssets.Add(@{ name = $assetName; state = 'uploaded'; size = $file.Length; digest = $digest })
+        $fixtureAssets.Add(@{ name = $assetName; label = 'LSCode build 2'; state = 'uploaded'; size = $file.Length; digest = $digest })
         return '{}'
     }
     throw "Unexpected fixture API call $method $route"
@@ -85,7 +86,7 @@ function Run-Case([string]$Mode, [bool]$ShouldPublish, [string]$ExpectedError = 
     if ($Mode -eq 'resume') {
         $file = Get-Item -LiteralPath (Join-Path $work $portable)
         $digest = 'sha256:' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        $fixtureAssets.Add(@{ name = $portable; state = 'uploaded'; size = $file.Length; digest = $digest })
+        $fixtureAssets.Add(@{ name = $portable; label = 'LSCode build 2'; state = 'uploaded'; size = $file.Length; digest = $digest })
     }
     $failed = $false
     try { & $publisher -Version $fixtureVersion -Commit $fixtureCommit -PackageDirectory $work }
@@ -97,7 +98,7 @@ function Run-Case([string]$Mode, [bool]$ShouldPublish, [string]$ExpectedError = 
     if ([bool]$ExpectedError -ne $failed -or $updates.Count -ne [int]$ShouldPublish) { throw "Wrong publication outcome for $Mode." }
     if ($ShouldPublish -and $fixtureCalls[-1].method -ne 'PATCH') { throw "Release was exposed too early for $Mode." }
     if ($Mode -eq 'newer' -and @($fixtureCalls | Where-Object method -ne 'GET').Count) { throw 'A stale run modified GitHub state.' }
-    if ($Mode -eq 'resume' -and @($fixtureCalls | Where-Object { $_.route -like "*assets?name=$portable" }).Count) {
+    if ($Mode -eq 'resume' -and @($fixtureCalls | Where-Object { $_.route -like "*assets?name=$portable&*" }).Count) {
         throw 'A valid previously uploaded package was uploaded again.'
     }
     Write-Output "PASS GitHub publisher $Mode"
@@ -109,6 +110,7 @@ try {
     $manifestPath = Join-Path $work 'lscode-release.json'
     $manifest = @{
         version = $fixtureVersion
+        buildNumber = 2
         commit = $fixtureCommit
         assets = @(
             foreach ($name in @($portable, $setup)) {

@@ -5,6 +5,7 @@ param(
     [switch]$SqlIntegration,
     [string]$PublishDirectory='artifacts/publish-webview',
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='1.1.0',
+    [ValidateRange(1,65534)][int]$BuildNumber=1,
     [switch]$Package,
     [string]$PackageDirectory='artifacts/release',
     [string]$InnoCompiler,
@@ -15,7 +16,8 @@ Set-Location -LiteralPath $PSScriptRoot
 . "$PSScriptRoot/scripts/LSCodeReleasePayload.ps1"
 $commit = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the source commit.' }
-$versionProperties = @("-p:Version=$Version", "-p:InformationalVersion=$Version+$commit", '-p:IncludeSourceRevisionInInformationalVersion=false')
+$versionProperties = @("-p:Version=$Version", "-p:AssemblyVersion=$Version.$BuildNumber", "-p:FileVersion=$Version.$BuildNumber",
+    "-p:InformationalVersion=$Version+$commit", '-p:IncludeSourceRevisionInInformationalVersion=false')
 if ($Package) {
     if (!$Publish) { throw '-Package requires -Publish.' }
     Assert-ReleaseTemplate "$PSScriptRoot/src/LSCode.Desktop/appsettings.json"
@@ -78,11 +80,11 @@ if($Publish){
     try {
         dotnet publish src/LSCode.Desktop/LSCode.Desktop.csproj -c Release -r win-x64 --self-contained true -m:1 -o $payload @versionProperties
         if($LASTEXITCODE -ne 0){throw 'WebView publish failed.'}
-        New-PortableManifest $payload $Version
+        New-PortableManifest $payload $Version $BuildNumber
         if ($Package) {
             $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $PublishDirectory)
             Move-Item -LiteralPath $payload -Destination $PublishDirectory
-            & "$PSScriptRoot/scripts/New-LSCodeReleasePackage.ps1" -PublishDirectory $PublishDirectory -PackageDirectory $PackageDirectory -Version $Version -InnoCompiler $InnoCompiler -WebView2Bootstrapper $WebView2Bootstrapper
+            & "$PSScriptRoot/scripts/New-LSCodeReleasePackage.ps1" -PublishDirectory $PublishDirectory -PackageDirectory $PackageDirectory -Version $Version -BuildNumber $BuildNumber -InnoCompiler $InnoCompiler -WebView2Bootstrapper $WebView2Bootstrapper
         } else {
             $null = New-Item -ItemType Directory -Force -Path $PublishDirectory
             $keepConfig = Test-Path -LiteralPath (Join-Path $PublishDirectory 'appsettings.json')

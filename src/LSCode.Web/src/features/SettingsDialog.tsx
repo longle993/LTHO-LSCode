@@ -68,7 +68,8 @@ export function SettingsDialog({
   const dirty = draft !== initial && JSON.stringify(draft) !== JSON.stringify(initial);
   useEffect(() => { content.current?.scrollTo({ top: 0 }); }, [section]);
   const task = useTask();
-  const [update, setUpdate] = useState<{ currentVersion: string; availableVersion?: string | null }>();
+  const [update, setUpdate] = useState<{ currentVersion: string; currentBuild?: number;
+    availableVersion?: string | null; availableBuild?: number | null }>();
   const [updateStatus, setUpdateStatus] = useState<"idle" | "checking" | "latest" | "available" | "preparing" | "closing" | "error">("idle");
   const [cancellingUpdate, setCancellingUpdate] = useState(false);
   const cancelRequested = useRef(false);
@@ -77,7 +78,7 @@ export function SettingsDialog({
   const [updateLater, setUpdateLater] = useState(false);
   useEffect(() => {
     let active = true;
-    void request<{ currentVersion: string; staging?: boolean }>("update.info").then(info => {
+    void request<{ currentVersion: string; currentBuild?: number; staging?: boolean }>("update.info").then(info => {
       if (active) setStaging(!!info.staging);
       if (active) setUpdate(previous => previous ?? info);
     }).catch(() => {});
@@ -380,7 +381,8 @@ export function SettingsDialog({
             {section === "update" && (
               <div className="form settings-update">
                 <div>
-                  {update && <p>Phiên bản đang dùng {update.currentVersion}</p>}
+                  {update && <p>Phiên bản đang dùng {update.currentVersion}
+                    {!!update.currentBuild && ` (bản dựng ${update.currentBuild})`}</p>}
                   {staging && <Button type="button" disabled={updateBusy || task.busy || dirty} onClick={() => void task.run(async () => {
                     const choice = await request<string>("window.update");
                     if (choice === "now") await onInstallUpdate();
@@ -393,7 +395,8 @@ export function SettingsDialog({
                   <div role="status" aria-live="polite">
                     {updateStatus === "checking" && "Đang kiểm tra bản cập nhật…"}
                     {updateStatus === "latest" && "Bạn đã dùng phiên bản mới nhất."}
-                    {updateStatus === "available" && `Có phiên bản ${update?.availableVersion}.`}
+                    {updateStatus === "available" && `Có phiên bản ${update?.availableVersion}${update?.availableBuild
+                      ? ` (bản dựng ${update.availableBuild})` : ""}.`}
                     {updateStatus === "preparing" && "Đang tải và xác minh gói cập nhật…"}
                     {updateStatus === "closing" && "Đang chuẩn bị đóng ứng dụng…"}
                   </div>

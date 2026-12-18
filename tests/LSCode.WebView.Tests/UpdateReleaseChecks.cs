@@ -22,6 +22,19 @@ internal static class UpdateReleaseChecks
         check(await releases.CheckAsync(new Version(1, 1, 2), installed: false) is null &&
               await releases.CheckAsync(new Version(1, 2, 0), installed: false) is null,
             "Updater offers neither a reinstall nor a downgrade");
+        var hotfix = Client(_ => Metadata(Asset(PortableName, label: "LSCode build 2"), Asset(SetupName, label: "LSCode build 2")));
+        var oldBuild = new Version(1, 1, 2, 1);
+        check((await hotfix.CheckAsync(oldBuild, installed: false))?.BuildNumber == 2 &&
+              (await hotfix.CheckAsync(oldBuild, installed: true))?.BuildNumber == 2,
+            "Updater offers a higher build of the same version for portable and installed copies");
+        check(await hotfix.CheckAsync(new Version(1, 1, 2, 2), installed: false) is null &&
+              await hotfix.CheckAsync(new Version(1, 1, 2, 3), installed: true) is null &&
+              await releases.CheckAsync(oldBuild, installed: true) is null,
+            "Updater ignores equal, older and unlabeled builds of the same version");
+        check((await hotfix.CheckAsync(new Version(1, 1, 1, 99), installed: true))?.Version == new Version(1, 1, 2),
+            "A higher release version takes precedence over build number");
+        await Reject(() => Client(_ => Metadata(Asset(PortableName, label: "LSCode build 65535"))).CheckAsync(oldBuild, installed: false),
+            check, "Updater rejects an invalid build label");
         check(await Client(_ => new(HttpStatusCode.NotFound)).CheckAsync(Current, installed: false) is null,
             "Updater handles a channel without releases");
         await Reject(() => Client(_ => Metadata(Asset(PortableName, ""))).CheckAsync(Current, installed: false),
@@ -98,9 +111,10 @@ internal static class UpdateReleaseChecks
     private static UpdateReleaseClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
         new(new HttpClient(new FixtureHandler(respond)));
 
-    private static object Asset(string name, string? digest = null) => new
+    private static object Asset(string name, string? digest = null, string? label = null) => new
     {
         name,
+        label,
         state = "uploaded",
         size = Package.Length,
         browser_download_url = RepoPath + name,

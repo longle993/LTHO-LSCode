@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$PublishDirectory,
     [Parameter(Mandatory)][string]$PackageDirectory,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [ValidateRange(1,65534)][int]$BuildNumber=1,
     [string]$InnoCompiler,
     [string]$WebView2Bootstrapper
 )
@@ -18,14 +19,14 @@ if (Test-Path -LiteralPath $outputRoot) { throw 'The package output must be a ne
 Assert-ReleaseTemplate "$PSScriptRoot/../src/LSCode.Desktop/appsettings.json" (Join-Path $publishRoot 'appsettings.json')
 $manifest = Get-Content -LiteralPath (Join-Path $publishRoot 'lscode-portable.json') -Raw | ConvertFrom-Json
 $actualFiles = @(Get-PayloadFiles $publishRoot | Where-Object { $_ -ne 'appsettings.json' })
-if ($manifest.version -cne $Version -or 'LSCode.WebView.exe' -notin $actualFiles -or
+if ($manifest.version -cne $Version -or $manifest.buildNumber -ne $BuildNumber -or 'LSCode.WebView.exe' -notin $actualFiles -or
     $null -ne (Compare-Object @($manifest.files | Sort-Object) @($actualFiles | Sort-Object) -CaseSensitive) -or
     $null -ne ($actualFiles | Where-Object { $_ -match '(^|/)(appsettings[^/]*\.json|lscode-installed\.marker)$' })) {
     throw 'The published payload does not match the release manifest.'
 }
 $exeVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $publishRoot 'LSCode.WebView.exe'))
 $commit = git -C "$PSScriptRoot/.." rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or $exeVersion.ProductVersion -cne "$Version+$commit") {
+if ($LASTEXITCODE -ne 0 -or $exeVersion.ProductVersion -cne "$Version+$commit" -or $exeVersion.FilePrivatePart -ne $BuildNumber) {
     throw 'The published executable is missing the expected product version and source commit.'
 }
 
@@ -49,14 +50,16 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $null = New-Item -ItemType Directory -Path $outputRoot
 $zip = Join-Path $outputRoot "LSCode-WebView-$Version-win-x64.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($publishRoot, $zip)
-& $InnoCompiler "/DPublishDir=$publishRoot" "/DReleaseDir=$outputRoot" "/DAppVersion=$Version" "/DWebView2Bootstrapper=$WebView2Bootstrapper" "$PSScriptRoot/LSCode.WebView.iss"
+& $InnoCompiler "/DPublishDir=$publishRoot" "/DReleaseDir=$outputRoot" "/DAppVersion=$Version" "/DAppBuildNumber=$BuildNumber" "/DWebView2Bootstrapper=$WebView2Bootstrapper" "$PSScriptRoot/LSCode.WebView.iss"
 $setup = Join-Path $outputRoot "LSCode-WebView-Setup-$Version-win-x64.exe"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Inno Setup compilation failed.' }
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($setup).ProductVersion.Trim() -cne $Version) {
+$setupVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup)
+if ($setupVersion.ProductVersion.Trim() -cne $Version -or $setupVersion.FilePrivatePart -ne $BuildNumber) {
     throw 'The setup executable does not have the expected product version.'
 }
 @{
     version = $Version
+    buildNumber = $BuildNumber
     commit = $commit
     assets = @(foreach ($path in @($zip, $setup)) {
         $file = Get-Item -LiteralPath $path

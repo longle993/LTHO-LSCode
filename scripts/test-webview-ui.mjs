@@ -309,6 +309,7 @@ await page.addInitScript(()=>{
       case 'update.info':result={currentVersion:'1.1.1'};break;
       case 'update.check':
         if(window.__updateNetworkError)error={code:'failed',message:'Lỗi mạng giả lập'};
+        else if(window.__updateHotfix)result={currentVersion:'1.1.9',currentBuild:1,availableVersion:'1.1.9',availableBuild:2};
         else result={currentVersion:'1.1.1',availableVersion:window.__updateOffer?'1.1.2':null};
         break;
       case 'update.prepare':result={token:'fixture-update'};break;
@@ -1210,9 +1211,10 @@ try{
     await page.getByText(/lỗi mạng giả lập/i).waitFor({timeout:3000});
     const retryUpdate=page.getByRole('button',{name:'Thử lại cập nhật',exact:true});
     check(await retryUpdate.isEnabled(),'A failed update check can be retried');
-    await page.evaluate(()=>{window.__updateNetworkError=false;window.__updateOffer=true;});
+    await page.evaluate(()=>{window.__updateNetworkError=false;window.__updateHotfix=true;});
     await retryUpdate.click({timeout:3000});
-    await page.getByText(/1\.1\.2/).first().waitFor({timeout:3000});
+    await page.getByText('Phiên bản đang dùng 1.1.9 (bản dựng 1)',{exact:true}).waitFor({timeout:3000});
+    await page.getByText('Có phiên bản 1.1.9 (bản dựng 2).',{exact:true}).waitFor({timeout:3000});
     const install=page.getByRole('button',{name:'Cài đặt và khởi động lại'});
     await install.waitFor({timeout:3000});
     check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='update.prepare'||call.method==='window.close')),

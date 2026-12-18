@@ -316,7 +316,8 @@ public sealed class StudioWindow : Window
             if (request.Method == "window.maximize") { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; Reply(new(1, request.RequestId, true)); return; }
             if (request.Method == "update.info")
             {
-                Reply(new(1, request.RequestId, new { currentVersion = DesktopUpdate.CurrentVersion, staging = IsStaging }));
+                Reply(new(1, request.RequestId, new { currentVersion = DesktopUpdate.CurrentVersion,
+                    currentBuild = DesktopUpdate.CurrentBuild, staging = IsStaging }));
                 return;
             }
             if (request.Method == "update.check")

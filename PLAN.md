@@ -378,6 +378,12 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#intellisense-trong-editor-
 - [x] Kiểm tra mở dự án tải kết nối một lần để đọc đơn vị cơ sở, rồi chỉ tải menu và danh sách DB khi mở các panel tương ứng. Fixture danh sách DB dùng cùng cấu trúc cột với bridge và tra tên đầy đủ ở tooltip.
 - [x] Bỏ điều kiện chờ dò cây Source ERP khi tạo gói. Hồi quy Chromium kiểm tra gửi File Path đã chọn trong lúc lượt dò mở rộng chưa hoàn tất và giữ nút hoạt động khi tự dò source báo cáo.
 
+## Cập nhật hotfix cùng phiên bản kể từ 1.1.9
+
+- [x] Đóng dấu bản dựng trong EXE, manifest portable, bộ cài và nhãn asset release.
+- [x] So sánh bản dựng trong bước tìm gói và bước áp dụng. Giữ luồng xác nhận cài và kiểm tra SHA-256.
+- [x] Bổ sung ca kiểm thử nhận hotfix khi bản dựng tăng, từ chối gói bằng hoặc thấp hơn và hiển thị bản dựng trên Cài đặt.
+
 ## Nâng cấp QLYC — 27/11/2026
 
 Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026). Khảo sát tĩnh `FcodeViewer/FCodeViewer/clsAction.cs` xác nhận điểm mở `frmQLCV`. Lớp triển khai nằm tại `fcontrol/fcontrol/frmQLCV.cs` trong cùng cây mã nguồn Fcode. Khi đổi dòng, form tải chi tiết từ `dbo.nbctdaumuc` theo `stt_rec` và ghép với `dbo.nbdsdaumuclt` theo `ma_daumuc`. LSCode triển khai phần xem đầu mục. Form Fcode còn có luồng chỉnh sửa và ghi theo quyền riêng.
