@@ -324,6 +324,8 @@ Hộp chọn dự án có thể hiện trước khi tải snippet. Khi chọn d�
 
 Từ phiên bản 1.1.9, updater so sánh phiên bản trước, rồi đến số bản dựng khi phiên bản bằng nhau. Gói cũ không có số bản dựng được xem là bản dựng 0. Cài đặt hiển thị số bản dựng và vẫn yêu cầu xác nhận cài. Updater chỉ áp dụng gói đúng kiểu cài đặt có SHA-256 hợp lệ và số bản dựng khớp metadata. Cả bản portable lẫn bản cài đều từ chối cài lại cùng bản dựng hoặc hạ bản dựng.
 
+LSCode đóng gói danh mục `viewsrcsnippet.xml` cho JavaScript trong View XML. Trên máy không có mục `cl` trong danh mục FCode cục bộ, IntelliSense vẫn gợi ý `console.log(...)` từ danh mục đi kèm.
+
 Sau khi chọn dự án, WebView tải kết nối App/Sys một lần để tra danh sách đơn vị cơ sở. Menu Web/Mobile, danh sách đối tượng DB và snippet vẫn được tải khi tính năng tương ứng cần dùng. Trong Generate Update, loại menu D/V dùng nút **Tìm thêm** để dò source đầy đủ. Menu báo cáo tự dò sau khi có source chính. Người dùng có thể tạo gói từ File Path và SQL đã nhập trong lúc cây Source ERP đang tải.
 
 - Cây File phải hiện file ASPX dưới `Main` khi thư mục tồn tại, kể cả link menu chứa thư mục ảo; chọn menu vẫn chỉ dựng cây và không tự mở file Main.

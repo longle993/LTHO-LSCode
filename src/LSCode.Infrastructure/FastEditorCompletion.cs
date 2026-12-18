@@ -61,31 +61,30 @@ internal static class FastEditorCompletion
         var drive = Path.GetPathRoot(AppContext.BaseDirectory) ?? "C:\\";
         var legacyFolder = Path.Combine(drive, "FAST", "FCode", "Config", "snippet");
         var systemFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "FCode", "Config", "snippet");
-        var candidates = new[]
+        var local = new[]
         {
             string.IsNullOrWhiteSpace(custom) || !Path.IsPathFullyQualified(custom) ? null : Path.Combine(custom, files.Legacy),
             Path.Combine(legacyFolder, files.Legacy),
             Path.Combine(systemFolder, files.Legacy),
-            Path.Combine(AppContext.BaseDirectory, "Assets", files.Portable),
         };
-        IReadOnlyList<FastCompletionEntry> legacy = [];
-        var portable = candidates[^1];
-        foreach (var path in candidates.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+        var entries = local.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(Read).FirstOrDefault(catalog => catalog.Count > 0) ?? [];
+        var bundled = new[] { files.Legacy, files.Portable }.Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(name => Read(Path.Combine(AppContext.BaseDirectory, "Assets", name)));
+        return entries.Concat(bundled).DistinctBy(entry => (entry.Object, entry.Keyword)).ToArray();
+
+        static IReadOnlyList<FastCompletionEntry> Read(string path)
         {
-            if (legacy.Count > 0 && path != portable) continue;
             try
             {
                 var file = new FileInfo(path);
-                if (!file.Exists || file.Length > 1_000_000) continue;
-                var entries = FastXmlCompletion.ReadCatalog(File.ReadAllText(path));
-                if (path == portable) return legacy.Concat(entries).DistinctBy(entry => (entry.Object, entry.Keyword)).ToArray();
-                if (entries.Count > 0) legacy = entries;
+                if (!file.Exists || file.Length > 1_000_000) return [];
+                return FastXmlCompletion.ReadCatalog(File.ReadAllText(path));
             }
             catch (Exception exception) when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException or ArgumentException or FormatException or OverflowException)
             {
-                // A missing or invalid local catalog falls back to the portable editor catalog.
+                return [];
             }
         }
-        return legacy;
     }
 }

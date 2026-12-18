@@ -187,6 +187,8 @@ Khảo sát ngày 28/11/2026 đối với `FCodeViewer.urView`, `fcontrol.Editor
 
 Trong LSCode, provider Monaco gửi nội dung đang sửa và vị trí con trỏ tới `xml.complete`. `FastXmlCompletion` tách vùng XML, SQL, JavaScript và CSS, xác định phạm vi chèn và tìm gợi ý theo tiền tố. `FastEditorCompletion` tìm theo thứ tự đường dẫn tuyệt đối `LSCODE_FCODE_SNIPPETS`, thư mục `FAST\FCode\Config\snippet` ở cùng ổ với LSCode và thư mục FCode trong Program Files (x86). Danh mục cài sẵn trong `Assets` của bản publish bổ sung mục còn thiếu hoặc cung cấp dữ liệu khi không tìm được tệp hợp lệ từ Fcode. Các danh mục được giữ trong bộ nhớ của phiên ứng dụng.
 
+Với JavaScript nhúng trong View XML, LSCode đóng gói toàn bộ [viewsrcsnippet.xml](../src/LSCode.Shell/Assets/viewsrcsnippet.xml) từ danh mục FCode trên máy phát triển. Thứ tự ưu tiên là danh mục FCode cục bộ, danh mục `viewsrcsnippet.xml` đi kèm, rồi `jssnippet.xml` đi kèm. Ví dụ `cl` chèn `console.log(...)`.
+
 Kiểm chứng ngày 28/11/2026 gồm 166 kiểm tra Core, 209 kiểm tra WebView với SQL Server fixture và danh mục Fcode cài cục bộ, 9 kiểm tra Chromium cho thao tác gợi ý và 12 kiểm tra smoke trên bản Windows đã publish.
 
 ### Ghost text trong editor

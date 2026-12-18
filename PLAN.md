@@ -384,6 +384,11 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#intellisense-trong-editor-
 - [x] So sánh bản dựng trong bước tìm gói và bước áp dụng. Giữ luồng xác nhận cài và kiểm tra SHA-256.
 - [x] Bổ sung ca kiểm thử nhận hotfix khi bản dựng tăng, từ chối gói bằng hoặc thấp hơn và hiển thị bản dựng trên Cài đặt.
 
+## Đóng gói danh mục JavaScript của View XML
+
+- [x] Đưa toàn bộ `viewsrcsnippet.xml` vào tài nguyên publish và bổ sung fallback sau danh mục FCode cục bộ.
+- [x] Bổ sung ca kiểm thử bridge `xml.complete` cho `cl` trong khối JavaScript của View XML.
+
 ## Nâng cấp QLYC — 27/11/2026
 
 Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026). Khảo sát tĩnh `FcodeViewer/FCodeViewer/clsAction.cs` xác nhận điểm mở `frmQLCV`. Lớp triển khai nằm tại `fcontrol/fcontrol/frmQLCV.cs` trong cùng cây mã nguồn Fcode. Khi đổi dòng, form tải chi tiết từ `dbo.nbctdaumuc` theo `stt_rec` và ghép với `dbo.nbdsdaumuclt` theo `ma_daumuc`. LSCode triển khai phần xem đầu mục. Form Fcode còn có luồng chỉnh sửa và ghi theo quyền riêng.

@@ -15,6 +15,7 @@
 | [livrables/](livrables/README.md) | Sản phẩm bàn giao được duy trì cùng repo. |
 | [src/](src/) | Mã Web, host Desktop, Contracts, Domain, Application, Infrastructure, Core, Shell, TraceHost và Dynamic Template Studio. Tra điểm vào theo [bản đồ kiến trúc](contexte/kien-truc.md). |
 | [editorLoader.ts](src/LSCode.Web/src/editorLoader.ts) | Nạp Monaco khi mở editor và đọc nội dung văn bản từ tài liệu khi Monaco chưa được nạp. |
+| [viewsrcsnippet.xml](src/LSCode.Shell/Assets/viewsrcsnippet.xml) | Danh mục gợi ý và snippet JavaScript đi kèm cho View XML. |
 | [RecoverySnapshot.cs](src/LSCode.Infrastructure/RecoverySnapshot.cs) | Ghi bản nháp theo phiên WebView và nhận lại snapshot sau khi phiên sở hữu dừng. |
 | [Tiện ích FAST](src/LSCode.BrowserExtension/) | Popup quản lý hệ thống, manifest Chromium/Firefox và luồng đăng nhập. Kiểm tra trên Chromium qua [test-browser-extension.mjs](scripts/test-browser-extension.mjs). |
 | [SqlTraceStream.cs](src/LSCode.Infrastructure/SqlTraceStream.cs) | Bộ thu SQL Trace tích hợp cho Profiler khi thiếu SSMS. |

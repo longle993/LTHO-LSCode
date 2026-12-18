@@ -723,6 +723,7 @@ await using (var projectTools = new DeveloperTools())
         ("<dir><field type='Dec¦oy' /></dir>", "xml", "Decimal"),
         ("<dir><loo¦></dir>", "xml", "<lookup"),
         ("<dir><script><![CDATA[f.getI¦]]></script></dir>", "javascript", "getItem"),
+        ("<dir><script><![CDATA[cl¦]]></script></dir>", "javascript", "cl"),
         ("<dir><response><![CDATA[select @@prime$partition$c¦]]></response></dir>", "sql", "@@prime$partition$current"),
         ("<dir><css>aside { background-c¦olor: #333; }</css></dir>", "css", "background-color"),
     })
@@ -734,6 +735,7 @@ await using (var projectTools = new DeveloperTools())
             result.GetProperty("start").GetInt32() < offset && result.GetProperty("end").GetInt32() >= offset,
             $"FAST XML bridge returns {language} hint {hint} and its source range");
         if (language == "css") Check(item.GetProperty("insertText").GetString() == hint, "Existing CSS value survives bridge completion");
+        if (hint == "cl") Check(item.GetProperty("insertText").GetString()!.StartsWith("console.log("), "View XML expands cl to console.log");
     }
     var duplicatePaths = await Task.WhenAll(
         CallProject("workspace.duplicate", new { path }),
