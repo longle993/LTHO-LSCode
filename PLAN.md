@@ -372,6 +372,11 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#intellisense-trong-editor-
 - [x] Cho dán JSON runtime tại **JSON Preview**. Kiểm tra qua bộ đọc template, ánh xạ sang thiết kế, xác nhận thay cấu hình và ghi vào lịch sử chỉnh sửa.
 - [x] Chạy hai luồng hồi quy Studio trên Chromium, gồm kiểm tra vùng thuộc tính đứng yên khi cuộn và đổi từ JSON sang Thiết kế. Đạt 242 kiểm tra WebView, 169 kiểm tra Core và smoke trực tiếp trên EXE Windows staging.
 
+### Hồi quy Chromium sau khi hợp nhất Sub-Main
+
+- [x] Bổ sung loại menu vào fixture Generate Update. Kiểm tra cả nút **Tìm thêm** cho menu D/V và lượt dò tự động cho báo cáo.
+- [x] Kiểm tra mở dự án tải kết nối một lần để đọc đơn vị cơ sở, rồi chỉ tải menu và danh sách DB khi mở các panel tương ứng. Fixture danh sách DB dùng cùng cấu trúc cột với bridge và tra tên đầy đủ ở tooltip.
+
 ## Nâng cấp QLYC — 27/11/2026
 
 Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026). Khảo sát tĩnh `FcodeViewer/FCodeViewer/clsAction.cs` xác nhận điểm mở `frmQLCV`. Lớp triển khai nằm tại `fcontrol/fcontrol/frmQLCV.cs` trong cùng cây mã nguồn Fcode. Khi đổi dòng, form tải chi tiết từ `dbo.nbctdaumuc` theo `stt_rec` và ghép với `dbo.nbdsdaumuclt` theo `ma_daumuc`. LSCode triển khai phần xem đầu mục. Form Fcode còn có luồng chỉnh sửa và ghi theo quyền riêng.

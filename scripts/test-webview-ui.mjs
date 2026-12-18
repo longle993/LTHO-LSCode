@@ -59,6 +59,7 @@ await page.addInitScript(()=>{
         : request.payload.id==='other'?{project:otherProject,targets:[]}:
         {project:fixtureProject,targets:[{id:'project-app',server:'.',database:'Fixture_App'},{id:'project-sys',server:'.',database:'Fixture_Sys'}]};break;
       case 'project.targets':result=[{id:'project-app',server:'.',database:'Fixture_App'},{id:'project-sys',server:'.',database:'Fixture_Sys'}];break;
+      case 'project.units':result=[];break;
       case 'project.history.clear':
         if(request.payload.id)history.delete(request.payload.id);else history.clear();
         result=true;break;
@@ -86,8 +87,9 @@ await page.addInitScript(()=>{
               {entry:{id:'menu-parent',caption:'Hệ thống',sysId:'',commandId:'',link:''},children:[
                 {entry:{id:'menu-child',caption:'Cấu hình hệ thống',sysId:'HR',commandId:'SystemConfig',link:'systemconfig.aspx'},children:[]},
               ]},
-              {entry:{id:'menu1',caption:'Nhân viên',sysId:'HR',commandId:'Dir',link:'nhanvien.aspx'},children:[]},
-              {entry:{id:'menu2',caption:'Bộ phận',sysId:'HR',commandId:'Dept',link:'bophan.aspx'},children:[]},
+              {entry:{id:'menu1',caption:'Nhân viên',sysId:'HR',commandId:'Dir',link:'nhanvien.aspx',menuType:'D'},children:[]},
+              {entry:{id:'menu2',caption:'Bộ phận',sysId:'HR',commandId:'Dept',link:'bophan.aspx',
+                menuType:new URLSearchParams(location.search).has('stagedSourceFixture')?'R':'D'},children:[]},
               {entry:{id:'menu3',caption:'Thông tin nhân viên',sysId:'HR',commandId:'Info',link:'hrEmployeeInformation.aspx'},children:[]},
               {entry:{id:'separator',caption:'-',sysId:'',commandId:'',link:''},children:[]},
               ...(request.payload.refresh?[{entry:{id:'menu4',caption:'Menu vừa thêm',sysId:'HR',commandId:'NewMenu',link:'newmenu.aspx'},children:[]}]:[]),
@@ -418,7 +420,8 @@ await page.addInitScript(()=>{
         toolbarCommands:['New','Edit','Delete','Separate','Search','View','Copy'],
         views:[{name:'Grid',columns:[{name:'ma_nv',label:'Mã nhân viên',width:110},
           {name:'ten',label:'Họ và tên',width:160},{name:'ma_bp',label:'Bộ phận',width:240}]}]};break;
-      case 'schema.objects':result={columns:['Schema','Name','Type','Id'],rows:[['dbo','DanhMuc','USER_TABLE','1']]};break;
+      case 'schema.objects':result={columns:['Schema','Name','Type','Id','Modified','Badge'],
+        rows:[['dbo','DanhMuc','USER_TABLE','1','2026-12-18 09:00','TB']]};break;
       case 'table.names':result={columns:['Schema','Name'],rows:[['dbo','DanhMuc']]};break;
       case 'table.catalog':result={columns:['Schema','Name'],rows:[
         ['dbo','DanhMuc_Archive'],['dbo','DanhMuc'],['hr','NhanVien'],
@@ -2212,6 +2215,16 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.evaluate(()=>window.__releaseController['nhanvien.aspx']());
     await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor({state:'hidden'});
     check(await generate.isEnabled(),'Generate Update becomes available when linked source is complete');
+    const priorReportScans=await page.evaluate(()=>window.__nativeCalls.filter(call=>
+      call.method==='project.controller'&&call.payload.link==='bophan.aspx'&&!call.payload.primaryOnly).length);
+    await page.getByRole('button',{name:'Chức năng',exact:true}).click();
+    await page.getByRole('button',{name:'Bộ phận',exact:true}).dblclick();
+    await page.waitForFunction(count=>window.__nativeCalls.filter(call=>
+      call.method==='project.controller'&&call.payload.link==='bophan.aspx'&&!call.payload.primaryOnly).length===count+1,priorReportScans);
+    await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor();
+    check(await generate.isDisabled(),'Generate Update automatically scans report source before enabling generation');
+    await page.evaluate(()=>window.__releaseController['bophan.aspx']());
+    await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor({state:'hidden'});
     const measures=['erp.project.web','erp.controller.first','erp.controller.primary','erp.file.editor','erp.controller.complete'];
     await page.waitForFunction(names=>names.every(name=>performance.getEntriesByName(name).length>0),measures);
     check(true,'Web menu, first files, primary tree, editor and full tree have separate timing marks');
@@ -2699,16 +2712,22 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await projectRow.click();
     await page.getByRole('button',{name:'SQL mới',exact:true}).waitFor();
     await page.getByText('Đã kết nối .NET',{exact:true}).waitFor();
+    await page.waitForFunction(()=>typeof window.__releaseProjectTargets==='function');
+    await page.evaluate(()=>window.__releaseProjectTargets());
+    await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='project.units'));
+    check(await page.evaluate(()=>{
+      const loads=window.__nativeCalls.filter(call=>call.method==='project.targets');
+      const units=window.__nativeCalls.find(call=>call.method==='project.units');
+      return loads.length===1&&units.payload.targetId==='project-sys'&&units.payload.appTargetId==='project-app';
+    }),'Project startup loads targets once to discover business units');
     check(await page.evaluate(()=>!window.__nativeCalls.some(call=>
-      ['project.targets','project.commands','schema.objects','snippet.list'].includes(call.method))),
-      'Idle project leaves SQL targets, menus, DB Object and snippets unloaded');
+      ['project.commands','schema.objects','snippet.list'].includes(call.method))),
+      'Idle project leaves menus, DB Object and snippets unloaded');
     const workbenchAssets=await codeAssets();
     check(!['editor','ProfilerTool','TemplateStudio','TableTool','AdvanceNote'].some(name=>loadedModule(workbenchAssets,name)),
       'Idle project leaves Monaco and optional tools unloaded');
     await page.getByRole('button',{name:'DB',exact:true}).click();
-    await page.waitForFunction(()=>window.__releaseProjectTargets);
-    await page.evaluate(()=>window.__releaseProjectTargets());
-    await page.getByRole('button',{name:/dbo\.DanhMuc/}).waitFor();
+    await page.locator('.db-row').getByTitle('dbo.DanhMuc',{exact:true}).waitFor();
     check(await page.evaluate(()=>{
       const requests=window.__nativeCalls.filter(call=>call.method==='schema.objects');
       return requests.length===1&&requests[0].payload.targetId==='project-app'
@@ -2927,7 +2946,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await page.waitForFunction(()=>window.__nativeCalls.some(c=>c.method==='clipboard.write'&&c.payload.text==='C:\\Fixture'));
   check(true,'Project folder path opens on click and copies on right click');
   await page.getByRole('button',{name:'DB',exact:true}).click();
-  await page.getByRole('button',{name:/dbo\.DanhMuc/}).waitFor();
+  await page.locator('.db-row').getByTitle('dbo.DanhMuc',{exact:true}).waitFor();
   check(await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects'&&c.payload.targetId==='project-app').length===1),
     'Opening DB loads the first page on the current App target');
   const countBefore=await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects').length);await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'DB',exact:true}).click();await page.waitForTimeout(50);check(await page.evaluate(()=>window.__nativeCalls.filter(c=>c.method==='schema.objects').length)===countBefore,'Reopening DB retains already loaded objects');
