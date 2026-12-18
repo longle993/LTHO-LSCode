@@ -3,17 +3,17 @@ import { Check, Code2, Download, Keyboard, Palette, PanelLeft, RefreshCw, Search
 import { Button, ConfirmDialog, IconButton, Modal, Select } from "../ui";
 import { request } from "../bridge";
 import type { Settings } from "../bridge";
-import { keyboardGesture, shortcutGroupFor, shortcutGroups } from "../commands";
+import { keyboardGesture, settingsSections, shortcutGroupFor, shortcutGroups, type SettingsSection } from "../commands";
 import { useTask } from "./useTask";
 import { buttonRoles, buttonThemeStyle, colorParts, isButtonColor, luminance, themeLabel, themes, type ButtonRole } from "../buttonTheme";
 
 const sections = [
-  { id: "general", label: "Giao diện", icon: Palette },
-  { id: "editor", label: "Trình soạn thảo", icon: Code2 },
-  { id: "activity", label: "Lối tắt bên trái", icon: PanelLeft },
-  { id: "shortcuts", label: "Phím tắt", icon: Keyboard },
-  { id: "tools", label: "SQL và công cụ", icon: Wrench },
-  { id: "update", label: "Cập nhật", icon: Download },
+  { id: "general", label: settingsSections.general, icon: Palette },
+  { id: "editor", label: settingsSections.editor, icon: Code2 },
+  { id: "activity", label: settingsSections.activity, icon: PanelLeft },
+  { id: "shortcuts", label: settingsSections.shortcuts, icon: Keyboard },
+  { id: "tools", label: settingsSections.tools, icon: Wrench },
+  { id: "update", label: settingsSections.update, icon: Download },
 ] as const;
 type Section = typeof sections[number]["id"];
 const settingsThemeLabels = { Light: "Sáng", Dark: "Tối", "High Contrast": "Tương phản cao", Christmas: "Giáng sinh" };
@@ -54,7 +54,7 @@ export function SettingsDialog({
   onClose: () => void;
   onInstallUpdate: (token?: string) => Promise<void>;
   beforeWindowClose: MutableRefObject<(() => Promise<boolean>) | undefined>;
-  initialSection?: "general" | "shortcuts";
+  initialSection?: SettingsSection;
 }) {
   const [initial] = useState(() => settings);
   const [draft, setDraft] = useState(initial);

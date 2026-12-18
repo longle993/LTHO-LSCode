@@ -241,7 +241,8 @@ public sealed class StudioWindow : Window
             view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
             {
                 type = "window.activity",
-                active = IsActive && WindowState != WindowState.Minimized
+                active = IsActive && WindowState != WindowState.Minimized,
+                maximized = WindowState == WindowState.Maximized
             }, Protocol.Json));
         }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)

@@ -21,8 +21,8 @@ type SearchResult = { files: SourceMatch[]; truncated: boolean; errors: string[]
 type ContentResult = { indices: number[]; skipped: number };
 type CopyResult = { copied: number; skipped: number; errors: string[] };
 
-export function SourceCollectionDialog({ samples, destination, onClose }: {
-  samples: string[]; destination: string; onClose: () => void;
+export function SourceCollectionDialog({ samples, destination, onClose, onCopied }: {
+  samples: string[]; destination: string; onClose: () => void; onCopied: (destination: string) => void;
 }) {
   const task = useTask();
   const activeSearch = useRef<ReturnType<typeof operation<SearchResult>>>();
@@ -132,9 +132,12 @@ export function SourceCollectionDialog({ samples, destination, onClose }: {
   function copyFiles() {
     setCopy(undefined);
     void task.run(async () => {
-      setCopy(await operation<CopyResult>("sourceCollection.copy", {
-        destination: target.trim(), files: result?.files.filter((_, i) => selected[i]) ?? [],
-      }, 180_000).promise);
+      const destination = target.trim();
+      const copied = await operation<CopyResult>("sourceCollection.copy", {
+        destination, files: result?.files.filter((_, i) => selected[i]) ?? [],
+      }, 180_000).promise;
+      setCopy(copied);
+      if (copied.copied > 0) onCopied(destination);
     });
   }
 

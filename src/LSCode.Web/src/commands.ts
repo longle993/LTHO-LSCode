@@ -19,6 +19,7 @@ export const commands = [
   ["request.command", "Mở ô lệnh QLYC", "Ctrl+Alt+C"],
   ["editor.replace", "Thay thế trong file", "Ctrl+H"],
   ["editor.format", "Định dạng SQL / XML / JSON", ""],
+  ["editor.duplicateLine", "Nhân dòng trong editor", "Ctrl+D"],
   ["workspace.files", "File dự án", ""],
   ["workspace.objects", "DB Objects", ""],
   ["workspace.search", "Tìm trong dự án", "Ctrl+Shift+F"],
@@ -107,3 +108,12 @@ export function migratePreferences(settings: Settings): Settings {
     ),
   };
 }
+export const settingsSections = {
+  general: "Giao diện",
+  editor: "Trình soạn thảo",
+  activity: "Lối tắt bên trái",
+  shortcuts: "Phím tắt",
+  tools: "SQL và công cụ",
+  update: "Cập nhật",
+} as const;
+export type SettingsSection = keyof typeof settingsSections;

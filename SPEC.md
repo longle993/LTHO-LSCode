@@ -1,5 +1,11 @@
 # Mục tiêu LSCode
 
+## Bộ chọn đơn vị và nút cửa sổ
+
+- Danh sách đơn vị chỉ hiện các mục đọc từ `entity` và chọn sẵn mục đầu tiên khi tải xong.
+- Sáu nút ở góc trên phải có vùng bấm tối thiểu 48 × 48 px trong cửa sổ Windows. Giao diện hẹp hơn 480 px thu gọn các nút để vừa chiều ngang.
+- Nút phóng to hiển thị một ô vuông ở kích thước thường và hai ô chồng nhau khi cửa sổ đã phóng to. Biểu tượng cập nhật theo trạng thái Windows, kể cả khi người dùng đổi kích thước qua Windows.
+
 ## Quay lại LSCode sau khi chạy nền
 
 - Khi chuyển sang ứng dụng khác hoặc thu nhỏ cửa sổ, tạm dừng hiệu ứng Giáng sinh và kiểm tra thay đổi file nguồn. Khi quay lại, tiếp tục kiểm tra và cho thao tác trên cửa sổ. Bản nháp vẫn được lưu định kỳ trong lúc chạy nền.

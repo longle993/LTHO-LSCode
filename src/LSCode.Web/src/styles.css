@@ -464,6 +464,10 @@ kbd {
   flex: 0 1 230px;
   min-width: 120px;
 }
+.context-unit-error {
+  color: var(--muted);
+  font-size: 12px;
+}
 .workspace-path {
   flex: 1 1 0;
   min-width: 0;
@@ -741,6 +745,16 @@ button.function-menu-id:focus-visible {
 }
 .side-empty p {
   @apply [font-size:13px];
+}
+.workspace-tree-heading > .button {
+  margin-inline-start: auto;
+  min-height: 26px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.workspace-tree-heading > .button[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .section-label {
   @apply flex;
@@ -3771,15 +3785,39 @@ body.entity-peek-scroll-locked {
 }
 
 .top-actions {
-  @apply [gap:8px];
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.top-actions > .icon-button,
+.top-actions .program-button {
+  height: 48px;
+  min-width: 48px;
+}
+.top-actions > .icon-button {
+  width: 48px;
 }
 @media (max-width: 780px) {
-  .top-actions {
-    @apply [gap:4px];
-  }
   .top-actions .program-button {
     padding-inline: 5px;
     font-size: 11px;
+  }
+}
+@media (max-width: 560px) {
+  .top-actions .program-button > span {
+    display: none;
+  }
+  .top-actions .program-button {
+    padding-inline: 0;
+  }
+}
+@media (max-width: 479px) {
+  .top-actions {
+    gap: 0;
+  }
+  .top-actions > .icon-button,
+  .top-actions .program-button {
+    width: 40px;
+    min-width: 40px;
   }
 }
 
@@ -3791,6 +3829,9 @@ body.entity-peek-scroll-locked {
 .editor-toolbar,
 .bottom-toolbar {
   @apply shrink-0;
+}
+.topbar {
+  padding-inline-end: 0;
 }
 .statusbar {
   @apply [height:28px];

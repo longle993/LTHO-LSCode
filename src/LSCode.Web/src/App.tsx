@@ -46,7 +46,7 @@ import {
   Ungroup,
   BadgeInfo,
 } from "lucide-react";
-import { native, request, operation, subscribe, quoteSqlName, notifyWindowReady, writeClipboard, getHostWindowActive } from "./bridge";
+import { native, request, operation, subscribe, quoteSqlName, notifyWindowReady, writeClipboard, getHostWindowActive, getHostWindowMaximized } from "./bridge";
 import { PanelResizeHandle, WorkspaceResizeHandle } from "./PanelResizeHandle";
 import type { AdvanceNoteDataCapture, AdvanceNoteMenu } from "./features/AdvanceNote";
 import type {
@@ -60,7 +60,7 @@ import type {
   Settings,
   Snippet,
 } from "./bridge";
-import { commands as commandList, keyboardGesture, migratePreferences } from "./commands";
+import { commands as commandList, keyboardGesture, migratePreferences, settingsSections, type SettingsSection } from "./commands";
 import {
   CodeEditor,
   loadEditor,
@@ -408,6 +408,7 @@ export default function App({
   const [targets, setTargets] = useState<Target[]>([]),
     [nav, setNav] = useState("files"),
     [side, setSide] = useState(window.innerWidth > 780),
+    [hideF, setHideF] = useState(false),
     [split, setSplit] = useState(false),
     [panel, setPanel] = useState(true);
   const [dialog, setDialog] = useState(""),
@@ -417,6 +418,9 @@ export default function App({
     [status, setStatus] = useState("Sẵn sàng"),
     [error, setError] = useState(""),
     [cursor, setCursor] = useState("Dòng 1, cột 1");
+  const settingsSection = dialog === "settings" ? "general" :
+    dialog === "shortcut-settings" ? "shortcuts" :
+      (Object.keys(settingsSections) as SettingsSection[]).find(section => dialog === `settings.${section}`);
   const [result, setResult] = useState<SqlRunResult>(),
     [resultIndex, setResultIndex] = useState(0),
     [bottom, setBottom] = useState("results"),
@@ -438,6 +442,7 @@ export default function App({
   const [projectUnits, setProjectUnits] = useState<{ code: string; name: string; connection: Target }[]>([]);
   const [chosenUnit, setChosenUnit] = useState("");
   const [unitLoadError, setUnitLoadError] = useState("");
+  const [windowMaximized, setWindowMaximized] = useState(getHostWindowMaximized);
   const [objects, setObjects] = useState<Table>(),
     [objectKind, setObjectKind] = useState("All"),
     [objectQuery, setObjectQuery] = useState(""),
@@ -592,6 +597,7 @@ export default function App({
     };
   }, [peeks.length > 0]);
   const scriptToFocus = useRef<string>();
+  const groupFileToFocus = useRef<{ id: string; pane: number }>();
   const pendingEditorJump = useRef<{ id: string; lineNumber: number; column: number }>();
   const editor = useRef<EditorHandle>(),
     latest = useRef({ tabs, activeId, settings, profilerDebugActive, projectId: project?.id }),
@@ -1446,8 +1452,12 @@ export default function App({
     window.addEventListener("blur", syncForeground);
     document.addEventListener("visibilitychange", syncForeground);
     const unsubscribe = subscribe((event) => {
-      if (event.type === "window.activity") syncForeground();
+      if (event.type === "window.activity") {
+        if (typeof event.maximized === "boolean") setWindowMaximized(event.maximized);
+        syncForeground();
+      }
     });
+    setWindowMaximized(getHostWindowMaximized());
     syncForeground();
     return () => {
       disposed = true;
@@ -2182,12 +2192,22 @@ export default function App({
       case "editor.format":
         await format();
         break;
+      case "editor.duplicateLine": {
+        const peekId = commandEntityPeekId.current;
+        const targetEditor = peekId ? peekEditors.current.get(peekId) : editor.current;
+        const action = targetEditor?.getAction("editor.action.copyLinesDownAction");
+        if (action?.isSupported()) await action.run();
+        break;
+      }
       case "workspace.search":
         setSide(true);
         setNav("search");
         break;
       case "project.open":
         setDialog("projects");
+        break;
+      case "settings":
+        setDialog("shortcut-settings");
         break;
       default:
         setDialog(id);
@@ -2249,6 +2269,9 @@ export default function App({
           (v) => v.toUpperCase() === key.toUpperCase(),
         ),
       );
+      if (c?.[0] === "editor.duplicateLine" &&
+          (!(e.target instanceof HTMLElement) || !e.target.closest(".monaco-editor") ||
+            e.target.closest(".table-inspection"))) return;
       if (c && (c[0] === "window.new" || !document.querySelector("dialog[open]"))) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2898,10 +2921,10 @@ export default function App({
             <Minus size={15} />
           </IconButton>
           <IconButton
-            label="Phóng to / khôi phục"
+            label={windowMaximized ? "Khôi phục kích thước cửa sổ" : "Phóng to cửa sổ"}
             onClick={() => void guard(() => request("window.maximize"))}
           >
-            <Copy size={13} aria-hidden />
+            {windowMaximized ? <Copy size={13} aria-hidden /> : <Square size={13} aria-hidden />}
           </IconButton>
           <IconButton
             label="Đóng cửa sổ"
@@ -2919,25 +2942,26 @@ export default function App({
           <ChevronDown size={13} />
         </Button>
         <span className="context-divider" />
-        {project && <div className="context-unit" title={unitLoadError || undefined}>
-            <Select label="Chọn ĐVCS" value={chosenUnit}
-              options={[
-                { value: "", label: unitLoadError && !projectUnits.length ? "Không tải được ĐVCS" : "Chọn ĐVCS" },
-                ...projectUnits.map(unit => ({
-                  value: JSON.stringify([unit.connection.id, unit.code]),
-                  label: `${unit.code} · ${unit.name}`,
-                })),
-              ]}
+        {project && (projectUnits.length > 0 ? (
+          <div className="context-unit">
+            <Select label="Đơn vị cơ sở" value={chosenUnit}
+              options={projectUnits.map(unit => ({
+                value: JSON.stringify([unit.connection.id, unit.code]),
+                label: `${unit.code} · ${unit.name}`,
+              }))}
               onChange={id => {
-                setChosenUnit(id);
                 const unit = projectUnits.find(item => JSON.stringify([item.connection.id, item.code]) === id);
                 if (!unit) return;
+                setChosenUnit(id);
                 defaultTarget.current = unit.connection;
                 setDbScope("app");
                 setSettings(current => ({ ...current, database: unit.connection.database }));
                 setStatus(`Đã chọn ĐVCS ${unit.code} · ${unit.connection.database}.`);
               }} />
-        </div>}
+          </div>
+        ) : unitLoadError && (
+          <span className="context-unit-error" role="status" title={unitLoadError}>Không tải được ĐVCS</span>
+        ))}
         {workspace ? <>
           <button
             type="button"
@@ -3168,21 +3192,25 @@ export default function App({
               <div className="side-content side-wide">
                 {workspace ? (
                   <>
-                    <div className="section-label">
+                    <div className="section-label workspace-tree-heading">
                       <FolderOpen size={14} />
                       <span>{workspace.split(/[\\/]/).at(-1)}</span>
+                      <Button variant="ghost" aria-pressed={hideF} onClick={() => setHideF(value => !value)}>
+                        {hideF ? "Hiện .f" : "Ẩn .f"}
+                      </Button>
                     </div>
                     {!controllers.length && <div className="explorer-message">Mở một chức năng ERP để xem file của controller.</div>}
                     {controllers.map((group) => {
                       const expanded = expandedController === group.id;
                       const label = controllerLabel(group);
-                      const primary = group.primaryFiles ?? group.files;
+                      const visibleFiles = (files: string[]) => hideF ? files.filter(path => !/\.f$/i.test(path)) : files;
+                      const primary = visibleFiles(group.primaryFiles ?? group.files);
                       const primaryPaths = new Set(primary.map(diagnosticPathKey));
                       const related = group.primaryFiles
-                        ? group.files.filter(path => !primaryPaths.has(diagnosticPathKey(path))) : [];
+                        ? visibleFiles(group.files).filter(path => !primaryPaths.has(diagnosticPathKey(path))) : [];
                       const primaryLoading = group.sourceState === "primary-loading";
                       const finding = group.sourceState === "loading";
-                      const selectableFiles = group.files.filter(path => pathIsWithin(path, workspace));
+                      const selectableFiles = visibleFiles(group.files).filter(path => pathIsWithin(path, workspace));
                       const selectedPaths = new Set(group.selectedFiles?.map(diagnosticPathKey));
                       const selectedFiles = selectableFiles.filter(path => selectedPaths.has(diagnosticPathKey(path)));
                       const renderTree = (files: string[], pinnedFile?: string) => (
@@ -3197,7 +3225,9 @@ export default function App({
                             onToggleFiles={group.selectingFiles
                               ? (paths, checked) => toggleControllerFiles(group.id, paths, checked) : undefined}
                             problemsByPath={controllerProblemsByPath(group.problems)}
-                            emptyMessage={primaryLoading ? "Đang tải source chính…" : "Chưa tìm thấy source chính."}
+                            emptyMessage={primaryLoading ? "Đang tải source chính…" :
+                              hideF && (group.primaryFiles ?? group.files).length ? "Không có file hiển thị." :
+                              "Chưa tìm thấy source chính."}
                             activePath={suppressControllerFileSelection ? null : active?.path}
                             onOpen={(p) => {
                               if (/\.(xlsx|rpt|frx)$/i.test(p)) {
@@ -3640,8 +3670,24 @@ export default function App({
                   key={`controller:${item.controller.id}`} data-tab-key={`controller:${item.controller.id}`}
                   style={{ "--group-color": groupColors.get(item.controller.id) } as React.CSSProperties}>
                   <button role="tab" aria-selected={!selectedTool && groupActive} aria-expanded={expanded}
-                    title={`${label} · ${item.tabs.length} file`} onClick={() => setExpandedTabController(current =>
-                      current === item.controller.id ? undefined : item.controller.id)}>
+                    title={`${label} · ${item.tabs.length} file`} onClick={() => {
+                      if (expanded) {
+                        setExpandedTabController(undefined);
+                        return;
+                      }
+                      setExpandedTabController(item.controller.id);
+                      const first = item.tabs[0];
+                      if (!first) return;
+                      const focus = { id: first.id, pane: paneRef.current };
+                      groupFileToFocus.current = focus;
+                      setActiveId(first.id);
+                      requestAnimationFrame(() => {
+                        if (groupFileToFocus.current !== focus ||
+                            editor.current?.getModel()?.uri.path !== "/" + focus.id) return;
+                        groupFileToFocus.current = undefined;
+                        editor.current.focus();
+                      });
+                    }}>
                     {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                     <span>{label}</span><small className="controller-tab-count">{item.tabs.length}</small>
                   </button>
@@ -4051,6 +4097,10 @@ export default function App({
                             e.revealLine(lineNumber);
                             e.focus();
                           }
+                          if (groupFileToFocus.current?.id === doc.id && groupFileToFocus.current.pane === pane) {
+                            groupFileToFocus.current = undefined;
+                            e.focus();
+                          }
                           if (e.hasTextFocus()) {
                             editor.current = e;
                             paneRef.current = pane;
@@ -4355,8 +4405,12 @@ export default function App({
       {palette && (
         <Palette
           kind={palette}
-          commands={commandList.map(([id, label, key]) =>
-            [id, label, (settings.shortcuts[id] ?? [key]).filter(Boolean).join(" / ")])}
+          commands={[
+            ...commandList.map(([id, label, key]) =>
+              [id, label, (settings.shortcuts[id] ?? [key]).filter(Boolean).join(" / ")]),
+            ...Object.entries(settingsSections).filter(([section]) => section !== "shortcuts")
+              .map(([section, label]) => [`settings.${section}`, `Cài đặt · ${label}`, ""]),
+          ]}
           onEditShortcuts={() => { setPalette(""); setDialog("shortcut-settings"); }}
           workspace={workspace}
           tabs={tabs}
@@ -4403,7 +4457,18 @@ export default function App({
           }}
         />
       )}
-      {sourceCollection && <SourceCollectionDialog {...sourceCollection} onClose={() => setSourceCollection(undefined)} />}
+      {sourceCollection && <SourceCollectionDialog {...sourceCollection} onClose={() => setSourceCollection(undefined)}
+        onCopied={destination => {
+          if (!workspace || !pathIsWithin(destination, workspace)) return;
+          void guard(async () => {
+            await refreshControllerIndex();
+            if (nav === "search" && searchSubmitted) submitSearch.current?.();
+            if (controller && latest.current.settings.workspace === workspace) {
+              await openController(controller.link, controller.employeeTab, controller.sysId,
+                false, true, controller.menuType, true, controller.kind);
+            }
+          });
+        }} />}
       {controllerCopy && controllerCopy.root === workspace && <CopyControllerFilesDialog {...controllerCopy}
         projects={projects} onClose={() => setControllerCopy(undefined)} />}
       {dialog === "projects" && (
@@ -4415,10 +4480,11 @@ export default function App({
           onOpen={openProject}
         />
       )}
-      {(dialog === "settings" || dialog === "shortcut-settings") && (
+      {settingsSection && (
         <SettingsDialog
+          key={settingsSection}
           beforeWindowClose={beforeSettingsWindowClose}
-          initialSection={dialog === "shortcut-settings" ? "shortcuts" : "general"}
+          initialSection={settingsSection}
           settings={settings}
           commands={commandList}
           onClose={() => setDialog("")}
@@ -4497,7 +4563,7 @@ export default function App({
         onStatus={setStatus}
         onClose={() => setDialog("")}
       />}
-      {dialog && !["connection", "projects", "settings", "shortcut-settings", "editor.sections", "editor.controllerPreview", "request.command", "request.tracking", "codex"].includes(dialog) && (
+      {dialog && !settingsSection && !["connection", "projects", "editor.sections", "editor.controllerPreview", "request.command", "request.tracking", "codex"].includes(dialog) && (
         <ToolDialog
           onDirtyChange={(dirty) => {
             toolDirty.current = dirty;

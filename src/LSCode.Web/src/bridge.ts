@@ -88,6 +88,7 @@ const pending = new Map<
 >();
 export type NativeEvent = {
   type: string;
+  maximized?: boolean;
   paths?: string[];
   requestId?: string;
   hits?: { path: string; line: number; column: number; preview: string }[];
@@ -97,11 +98,16 @@ export type ControllerSource = { file: string; files: string[]; stores: string[]
 const listeners = new Set<(event: NativeEvent) => void>();
 export const native = Boolean(window.chrome?.webview);
 let hostWindowActive: boolean | undefined;
+let hostWindowMaximized = false;
 export const getHostWindowActive = () => hostWindowActive;
+export const getHostWindowMaximized = () => hostWindowMaximized;
 window.chrome?.webview?.addEventListener("message", (event) => {
   const data = event.data;
   if (data.type) {
-    if (data.type === "window.activity" && typeof data.active === "boolean") hostWindowActive = data.active;
+    if (data.type === "window.activity") {
+      if (typeof data.active === "boolean") hostWindowActive = data.active;
+      if (typeof data.maximized === "boolean") hostWindowMaximized = data.maximized;
+    }
     listeners.forEach((fn) => fn(data));
     return;
   }

@@ -150,11 +150,12 @@ export function ProgramLauncher({ project, settings, run, onSettings: _onSetting
   return <>
     <div className="program-launcher" ref={root}>
       <Button variant="ghost" className="program-button" disabled={busy || !project}
+        aria-label="Mở chương trình"
         title="Click trái để mở chương trình; click phải để chọn cách đăng nhập"
         onClick={() => void openProgram()}
         onContextMenu={event => { event.preventDefault(); setMenuOpen(value => !value); }}>
         <ArrowUpRight size={17} />
-        Mở chương trình
+        <span>Mở chương trình</span>
       </Button>
       {menuOpen && <div className="program-menu" role="menu" onContextMenu={event => event.preventDefault()}>
         <button type="button" className="program-menu-item" role="menuitem" onClick={() => void openProgram()}>

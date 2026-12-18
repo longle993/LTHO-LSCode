@@ -1,5 +1,11 @@
 # Kế hoạch và nghiệm thu
 
+## Bộ chọn đơn vị và nút cửa sổ
+
+- [x] Bỏ mục trống trong danh sách đơn vị, tăng vùng bấm ở góc trên phải và cập nhật biểu tượng theo trạng thái cửa sổ Windows.
+- [x] Playwright kiểm tra với hai đơn vị mẫu, bố cục từ 375 đến 1440 px và chuyển biểu tượng bằng sự kiện mô phỏng từ WebView2.
+- [x] Build giao diện và xác minh bản Windows trong `artifacts/publish-webview-staging`.
+
 ## Quay lại LSCode sau khi chạy nền
 
 - [x] Đối chiếu với lần điều tra chạy hai phiên. Tạm dừng kiểm tra source và hiệu ứng Giáng sinh khi mất focus, đồng thời giữ vòng lưu bản nháp.
