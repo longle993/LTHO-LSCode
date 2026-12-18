@@ -58,6 +58,12 @@
 
 .christmas-lights-moving i { animation: christmas-light-glow 5s ease-in-out infinite; }
 
+[data-window-inactive] .christmas-lights-moving i,
+[data-window-inactive] .christmas-snow-moving i,
+[data-window-inactive] .christmas-status-moving .christmas-sleigh {
+  animation-play-state: paused;
+}
+
 @keyframes christmas-light-glow {
   0%, 100% { opacity: .7; }
   50% { opacity: 1; }

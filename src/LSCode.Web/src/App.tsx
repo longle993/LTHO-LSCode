@@ -46,7 +46,7 @@ import {
   Ungroup,
   BadgeInfo,
 } from "lucide-react";
-import { native, request, operation, subscribe, quoteSqlName, notifyWindowReady, writeClipboard } from "./bridge";
+import { native, request, operation, subscribe, quoteSqlName, notifyWindowReady, writeClipboard, getHostWindowActive } from "./bridge";
 import { PanelResizeHandle, WorkspaceResizeHandle } from "./PanelResizeHandle";
 import type { AdvanceNoteDataCapture, AdvanceNoteMenu } from "./features/AdvanceNote";
 import type {
@@ -1388,12 +1388,13 @@ export default function App({
     if (check && !tabs.some((tab) => tab.id === check.id && tab.path === check.path)) check.cancel();
   }, [tabs]);
   useEffect(() => {
-    if (!native || !ready) return;
+    const root = document.documentElement;
+    const isForeground = () => !document.hidden && (getHostWindowActive() ?? document.hasFocus());
     let busy = false;
     let disposed = false;
     let nextBackground = 0;
-    const timer = setInterval(async () => {
-      if (busy || closingSession.current || document.hidden) return;
+    const checkFiles = async () => {
+      if (busy || closingSession.current || !isForeground()) return;
       busy = true;
       try {
         const { tabs, activeId } = latest.current;
@@ -1405,7 +1406,7 @@ export default function App({
           batch.push(background[nextBackground++ % background.length]);
         }
         for (const t of batch) {
-          if (disposed || closingSession.current || document.hidden) break;
+          if (disposed || closingSession.current || !isForeground()) break;
           const findCurrent = () => latest.current.tabs.find((tab) => tab.id === t.id && tab.path === t.path);
           if (!findCurrent()) continue;
           const check = operation<boolean>("document.changed", { id: t.id }, 10000);
@@ -1417,7 +1418,7 @@ export default function App({
           } };
           externalFileCheck.current = pending;
           try {
-            if (!await check.promise || cancelled || disposed || closingSession.current) continue;
+            if (!await check.promise || cancelled || disposed || closingSession.current || !isForeground()) continue;
             const current = findCurrent();
             if (!current) continue;
             notified.current.add(t.id);
@@ -1432,10 +1433,30 @@ export default function App({
       } finally {
         busy = false;
       }
-    }, 2000);
+    };
+    const canCheckFiles = native && ready;
+    const syncForeground = () => {
+      const foreground = isForeground();
+      root.toggleAttribute("data-window-inactive", !foreground);
+      if (!foreground) externalFileCheck.current?.cancel();
+      else if (canCheckFiles) void checkFiles();
+    };
+    const timer = canCheckFiles ? window.setInterval(() => void checkFiles(), 2000) : undefined;
+    window.addEventListener("focus", syncForeground);
+    window.addEventListener("blur", syncForeground);
+    document.addEventListener("visibilitychange", syncForeground);
+    const unsubscribe = subscribe((event) => {
+      if (event.type === "window.activity") syncForeground();
+    });
+    syncForeground();
     return () => {
       disposed = true;
-      clearInterval(timer);
+      window.clearInterval(timer);
+      window.removeEventListener("focus", syncForeground);
+      window.removeEventListener("blur", syncForeground);
+      document.removeEventListener("visibilitychange", syncForeground);
+      unsubscribe();
+      root.removeAttribute("data-window-inactive");
       externalFileCheck.current?.cancel();
     };
   }, [ready]);

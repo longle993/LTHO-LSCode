@@ -1,5 +1,12 @@
 # Kế hoạch và nghiệm thu
 
+## Quay lại LSCode sau khi chạy nền
+
+- [x] Đối chiếu với lần điều tra chạy hai phiên. Tạm dừng kiểm tra source và hiệu ứng Giáng sinh khi mất focus, đồng thời giữ vòng lưu bản nháp.
+- [x] Ghi chẩn đoán WebView2 và thêm đường đóng cửa sổ từ Windows khi renderer gặp lỗi.
+- [x] Build và publish đè staging, đối chiếu các tệp publish và hash cấu hình. Đạt 227 kiểm tra WebView .NET, 169 kiểm tra Core, hai nhóm Playwright và 14 kiểm tra smoke trên EXE staging.
+- [x] Với EXE staging và hồ sơ mẫu, thu nhỏ cửa sổ 90 giây rồi khôi phục và mở Cài đặt. Buộc renderer dừng, xác nhận log, đóng bằng Windows và mở lại đúng nội dung bản nháp đã lưu. Ca để lâu với dự án thật vẫn chờ tái hiện.
+
 ## Thiết kế lại Cài đặt WebView
 
 Phạm vi đã chốt ngày 16/12/2026. Giữ hộp Cài đặt hiện tại, chia thành sáu mục, có thẻ xem trước theme và xác nhận trước khi bỏ bản nháp. [Thiết kế và hiện trạng](contexte/thiet-ke-cai-dat-webview.md) · [Tiêu chí SET-01 đến SET-05](SPEC.md#thiết-kế-lại-cài-đặt-webview)

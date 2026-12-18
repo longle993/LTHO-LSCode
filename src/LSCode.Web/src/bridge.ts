@@ -96,9 +96,12 @@ export type NativeEvent = {
 export type ControllerSource = { file: string; files: string[]; stores: string[] };
 const listeners = new Set<(event: NativeEvent) => void>();
 export const native = Boolean(window.chrome?.webview);
+let hostWindowActive: boolean | undefined;
+export const getHostWindowActive = () => hostWindowActive;
 window.chrome?.webview?.addEventListener("message", (event) => {
   const data = event.data;
   if (data.type) {
+    if (data.type === "window.activity" && typeof data.active === "boolean") hostWindowActive = data.active;
     listeners.forEach((fn) => fn(data));
     return;
   }
