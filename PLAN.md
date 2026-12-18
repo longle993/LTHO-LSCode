@@ -376,6 +376,7 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#intellisense-trong-editor-
 
 - [x] Bổ sung loại menu vào fixture Generate Update. Kiểm tra cả nút **Tìm thêm** cho menu D/V và lượt dò tự động cho báo cáo.
 - [x] Kiểm tra mở dự án tải kết nối một lần để đọc đơn vị cơ sở, rồi chỉ tải menu và danh sách DB khi mở các panel tương ứng. Fixture danh sách DB dùng cùng cấu trúc cột với bridge và tra tên đầy đủ ở tooltip.
+- [x] Bỏ điều kiện chờ dò cây Source ERP khi tạo gói. Hồi quy Chromium kiểm tra gửi File Path đã chọn trong lúc lượt dò mở rộng chưa hoàn tất và giữ nút hoạt động khi tự dò source báo cáo.
 
 ## Nâng cấp QLYC — 27/11/2026
 

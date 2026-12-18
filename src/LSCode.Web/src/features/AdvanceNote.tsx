@@ -262,7 +262,7 @@ export function AdvanceNote({
   }
 
   async function generateUpdate(group = false) {
-    if (!selected || generating || (!group && sourceIncomplete)) return;
+    if (!selected || generating) return;
     setGenerating(true);
     setGenerated(undefined);
     setError("");
@@ -299,7 +299,6 @@ export function AdvanceNote({
     ((selected.sysId && selected.sysId.toLowerCase() === source.sysId?.toLowerCase()) ||
       (selected.link && selected.link.toLowerCase() === source.link.toLowerCase()));
   const hasMenu = !!(selected?.link || selected?.sysId);
-  const sourceIncomplete = hasMenu && (!sourceMatches || source?.state !== "ready");
   const sourceFiles = sourceMatches ? source!.files : [];
   const report = sourceMatches && !/^[DV]$/i.test(source!.menuType?.trim() ?? "");
   useEffect(() => {
@@ -424,7 +423,7 @@ export function AdvanceNote({
           </div>
           <div className="advance-note-actions">
             <Button variant="destructive" onClick={() => setItemToDelete(selected)}><Trash2 size={14} />Xóa</Button>
-            <Button disabled={generating || sourceIncomplete} onClick={() => void generateUpdate()}>
+            <Button disabled={generating} onClick={() => void generateUpdate()}>
               <PackageOpen size={14} />{generating ? "Đang tạo…" : "Generate Update"}
             </Button>
             <Button variant="primary" aria-busy={saving} onClick={() => void save()}><Save size={14} />Lưu</Button>
@@ -488,9 +487,9 @@ export function AdvanceNote({
           <Button type="submit">Tìm</Button>
         </form>
         <div className="advance-note-source-tree">
-          {sourceMatches && sourceIncomplete && <p className="tree-message" role="status">{source?.state === "primary-loading"
+          {sourceMatches && source?.state !== "ready" && <p className="tree-message" role="status">{source?.state === "primary-loading"
             ? "Đang tải source chính…" : source?.state === "loading" ? "Đang tìm thêm source…"
-              : "Bấm Tìm thêm để dò đủ source trước khi tạo gói."}</p>}
+              : "Bấm Tìm thêm để xem các file source liên quan."}</p>}
           {sourceStores.length > 0 && <section className="advance-note-source-stores" aria-label="Store đang dùng">
             <header><Database size={15} /><strong>Store đang dùng ({sourceStores.length})</strong></header>
             {sourceStores.map(store => <button key={store} type="button" onClick={() => addProcedure(store)}

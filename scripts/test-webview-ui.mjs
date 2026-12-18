@@ -2209,12 +2209,18 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.getByRole('button',{name:'Nhân viên',exact:true}).dblclick();
     const generate=panel.getByRole('button',{name:'Generate Update',exact:true});
     await panel.getByRole('button',{name:'Tìm thêm',exact:true}).waitFor();
-    check(await generate.isDisabled(),'Generate Update waits for the complete linked source');
+    check(await generate.isEnabled(),'Opening primary ERP source leaves Generate Update available');
     await panel.getByRole('button',{name:'Tìm thêm',exact:true}).click();
     await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor();
+    await panel.getByRole('textbox',{name:'File Path',exact:true}).fill(filename);
+    await generate.click();
+    await page.waitForFunction(file=>window.__nativeCalls.some(call=>call.method==='advanceNote.generateUpdate'&&
+      call.payload.item.sourceFiles.length===1&&call.payload.item.sourceFiles[0]===file),filename);
+    await panel.getByRole('textbox',{name:'Đường dẫn gói update',exact:true}).waitFor();
+    check(await panel.getByText('Đang tìm thêm source…',{exact:true}).isVisible(),
+      'Generate Update packages the selected file while the optional source scan is pending');
     await page.evaluate(()=>window.__releaseController['nhanvien.aspx']());
     await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor({state:'hidden'});
-    check(await generate.isEnabled(),'Generate Update becomes available when linked source is complete');
     const priorReportScans=await page.evaluate(()=>window.__nativeCalls.filter(call=>
       call.method==='project.controller'&&call.payload.link==='bophan.aspx'&&!call.payload.primaryOnly).length);
     await page.getByRole('button',{name:'Chức năng',exact:true}).click();
@@ -2222,7 +2228,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.waitForFunction(count=>window.__nativeCalls.filter(call=>
       call.method==='project.controller'&&call.payload.link==='bophan.aspx'&&!call.payload.primaryOnly).length===count+1,priorReportScans);
     await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor();
-    check(await generate.isDisabled(),'Generate Update automatically scans report source before enabling generation');
+    check(await generate.isEnabled(),'Automatic report source scanning leaves Generate Update available');
     await page.evaluate(()=>window.__releaseController['bophan.aspx']());
     await panel.getByText('Đang tìm thêm source…',{exact:true}).waitFor({state:'hidden'});
     const measures=['erp.project.web','erp.controller.first','erp.controller.primary','erp.file.editor','erp.controller.complete'];
