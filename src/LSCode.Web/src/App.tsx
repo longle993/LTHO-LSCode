@@ -80,6 +80,8 @@ const CheckMail = lazy(() => import("./features/CheckMail"));
 const ControllerPreview = lazy(() => import("./features/ControllerPreview").then(m => ({ default: m.ControllerPreview })));
 const CodexPanel = lazy(() => import("./features/CodexPanel").then(m => ({ default: m.CodexPanel })));
 const ProfilerTool = lazy(() => import("./features/ProfilerTool").then(m => ({ default: m.ProfilerTool })));
+const CompareTool = lazy(() => import("./features/CompareTool").then(m => ({ default: m.CompareTool })));
+const SqlDefinitionTool = lazy(() => import("./features/SqlDefinitionTool").then(m => ({ default: m.SqlDefinitionTool })));
 const TemplateStudio = lazy(() => import("./features/TemplateStudio").then(m => ({ default: m.TemplateStudio })));
 const SqlWatchTool = lazy(() => import("./features/SqlWatchTool").then(m => ({ default: m.SqlWatchTool })));
 const MenuEditor = lazy(() => import("./features/MenuEditor").then(m => ({ default: m.MenuEditor })));
@@ -334,6 +336,18 @@ export default function App({
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const formatMenuRef = useRef<HTMLDivElement>(null);
   const profilerSelected = selectedTool === "profiler";
+  const [compareTab, setCompareTab] = useState<{ text: string; name?: string; path?: string | null }>();
+  const compareSelected = selectedTool === "compare";
+  const [definitionTab, setDefinitionTab] = useState(false);
+  const definitionSelected = selectedTool === "db.definition";
+  function closeDefinitionTab() {
+    setDefinitionTab(false);
+    setSelectedTool(current => current === "db.definition" ? undefined : current);
+  }
+  function closeCompareTab() {
+    setCompareTab(undefined);
+    setSelectedTool(current => current === "compare" ? undefined : current);
+  }
   const [checkMailOpen, setCheckMailOpen] = useState(false);
   function closeCheckMail() {
     setCheckMailOpen(false);
@@ -1667,7 +1681,7 @@ export default function App({
   const projectOpeningVersion = useRef(0);
   const waitingForSqlApp = useRef<number>();
   const needsProjectTargets = !!project || (side && nav === "database") || dialog === "catalog" ||
-    selectedTool === "profiler" || selectedTool === "sql-watch" || selectedTool === "advance-note" ||
+    selectedTool === "profiler" || selectedTool === "db.definition" || selectedTool === "sql-watch" || selectedTool === "advance-note" ||
     (!!active && (language(active.name) === "sql" || language(active.name) === "xml"));
   useEffect(() => {
     if (project && needsProjectTargets) void projectConnectionLoad.current?.();
@@ -1994,6 +2008,8 @@ export default function App({
         else if (selectedTool === "menu-editor") closeMenuEditor();
         else if (selectedTool === "advance-note") closeAdvanceNote();
         else if (profilerSelected) await closeProfilerTab();
+        else if (compareSelected) closeCompareTab();
+        else if (definitionSelected) closeDefinitionTab();
         else if (selectedTool === "check-mail") closeCheckMail();
         else if (selectedTool === "template-studio") await closeStudio();
         else if (tableTab) closeTableTab(tableTab.id);
@@ -2002,6 +2018,14 @@ export default function App({
       case "profiler":
         setProfilerTab((existing) => existing ?? { target: tableTab?.target ?? target });
         setSelectedTool("profiler");
+        break;
+      case "compare":
+        setCompareTab(existing => existing ?? { text: active ? textOf(active) : "", name: active?.name, path: active?.path });
+        setSelectedTool("compare");
+        break;
+      case "db.definition":
+        setDefinitionTab(true);
+        setSelectedTool(id);
         break;
       case "check-mail":
         setCheckMailOpen(true);
@@ -3072,6 +3096,7 @@ export default function App({
               "profiler",
               "template-studio",
               "compare",
+              "db.definition",
               "snippets",
               "translation",
             ]
@@ -3092,6 +3117,7 @@ export default function App({
                   {
                     profiler: Activity,
                     compare: GitCompareArrows,
+                    "db.definition": FileCode2,
                     snippets: Braces,
                     translation: Languages,
                     "file.new": FilePlus2,
@@ -3740,7 +3766,7 @@ export default function App({
                 onClick={() => setControllerInfoVisible(visible => !visible)}>
                 <BadgeInfo size={16} />
               </IconButton>}
-            {(checkMailOpen || watchTab || menuEditor || profilerTab || studioOpen || advanceNoteOpen || tableTabs.length > 0) && (
+            {(checkMailOpen || watchTab || menuEditor || profilerTab || compareTab || definitionTab || studioOpen || advanceNoteOpen || tableTabs.length > 0) && (
               <div className="workspace-tools" role="tablist" aria-label="Công cụ làm việc">
                 {watchTab && <div className={`document-tab ${selectedTool === "sql-watch" ? "active" : ""}`}>
                   <button id="sql-watch-tab" role="tab" aria-controls="sql-watch-panel" aria-selected={selectedTool === "sql-watch"} onClick={() => setSelectedTool("sql-watch")}>SQL Debug / Watch</button>
@@ -3780,6 +3806,20 @@ export default function App({
                     <IconButton label="Đóng SQL Profiler" disabled={profilerBusy || closingProfiler} onClick={() => void guard(closeProfilerTab)}><X size={13} /></IconButton>
                   </div>
                 )}
+                {compareTab && <div className={`document-tab ${compareSelected ? "active" : ""}`}>
+                  <button id="compare-tab" role="tab" aria-controls="compare-panel" aria-selected={compareSelected}
+                    onClick={() => setSelectedTool("compare")}>
+                    <GitCompareArrows size={15} aria-hidden="true" /><span>So sánh</span>
+                  </button>
+                  <IconButton label="Đóng So sánh" onClick={closeCompareTab}><X size={13} /></IconButton>
+                </div>}
+                {definitionTab && <div className={`document-tab ${definitionSelected ? "active" : ""}`}>
+                  <button id="db.definition-tab" role="tab" aria-controls="sql-definition-panel" aria-selected={definitionSelected}
+                    onClick={() => setSelectedTool("db.definition")}>
+                    <FileCode2 size={15} aria-hidden="true" /><span>Decrypt SQL</span>
+                  </button>
+                  <IconButton label="Đóng Decrypt SQL" onClick={closeDefinitionTab}><X size={13} /></IconButton>
+                </div>}
                 {tableTabs.map((tab) => {
                   const label = "Cấu trúc và dữ liệu" + (tab.number > 1 ? " " + tab.number : "") + (tab.table ? " · " + tab.table : "");
                   return <div className={`document-tab ${tab.id === selectedTool ? "active" : ""}`} key={tab.id}>
@@ -3985,6 +4025,20 @@ export default function App({
               })}
               onCopy={copyWorkspaceText} onReveal={revealWorkspacePath}
               onDirtyChange={(dirty) => { advanceNoteDirty.current = dirty; }} onStatus={setStatus} />
+          </section>}
+          {compareTab && <section id="compare-panel" className="profiler-panel" role="tabpanel"
+            aria-labelledby="compare-tab" hidden={!compareSelected}>
+            <CompareTool initial={compareTab} theme={settings.theme} fontSize={settings.editorFontSize} onOpen={path => void guard(() => open(path))} />
+          </section>}
+          {definitionTab && <section id="sql-definition-panel" className="profiler-panel" role="tabpanel"
+            aria-labelledby="db.definition-tab" hidden={!definitionSelected}>
+            <SqlDefinitionTool
+              theme={settings.theme} fontSize={settings.editorFontSize}
+              onOpen={(text, name, connection) => {
+                setTargets(current => current.some(item => item.id === connection.id) ? current : [...current, connection]);
+                newDocument(text, name, connection);
+                setSelectedTool(undefined);
+              }} />
           </section>}
           {profilerTab && (
             <section id="profiler-panel" className="profiler-panel" role="tabpanel" aria-labelledby="profiler-tab" hidden={!profilerSelected}>
@@ -4432,8 +4486,8 @@ export default function App({
           onClose={() => setDialog("")}
           onConnected={(t, preferences) => {
             setSettings(preferences);
-            if (!project && !tableSelected) defaultTarget.current = t;
             setTargets((old) => [...old, t]);
+            if (!project && !tableSelected) defaultTarget.current = t;
             if (tableTab) setTableTabs((current) => current.map((entry) => entry.id === tableTab.id ? { ...entry, target: t, table: undefined, projectConnection: undefined } : entry));
             else setTabs((old) =>
               old.map((d) => (d.id === activeId ? { ...d, target: t } : d)),

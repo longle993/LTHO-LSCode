@@ -1475,6 +1475,18 @@ if (args.Contains("--sql"))
     try
     {
         var target = (TargetInfo)(await Call("sql.connect", new { server, database, integratedSecurity = true, trustCertificate = true }))!;
+        await Call("sql.execute", new { targetId = target.Id, sql = "CREATE PROCEDURE dbo.DefinitionSample AS SELECT 42 AS Answer;" });
+        await Call("sql.execute", new { targetId = target.Id, sql = "CREATE VIEW dbo.DefinitionProtected WITH ENCRYPTION AS SELECT 17 AS Answer;" });
+        var definitions = JsonSerializer.SerializeToElement(await Call("schema.definitions", new
+        {
+            targetId = target.Id,
+            names = "dbo.DefinitionSample, dbo.DefinitionProtected, dbo.DefinitionMissing, master.dbo.DefinitionSample"
+        }), Protocol.Json);
+        Check(definitions.EnumerateArray().Select(row => row.GetProperty("status").GetString())
+                .SequenceEqual(["readable", "encrypted", "missing", "invalid"]) &&
+              definitions[0].GetProperty("definition").GetString()?.Contains("SELECT 42 AS Answer", StringComparison.Ordinal) == true &&
+              definitions[1].GetProperty("definition").ValueKind == JsonValueKind.Null,
+            "SQL definition lookup keeps input order and separates readable, encrypted, missing and out-of-scope objects");
         var qlycConnection = new SqlConnectionStringBuilder
         {
             DataSource = server, InitialCatalog = database, IntegratedSecurity = true, TrustServerCertificate = true,

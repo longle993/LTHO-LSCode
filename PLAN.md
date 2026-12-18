@@ -1,5 +1,20 @@
 # Kế hoạch và nghiệm thu
 
+## Decrypt SQL
+
+Thứ tự triển khai là SQL-1 → SQL-2 → SQL-3. Bố cục A đã được duyệt.
+
+- [x] SQL-1. Bổ sung truy vấn metadata theo lô, dùng tham số và giữ thứ tự người nhập. Ca SQL Server cục bộ đạt với định nghĩa đọc được, mã hóa, thiếu object và tên ngoài database. Bộ `--sql` dừng ở ca tìm controller chỉ có tệp `.f`; 254 kiểm tra WebView mặc định đạt.
+- [x] SQL-2. Tích hợp tab và bộ chọn kết nối hiện có. Chromium xác nhận nhiều kết quả, đổi kết nối, chọn tệp mẫu, sao chép và mở tab SQL đúng kết nối.
+- [x] SQL-3. Kiểm tra bố cục hẹp và theme sáng/tối trên Chromium. Build và publish đè Windows staging, đối chiếu hash gói giao diện. EXE staging đạt 14 mục smoke.
+
+## So sánh văn bản trong tab công cụ
+
+- [x] Đối chiếu điểm mở So sánh và vòng đời tab SQL Profiler. Dùng lại Monaco và bộ đọc tệp hiện có.
+- [x] Tích hợp tab công cụ, hai khung nhập và chế độ kết quả trong cùng vùng. Giữ nội dung khi chuyển tab và khi quay lại sửa.
+- [x] Kiểm tra tab So sánh trên Chromium với văn bản mẫu ở giao diện sáng và tối. Bao phủ sửa, thêm, xóa, khung trống, hai bên giống nhau, chọn tệp và chuyển tab. Chạy lại hồi quy SQL Profiler.
+- [x] Build và publish đè staging, đối chiếu các tệp giao diện đã publish và hash cấu hình tại chỗ. EXE staging đạt 14 mục kiểm tra smoke Windows.
+
 ## Bộ chọn đơn vị và nút cửa sổ
 
 - [x] Bỏ mục trống trong danh sách đơn vị, tăng vùng bấm ở góc trên phải và cập nhật biểu tượng theo trạng thái cửa sổ Windows.

@@ -1,10 +1,50 @@
 using LSCode.Shell.Services;
 using Microsoft.Data.SqlClient;
+using System.Data;
 
 namespace LSCode.Infrastructure;
 
 internal static class DatabaseObjectScript
 {
+    internal sealed record DefinitionResult(string Name, string? Schema, string? ObjectName,
+        string? Type, string Status, string? Definition);
+
+    internal static async Task<DefinitionResult[]> ReadDefinitionsAsync(SqlTarget target, string input, CancellationToken ct)
+    {
+        var names = input.Split([',', '\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (names.Length == 0) throw new ArgumentException("Nhập ít nhất một tên đối tượng SQL.");
+        if (names.Length > 100 || names.Any(name => name.Length > 517))
+            throw new ArgumentException("Mỗi lần tra cứu tối đa 100 tên đối tượng hợp lệ.");
+
+        var parameters = names.Select((name, index) => new SqlParameter("@name" + index, SqlDbType.NVarChar, 517)
+        {
+            Value = name
+        }).ToArray();
+        var values = string.Join(", ", parameters.Select((parameter, index) => $"({index}, {parameter.ParameterName})"));
+        var table = await ProjectDatabase.ReadAsync(target, $"""
+            SELECT input.name, s.name, o.name, o.type,
+                CASE WHEN n.objectName IS NULL OR n.databaseName IS NOT NULL OR n.serverName IS NOT NULL THEN 'invalid'
+                     WHEN o.object_id IS NULL THEN 'missing'
+                     WHEN o.type NOT IN ('P', 'V', 'FN', 'IF', 'TF', 'TR') THEN 'unsupported'
+                     WHEN d.definition IS NOT NULL THEN 'readable'
+                     WHEN OBJECTPROPERTY(o.object_id, 'IsEncrypted') = 1 THEN 'encrypted'
+                     ELSE 'unavailable' END AS status,
+                CASE WHEN o.type IN ('P', 'V', 'FN', 'IF', 'TF', 'TR') THEN d.definition END AS definition
+            FROM (VALUES {values}) AS input(ordinal, name)
+            CROSS APPLY (VALUES (PARSENAME(input.name, 1), PARSENAME(input.name, 2),
+                PARSENAME(input.name, 3), PARSENAME(input.name, 4))) AS n(objectName, schemaName, databaseName, serverName)
+            LEFT JOIN sys.objects o ON o.object_id = CASE WHEN n.databaseName IS NULL AND n.serverName IS NULL
+                THEN OBJECT_ID(COALESCE(QUOTENAME(n.schemaName) + '.', '') + QUOTENAME(n.objectName)) END
+            LEFT JOIN sys.schemas s ON s.schema_id = o.schema_id
+            OUTER APPLY (VALUES (OBJECT_DEFINITION(o.object_id))) AS d(definition)
+            ORDER BY input.ordinal
+            """, ct, parameters);
+        return table.Rows.Cast<DataRow>().Select(row => new DefinitionResult((string)row[0],
+            row[1] as string, row[2] as string, (row[3] as string)?.TrimEnd(),
+            (string)row[4], row[5] as string)).ToArray();
+    }
+
     internal static async Task<string> ReadAsync(SqlTarget target, string name, CancellationToken ct)
     {
         var definition = await ProjectDatabase.ReadAsync(target, """

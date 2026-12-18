@@ -28,6 +28,7 @@ export const commands = [
   ["project.metadata", "Xem metadata dự án", ""],
   ["connection", "Kết nối SQL", ""],
   ["table", "Cấu trúc và dữ liệu", "Ctrl+Shift+T"],
+  ["db.definition", "Decrypt SQL", ""],
   ["advance-note", "Generate Update", "Ctrl+Shift+4"],
   ["catalog", "Tạo danh mục", ""],
   ["snippets", "Snippets", ""],

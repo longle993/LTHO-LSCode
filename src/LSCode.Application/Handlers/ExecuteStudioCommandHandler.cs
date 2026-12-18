@@ -26,7 +26,8 @@ internal sealed class ExecuteStudioCommandHandler(
         {
             case "document.open":
                 var open = Text("path");
-                if (open.Length == 0) open = dialogs.OpenFile() ?? "";
+                if (open.Length == 0)
+                    open = dialogs.OpenFile(Flag("sqlOnly") ? "Tệp SQL (*.sql)|*.sql" : null) ?? "";
                 return open.Length == 0 ? null : await Task.Run(() => documents.OpenAsync(open, cancellationToken), cancellationToken);
             case "document.openMany":
                 var opened = new List<DocumentInfo>();

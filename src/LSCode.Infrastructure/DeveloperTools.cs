@@ -515,11 +515,23 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 }
                 finally { persistenceGate.Release(); }
             case "sql.connect":
+            case "sql.connectDatabases":
                 var builder = new SqlConnectionStringBuilder { DataSource = S("server"), InitialCatalog = S("database"), IntegratedSecurity = B("integratedSecurity"),
                     UserID = B("integratedSecurity") ? "" : S("user"), Password = B("integratedSecurity") ? "" : S("password"), Encrypt = true,
                     TrustServerCertificate = B("trustCertificate"), ApplicationName = "LS Code", ConnectTimeout = 15 };
                 await using (var connection = new SqlConnection(builder.ConnectionString)) await connection.OpenAsync(ct);
+                if (method == "sql.connectDatabases")
+                {
+                    var login = new SqlTarget(builder.DataSource, builder.InitialCatalog, builder.ConnectionString);
+                    var databases = await ProjectDatabase.ReadAsync(login,
+                        "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name", ct);
+                    return new { connection = Register(login), databases = databases.Rows.Cast<DataRow>().Select(row => (string)row[0]).ToArray() };
+                }
                 return Register(new(builder.DataSource, builder.InitialCatalog, builder.ConnectionString));
+            case "sql.selectDatabase":
+                var databaseBuilder = new SqlConnectionStringBuilder(Target(p).ConnectionString) { InitialCatalog = S("database") };
+                await using (var connection = new SqlConnection(databaseBuilder.ConnectionString)) await connection.OpenAsync(ct);
+                return Register(new(databaseBuilder.DataSource, databaseBuilder.InitialCatalog, databaseBuilder.ConnectionString));
             case "sql.debug.available":
                 return new { available = await SqlDebugLauncher.FindAsync(ct) != null };
             case "sql.debug.open":
@@ -760,6 +772,8 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                         tableSnapshots.TryRemove(entry);
                 }
                 return affected;
+            case "schema.definitions":
+                return await DatabaseObjectScript.ReadDefinitionsAsync(Target(p), S("names"), ct);
             case "schema.script":
                 return await DatabaseObjectScript.ReadAsync(Target(p), S("object"), ct);
             case "table.read":

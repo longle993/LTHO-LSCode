@@ -295,3 +295,8 @@ Fixture dùng entity ngoài file gọi `zcBIPSalesOrderFilter`, với các contr
 `App.tsx` vẫn giữ một mục nhóm cho mỗi controller, nhưng nhóm được render thành khối dọc: hàng trên là tab tên controller và số file, hàng dưới là các tab file liên quan khi nhóm mở. `styles.css` dùng màu xen kẽ theo vị trí nhóm để người dùng phân biệt nhiều controller; file thường không bị đổi hành vi. Trạng thái bỏ nhóm và menu chuột phải dùng lại state hiện có, nên không phát sinh mô hình lưu cấu hình mới.
 
 Luồng trước phiên bản 1.2.0: `ProgramLauncher` dùng Web Host 2 cho cả mở thường và mở với user mặc định. Nút **Cài Extension** mở Chrome Extensions và thư mục Chromium. Tài khoản mặc định lưu trong DPAPI theo dự án. Cơ chế vé cũ chấp nhận chuyển host khi đường dẫn phân hệ khớp. Phần [Tiện ích FAST 1.2.0](#tiện-ích-fast-120) mô tả điều kiện khớp Web Host và luồng popup hiện tại.
+## Decrypt SQL
+
+Tab công cụ [SqlDefinitionTool](../src/LSCode.Web/src/features/SqlDefinitionTool.tsx) gửi tên object và ID kết nối đã đăng ký đến `schema.definitions`. [DatabaseObjectScript](../src/LSCode.Infrastructure/DatabaseObjectScript.cs) đọc metadata bằng một truy vấn có tham số trong database đó và trả kết quả theo thứ tự nhập. Định nghĩa đọc được giữ nguyên văn bản từ SQL Server. Các trường hợp mã hóa, thiếu quyền đọc, không thấy metadata và loại chưa hỗ trợ có trạng thái riêng.
+
+Tệp `.sql` do người dùng chọn được đọc bằng luồng mở tệp của Desktop, hiển thị kèm tên nguồn trong khung xem trước. Nút mở trong tab SQL giữ kết nối tra cứu. Tên object và nội dung trong bài kiểm tra Chromium là dữ liệu mẫu.

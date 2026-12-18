@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { CatalogTool } from "./catalog";
 import type { ToolProps } from "./features/types";
 import { SnippetTool } from "./features/SnippetTool";
-import { CompareTool } from "./features/CompareTool";
 import { XmlTool } from "./features/XmlTool";
 import { TranslationTool } from "./features/TranslationTool";
 import { BeautifyTool } from "./features/BeautifyTool";
@@ -33,7 +32,6 @@ export function ToolDialog(props: ToolProps) {
   const titles: Record<string, string> = {
     catalog: "Tạo danh mục",
     snippets: "Thư viện snippets",
-    compare: "So sánh",
     xml: "Công cụ XML",
     translation: "Dịch văn bản",
     beautify: "Beautify SQL",
@@ -65,8 +63,6 @@ export function ToolDialog(props: ToolProps) {
         <BeautifyTool {...props} />
       ) : props.kind === "catalog" ? catalog : props.kind === "snippets" ? (
         <SnippetTool {...props} />
-      ) : props.kind === "compare" ? (
-        <CompareTool {...props} />
       ) : props.kind === "xml" ? (
         <XmlTool {...props} />
       ) : props.kind === "translation" ? (

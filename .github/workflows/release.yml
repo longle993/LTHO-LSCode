@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_VERSION: 1.1.${{ github.run_number }}
+  RELEASE_VERSION: '1.2.0'
 
 jobs:
   build:

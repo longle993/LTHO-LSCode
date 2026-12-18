@@ -125,6 +125,7 @@ await page.addInitScript(()=>{
         files:[{path:'App_Data\\Controllers\\Dir\\'+request.payload.design.source.controller+'.xml',text:'<controller />'}]};break;
       case 'catalogDescription.apply':result=['C:\\Fixture\\App_Data\\Controllers\\Dir\\zdm_diem_danh_gia_theo_he_so.xml'];break;
       case 'workspace.folder':result='C:\\Fixture\\Output';break;
+      case 'diff.folder':result=[{relativePath:'sample.sql',status:'Changed',leftPath:'',rightPath:'',detail:''}];break;
       case 'templateStudio.open':
       case 'templateStudio.create':
         if (location.search.includes('studioKindsFixture')) {
@@ -285,6 +286,10 @@ await page.addInitScript(()=>{
               gotoFixture ? projectRoot+'\\App_Data\\Controllers\\Dir\\fixture.xml' : undefined)];break;
       }
       case 'document.open':{
+        if(request.payload.sqlOnly){
+          result=doc('open-'+(++serial),'CREATE VIEW dbo.vw_TonKho AS SELECT 1 AS TonKho;','vw_TonKho.sql','C:\\Fixture\\vw_TonKho.sql');
+          break;
+        }
         const requested=request.payload.path;
         const entityFixture=window.__entityFixture||new URLSearchParams(location.search).has('entityFixture');
         const filePath=requested??(entityFixture?entityMainPath:'C:\\Fixture\\fixture.xml');
@@ -306,6 +311,18 @@ await page.addInitScript(()=>{
       case 'document.changed':result=false;break;
       case 'clipboard.read':result=clipboard;break;
       case 'clipboard.write':clipboard=request.payload.text;result=true;break;
+      case 'schema.definitions':{
+        const statuses=['readable','encrypted','unavailable','missing'];
+        result=request.payload.names.split(',').map((value,index)=>{
+          const [schema,objectName]=value.trim().split('.');
+          const status=statuses[index]??'missing';
+          return {name:value.trim(),schema,objectName,type:status==='missing'?null:index===1?'V':'P',
+            status,definition:status==='readable'?'CREATE PROCEDURE dbo.usp_DonHang AS SELECT 42;':null};
+        });
+        break;
+      }
+      case 'sql.connectDatabases':result={connection:{id:'local-master',server:'Fixture',database:'master'},databases:['Fixture_Local','Fixture_Other']};break;
+      case 'sql.selectDatabase':result={id:'local-fixture',server:'Fixture',database:request.payload.database};break;
       case 'update.info':result={currentVersion:'1.1.1'};break;
       case 'update.check':
         if(window.__updateNetworkError)error={code:'failed',message:'Lỗi mạng giả lập'};
@@ -498,6 +515,8 @@ await page.addInitScript(()=>{
     } else if (request.method==='workspace.search'&&window.__holdSearchResults) {
       window.__releaseSearchResults=reply;
       setTimeout(()=>listeners.forEach(fn=>fn({data:{type:'workspace.search.progress',requestId:request.requestId,hits:result}})),10);
+    } else if (request.method==='schema.definitions'&&window.__holdDefinitionLookup) {
+      window.__cancelDefinitionLookup=()=>{error={code:'cancelled',message:'Đã dừng'};reply();};
     } else if(request.method==='update.check'&&window.__holdUpdateCheck) window.__releaseUpdateCheck=reply;
     else if (request.method==='recovery.save'&&request.payload.documents.length&&window.__holdRecoverySave) window.__releaseRecoverySave=reply;
     else if (request.method==='document.changed'&&window.__holdDocumentCheck) window.__releaseDocumentCheck=reply;
@@ -1523,6 +1542,172 @@ try{
     check(await settingsDialog.getByRole('button',{name:'Lưu thay đổi',exact:true}).isDisabled(),
       'Saving still validates button color contrast');
     check(errors.length===0,'Workspace layout reported no browser errors');
+  } else if(process.argv.includes('--sql-definition-regression')){
+    await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
+    await page.locator('dialog').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Decrypt SQL',exact:true}).click();
+    const panel=page.getByRole('tabpanel',{name:'Decrypt SQL',exact:true});
+    const targetPicker=panel.getByRole('button',{name:'Chọn database'});
+    await targetPicker.waitFor();
+    check(await targetPicker.isVisible() && await targetPicker.isDisabled(), 'Database picker stays visible before login');
+    await panel.getByLabel('Instance Name').fill('Fixture');
+    await panel.getByLabel('Username').fill('fixture_user');
+    await panel.getByLabel('Password').fill('fixture_password');
+    await panel.getByRole('button',{name:'Kết nối',exact:true}).click();
+    await panel.getByRole('button',{name:'Chọn database',exact:true}).click();
+    await panel.getByRole('option',{name:'Fixture_Local',exact:true}).click();
+    await panel.getByRole('textbox',{name:'Đối tượng SQL'}).fill('dbo.usp_DonHang, dbo.vw_TonKho, dbo.usp_An, dbo.usp_Thieu');
+    await page.evaluate(()=>{window.__holdDefinitionLookup=true;});
+    await panel.getByRole('button',{name:'Tra cứu',exact:true}).click();
+    const stop=panel.getByRole('button',{name:'Dừng tra cứu',exact:true});
+    check(await stop.locator('svg').isVisible() && await stop.textContent()==='', 'Lookup turns into an icon-only stop button');
+    await stop.click();
+    await page.waitForFunction(()=>{
+      const lookup=window.__nativeCalls.findLast(call=>call.method==='schema.definitions');
+      return window.__nativeCalls.some(call=>call.method==='operation.cancel'&&call.payload.requestId===lookup?.requestId);
+    });
+    await page.evaluate(()=>{window.__holdDefinitionLookup=false;window.__cancelDefinitionLookup();});
+    await panel.getByRole('button',{name:'Tra cứu',exact:true}).click();
+    await panel.getByText('4 đối tượng',{exact:true}).waitFor();
+    await panel.locator('.definition-editor .monaco-editor').waitFor();
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='schema.definitions'&&
+      call.payload.targetId==='local-fixture')), 'Definition lookup uses the selected direct database');
+    check(await panel.getByText('Cần quyền xem',{exact:true}).count()===1 &&
+      await panel.getByText('Không tìm thấy',{exact:true}).count()===1,
+      'Unavailable definitions and missing objects stay separate');
+    await panel.getByRole('button',{name:'Sao chép',exact:true}).click();
+    await panel.getByText('Đã sao chép SQL.',{exact:true}).waitFor();
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='clipboard.write' &&
+      call.payload.text==='CREATE PROCEDURE dbo.usp_DonHang AS SELECT 42;')), 'Copy returns the original definition text');
+    await panel.getByRole('button',{name:/dbo\.vw_TonKho.*Đã mã hóa/}).click();
+    check(await panel.locator('.definition-editor').count()===0, 'Encrypted result has no database definition');
+    await panel.getByRole('button',{name:'Mở tệp .sql gốc'}).click();
+    await panel.getByText('Nguồn · vw_TonKho.sql',{exact:true}).waitFor();
+    await panel.getByRole('button',{name:'Mở trong tab SQL',exact:true}).click();
+    await page.getByRole('tab',{name:'vw_TonKho.sql',exact:true}).waitFor();
+    check(await page.getByRole('button',{name:'Database của tab',exact:true}).textContent().then(value=>value.includes('Fixture_Local')),
+      'An opened source preview creates a SQL tab scoped to the lookup connection');
+    await page.getByRole('tab',{name:'Decrypt SQL',exact:true}).click();
+    await targetPicker.click();
+    await page.getByRole('option',{name:/Fixture_Other/}).click();
+    await panel.getByText('4 đối tượng',{exact:true}).waitFor({state:'detached'});
+    check(await panel.getByText('4 đối tượng',{exact:true}).count()===0, 'Changing connection clears the previous database results');
+    await panel.getByRole('button',{name:'Tra cứu',exact:true}).click();
+    await panel.getByText('4 đối tượng',{exact:true}).waitFor();
+    await page.setViewportSize({width:900,height:650});
+    await page.screenshot({path:out+'/sql-definition-narrow.png'});
+    check(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth), 'Definition tool fits a narrow workspace');
+    await page.setViewportSize({width:1440,height:900});
+    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    await page.getByRole('radio',{name:'Tối',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+    await panel.locator('.definition-editor .monaco-editor.vs-dark').waitFor();
+    await page.screenshot({path:out+'/sql-definition-dark.png',animations:'disabled'});
+    await page.getByRole('button',{name:'Đóng Decrypt SQL'}).click();
+    await page.getByRole('button',{name:'Decrypt SQL',exact:true}).click();
+    check(await panel.getByLabel('Instance Name').inputValue()==='Fixture' &&
+      await panel.getByLabel('Username').inputValue()==='fixture_user' &&
+      await panel.getByLabel('Đối tượng SQL').inputValue().then(value=>value.includes('dbo.usp_DonHang')) &&
+      await panel.getByLabel('Password').inputValue()==='',
+      'Reopening Decrypt SQL restores the last inputs and leaves the password empty');
+    await panel.getByLabel('Password').fill('fixture_password');
+    await panel.getByRole('button',{name:'Kết nối',exact:true}).click();
+    await panel.getByRole('button',{name:'Chọn database',exact:true}).getByText('Fixture_Other',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Đóng Decrypt SQL'}).click();
+    check(errors.length===0, 'Closing the definition tool leaves no browser errors');
+  } else if(process.argv.includes('--compare-regression')){
+    await page.getByRole('dialog',{name:'Dự án của bạn'}).getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.getByRole('button',{name:'Mở file',exact:true}).first().click();
+    const file=page.getByRole('tab',{name:'fixture.xml',exact:true});
+    await file.waitFor();
+    await page.keyboard.press('Control+Shift+p');
+    await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill('So sánh văn bản / thư mục');
+    await page.getByRole('dialog').getByRole('button',{name:'So sánh văn bản / thư mục',exact:true}).click();
+    const panel=page.getByRole('tabpanel',{name:'So sánh',exact:true});
+    const compareTab=page.getByRole('tab',{name:'So sánh',exact:true});
+    const editors=panel.locator('.compare-editors');
+    const left=editors.getByRole('textbox',{name:/Bên trái · Nội dung/});
+    const right=editors.getByRole('textbox',{name:/Bên phải · Nội dung/});
+    const result=panel.getByRole('status');
+    const edit=panel.getByRole('button',{name:'Sửa nội dung',exact:true});
+    const compare=panel.getByRole('button',{name:'So sánh',exact:true});
+    async function typeText(editor,text){
+      await editor.focus();
+      await page.keyboard.press('Control+a');
+      if(text) await page.keyboard.insertText(text);
+      else await page.keyboard.press('Backspace');
+    }
+    await editors.getByText('<root>Tiếng Việt</root>',{exact:true}).waitFor();
+    const leftText='start\nold\nkeep1\nremove\nkeep2\nend';
+    await typeText(left,leftText);
+    await typeText(right,'start\nnew\nkeep1\nkeep2\ninsert\nend');
+    const inputBounds=await editors.boundingBox();
+    await page.keyboard.press('Control+e');
+    await result.getByText('3 dòng khác biệt',{exact:true}).waitFor();
+    check(await result.getByText('~ 1 sửa',{exact:true}).isVisible() &&
+      await result.getByText('+ 1 thêm',{exact:true}).isVisible() &&
+      await result.getByText('− 1 xóa',{exact:true}).isVisible(),
+      'Counts one changed, inserted and deleted line separately');
+    const diffBounds=await editors.boundingBox();
+    check(await editors.locator('.monaco-diff-editor').count()===1 && !(await left.count()) &&
+      Math.abs(inputBounds.y-diffBounds.y)<1 && Math.abs(inputBounds.height-diffBounds.height)<1 &&
+      !(await page.locator('dialog[open]').count()),
+      'The side-by-side diff replaces the input in the same workspace region');
+    await panel.getByRole('button',{name:'Khác biệt tiếp theo'}).click();
+    await page.screenshot({path:out+'/compare-diff.png'});
+    await page.setViewportSize({width:900,height:650});
+    check(await editors.locator('.original-in-monaco-diff-editor, .modified-in-monaco-diff-editor').count()===2 &&
+      await panel.evaluate(element=>element.scrollWidth<=element.clientWidth),
+      'Both diff panes fit in a narrow desktop window');
+    await page.setViewportSize({width:1440,height:1000});
+    await file.click();
+    check(!(await panel.isVisible()),'Document remains accessible while Compare is open');
+    await compareTab.click();
+    await result.getByText('3 dòng khác biệt',{exact:true}).waitFor();
+    await edit.click();
+    await editors.getByText('old',{exact:true}).waitFor();
+    await typeText(right,leftText);
+    await compare.click();
+    await result.getByText('0 dòng khác biệt · Hai nội dung giống nhau',{exact:true}).waitFor();
+    await edit.click();
+    await panel.getByRole('button',{name:'Chọn tệp bên phải'}).click();
+    await page.waitForFunction(()=>document.querySelector('#compare-path-right')?.value.endsWith('fixture.xml'));
+    const otherPath=panel.getByRole('textbox',{name:'Đường dẫn tệp bên trái'});
+    await otherPath.fill('C:\\Fixture\\other.xml');
+    await compare.click();
+    await result.getByText('0 dòng khác biệt · Hai nội dung giống nhau',{exact:true}).waitFor();
+    check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='document.open' &&
+      call.payload.path==='C:\\Fixture\\other.xml')) &&
+      await page.getByRole('tab',{name:'other.xml',exact:true}).count()===0,
+      'Loads both picker and manually entered files without opening document tabs');
+    await panel.getByRole('button',{name:'Thư mục',exact:true}).click();
+    await panel.getByRole('button',{name:'Chọn thư mục bên trái'}).click();
+    await panel.getByRole('button',{name:'Chọn thư mục bên phải'}).click();
+    await compare.click();
+    await panel.getByText('sample.sql',{exact:true}).waitFor();
+    await panel.getByRole('button',{name:'Văn bản',exact:true}).click();
+    await result.getByText('0 dòng khác biệt · Hai nội dung giống nhau',{exact:true}).waitFor();
+    await edit.click();
+    await typeText(left,'');
+    await typeText(right,'insert one\ninsert two');
+    await compare.click();
+    await result.getByText('+ 2 thêm',{exact:true}).waitFor();
+    await edit.click();
+    await typeText(left,'remove one\nremove two');
+    await typeText(right,'');
+    await compare.click();
+    await result.getByText('− 2 xóa',{exact:true}).waitFor();
+    check(true,'An empty input contributes zero lines to addition and deletion counts');
+    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+    await page.getByRole('radio',{name:'Tối',exact:true}).click();
+    await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==='Dark');
+    await editors.locator('.monaco-editor.vs-dark').first().waitFor();
+    await page.screenshot({path:out+'/compare-diff-dark.png'});
+    await page.getByRole('button',{name:'Đóng So sánh',exact:true}).click();
+    await file.waitFor();
+    check(await compareTab.count()===0 && await file.getAttribute('aria-selected')==='true' && errors.length===0,
+      'Closing Compare returns to the document without browser errors');
   } else if(process.argv.includes('--editor-goto-regression')){
     await page.locator('.project-row').filter({hasText:'Dự án thử UI'}).click();
     await page.locator('dialog').waitFor({state:'detached'});
@@ -2907,7 +3092,7 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
   await page.getByRole('tab').last().click();check((await page.getByRole('button',{name:'Database của tab',exact:true}).textContent()).includes('Fixture_Sys'),'New tab keeps Sys target');await page.getByRole('tab').first().click();
   await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByRole('radio',{name:'Tương phản cao',exact:true}).click();await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();await page.waitForFunction(()=>document.documentElement.dataset.theme==='High Contrast');await page.setViewportSize({width:1920,height:1080});await page.screenshot({path:out+'/desktop-code-high-contrast-1920.png'});check(true,'High Contrast is available at 1920px');
   await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByRole('radio',{name:'Tối',exact:true}).click();await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();await page.setViewportSize({width:1440,height:1000});
-  for(const title of ['Snippets','So sánh văn bản / thư mục','XML: Outline / XPath','Dịch văn bản','Beautify SQL','Danh mục']){
+  for(const title of ['Snippets','XML: Outline / XPath','Dịch văn bản','Beautify SQL','Danh mục']){
     await page.keyboard.press('Control+Shift+p');await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill(title);await page.getByRole('dialog').getByRole('button',{name:title,exact:true}).click();await page.locator('dialog[open]').waitFor();check(await page.locator('dialog[open]').isVisible(),'Tool opens: '+title);if(title==='Danh mục'){await page.getByRole('textbox',{name:'Tên bảng',exact:true}).fill('catalog_fixture');await page.getByRole('button',{name:'Mở bảng',exact:true}).click();await page.getByRole('button',{name:'Dữ liệu',exact:true}).click();await page.getByRole('button',{name:'Chọn dòng 1',exact:true}).click();await page.getByRole('button',{name:'Sao chép dòng chọn',exact:true}).click();await page.getByRole('button',{name:'Dán nhiều dòng',exact:true}).click();await page.getByRole('textbox',{name:'Dòng 1 label',exact:true}).waitFor();check(await page.getByRole('textbox',{name:'Dòng 1 label',exact:true}).inputValue()===':null','Catalog copy/paste preserves SQL NULL through native clipboard boundary');}await page.getByRole('button',{name:'Đóng',exact:true}).click();
   }
 

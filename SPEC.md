@@ -1,5 +1,21 @@
 # Mục tiêu LSCode
 
+## Decrypt SQL
+
+- Tab luôn kết nối trực tiếp bằng tên instance, tài khoản SQL và mật khẩu. Cột trái lần lượt chứa phần đăng nhập, bộ chọn database luôn hiển thị và chỉ cho chọn sau khi kết nối, ô đối tượng SQL và danh sách đối tượng tìm thấy.
+- Nút Tra cứu cùng kiểu với nút Kết nối và đổi thành biểu tượng dừng hình vuông tại cùng vị trí khi đang tra cứu.
+- Tra nhiều tên object cách nhau bằng dấu phẩy. Cột phải có tiêu đề Kết quả và hiển thị mã SQL có số dòng.
+- Ghi nhớ instance, username, tùy chọn tin cậy chứng chỉ, đối tượng SQL và database đã chọn. Tự chọn lại database đã nhớ sau khi đăng nhập đúng instance nếu tài khoản còn quyền truy cập. Mật khẩu chỉ dùng cho lần đăng nhập hiện tại.
+- Đọc nguyên văn định nghĩa procedure, function, view và trigger của database được chọn. Kết quả từng object phân biệt đọc được, mã hóa, thiếu quyền đọc, không thấy metadata và loại chưa hỗ trợ.
+- Sao chép kết quả hoặc mở trong tab SQL với đúng kết nối. Với object đã mã hóa, cho chọn tệp `.sql` gốc để xem trước và ghi rõ tên tệp làm nguồn của nội dung.
+
+## So sánh văn bản trong tab công cụ
+
+- Mở So sánh bằng tab công cụ như SQL Profiler. Chuyển sang tab khác rồi quay lại vẫn giữ nội dung đang so sánh.
+- Hai khung nhập đặt cạnh nhau, có số dòng, hỗ trợ dán trực tiếp hoặc chọn tệp riêng từng bên. Đường dẫn tệp có thể nhập trực tiếp.
+- Nút So sánh hoặc Ctrl+E dùng lại vùng hai khung để hiển thị khác biệt. Thanh cuối hiện tổng số dòng khác biệt và số dòng sửa, thêm, xóa. Sửa nội dung quay về hai khung nhập với văn bản đã có.
+- Tiếp tục hỗ trợ chế độ so sánh thư mục trong tab công cụ.
+
 ## Bộ chọn đơn vị và nút cửa sổ
 
 - Danh sách đơn vị chỉ hiện các mục đọc từ `entity` và chọn sẵn mục đầu tiên khi tải xong.

@@ -495,6 +495,27 @@ monaco.languages.registerHoverProvider(xmlLanguage, {
     };
   },
 });
+export { monaco };
+
+export function applyEditorTheme(theme: string) {
+  const christmas = theme === "Christmas";
+  const base = theme === "High Contrast" ? "hc-black" : theme === "Dark" ? "vs-dark" : "vs";
+  const editorTheme = christmas ? "lscode-christmas" : "lscode-" + base;
+  monaco.editor.defineTheme(editorTheme, {
+    base, inherit: true,
+    rules: [{ token: "delimiter.cdata.xml", foreground: base === "vs" ? "18683C" : base === "hc-black" ? "BFFF00" : "63D990", fontStyle: "bold" }],
+    colors: {
+      "editorGhostText.foreground": base === "vs" ? "#707070" : base === "hc-black" ? "#A7A7A7" : "#A3A5AC",
+      ...(christmas ? {
+        "editor.background": "#f4fbff",
+        "editor.lineHighlightBackground": "#e2f4ff",
+        "editor.lineHighlightBorder": "#c5e2f4",
+      } : {}),
+    },
+  });
+  monaco.editor.setTheme(editorTheme);
+}
+
 export type EditorHandle = monaco.editor.IStandaloneCodeEditor;
 export function CodeEditor({
   document,
@@ -706,24 +727,7 @@ export function CodeEditor({
   useEffect(() => {
     instance.current?.updateOptions({ mouseWheelScrollSensitivity });
   }, [mouseWheelScrollSensitivity]);
-  useEffect(() => {
-    const christmas = theme === "Christmas";
-    const base = theme === "High Contrast" ? "hc-black" : theme === "Dark" ? "vs-dark" : "vs";
-    const editorTheme = christmas ? "lscode-christmas" : "lscode-" + base;
-    monaco.editor.defineTheme(editorTheme, {
-      base, inherit: true,
-      rules: [{ token: "delimiter.cdata.xml", foreground: base === "vs" ? "18683C" : base === "hc-black" ? "BFFF00" : "63D990", fontStyle: "bold" }],
-      colors: {
-        "editorGhostText.foreground": base === "vs" ? "#707070" : base === "hc-black" ? "#A7A7A7" : "#A3A5AC",
-        ...(christmas ? {
-          "editor.background": "#f4fbff",
-          "editor.lineHighlightBackground": "#e2f4ff",
-          "editor.lineHighlightBorder": "#c5e2f4",
-        } : {}),
-      },
-    });
-    monaco.editor.setTheme(editorTheme);
-  }, [theme]);
+  useEffect(() => applyEditorTheme(theme), [theme]);
   return (
     <div ref={host} className="code-editor" aria-label="Trình soạn thảo mã" />
   );

@@ -3079,27 +3079,292 @@ body.entity-peek-scroll-locked {
 .table-action-menu.explorer-action-menu .button {
   justify-content: space-between;
 }
-.diff-lines {
-  @apply overflow-auto;
-  @apply [flex:1];
-  @apply [font:12px/1.7_Consolas,_monospace];
+.definition-tool {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  container-type: inline-size;
 }
-.diff-lines > div {
-  @apply grid;
-  @apply [grid-template-columns:28px_minmax(0,_1fr)_minmax(0,_1fr)];
-  @apply [gap:10px];
-  @apply [border-bottom:1px_solid_var(--border)];
+.definition-form {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
 }
-.diff-lines pre {
-  @apply [margin:0];
-  @apply whitespace-pre-wrap;
-  @apply [overflow-wrap:anywhere];
+.definition-login .field,
+.definition-target {
+  display: grid;
+  grid-template-columns: 85px minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
 }
-.diff-lines .added {
-  @apply [background:color-mix(in_srgb,_var(--success)_9%,_transparent)];
+.definition-search,
+.definition-trust {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.diff-lines .removed {
-  @apply [background:var(--error-bg)];
+.definition-search-button {
+  flex: 0 0 72px;
+}
+.definition-form input:not([type="checkbox"]) {
+  min-width: 0;
+  width: 100%;
+}
+.definition-trust input[type="checkbox"] {
+  height: 16px;
+  width: 16px;
+  min-height: 0;
+  margin: 0;
+}
+.definition-label,
+.definition-object {
+  font-weight: 600;
+}
+.definition-form :is(.select-trigger, input:not([type="checkbox"]), .button) {
+  min-height: 32px;
+  height: 32px;
+}
+.definition-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.definition-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(260px, 32%) minmax(0, 1fr);
+  min-height: 340px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: clip;
+}
+.definition-list,
+.definition-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.definition-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border-strong);
+}
+.definition-sidebar > .form-error { margin: 8px 12px; }
+.definition-list {
+  flex: 1;
+  min-height: 160px;
+  border-top: 1px solid var(--border-strong);
+}
+.definition-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 49px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.definition-heading h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.definition-meta,
+.definition-row small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.definition-row small {
+  display: block;
+}
+.definition-rows {
+  flex: 1;
+  overflow: auto;
+}
+.definition-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 50px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+.definition-row:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+.definition-row[aria-pressed="true"] {
+  background: var(--background);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.definition-row:not([aria-pressed="true"]):hover {
+  background: var(--button-hover);
+}
+.definition-object {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.definition-result {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.definition-result.readable {
+  color: var(--success);
+}
+.definition-editor {
+  flex: 1;
+  position: relative;
+  min-height: 230px;
+  background: var(--code-background);
+}
+.definition-note {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 12px;
+  color: var(--muted);
+}
+.definition-feedback {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--success);
+}
+@container (max-width: 630px) {
+  .definition-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .definition-body {
+    flex: none;
+  }
+  .definition-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .definition-rows {
+    max-height: 220px;
+  }
+}
+.compare-workspace,
+.compare-mode,
+.compare-text,
+.compare-folder {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.compare-workspace {
+  container-type: inline-size;
+}
+.compare-mode[hidden] {
+  display: none;
+}
+.compare-modes,
+.compare-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.compare-modes {
+  border-bottom: 1px solid var(--border);
+}
+.compare-sources,
+.compare-editors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+}
+.compare-sources {
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.compare-source {
+  min-width: 0;
+}
+.compare-source > label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.compare-path,
+.compare-navigation,
+.compare-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.compare-path input {
+  flex: 1;
+  min-width: 0;
+}
+.compare-editors {
+  flex: 1;
+  min-height: 0;
+  background: var(--border-strong);
+}
+.compare-editor {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.compare-diff {
+  grid-column: 1 / -1;
+}
+.compare-footer {
+  border-top: 1px solid var(--border-strong);
+}
+.compare-footer .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+.compare-summary {
+  flex: 1;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.compare-summary strong {
+  color: var(--foreground);
+  margin-right: 6px;
+}
+.compare-added { color: var(--success); }
+.compare-removed { color: var(--error-text); }
+.compare-folder > .tool-toolbar,
+.compare-folder > p {
+  padding: 8px 12px;
+}
+@container (max-width: 480px) {
+  .compare-sources,
+  .compare-footer {
+    padding-inline: 8px;
+  }
+  .compare-summary:not(:empty) {
+    flex-basis: 100%;
+  }
 }
 .catalog-grid {
   @apply overflow-auto;
