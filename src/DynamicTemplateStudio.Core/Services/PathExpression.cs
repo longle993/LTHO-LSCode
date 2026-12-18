@@ -38,5 +38,5 @@ public static class PathExpression
         }
         return nodes;
     }
-    public static string PropertyPath(string property) => Regex.IsMatch(property, "^[A-Za-z_][A-Za-z0-9_]*$") ? "$." + property : "$['" + property.Replace("\\", "\\\\").Replace("'", "\\'") + "']";
+    public static string PropertyPath(string property) => Regex.IsMatch(property, @"\A[A-Za-z_][A-Za-z0-9_]*\z") ? "$." + property : "$['" + property.Replace("\\", "\\\\").Replace("'", "\\'") + "']";
 }

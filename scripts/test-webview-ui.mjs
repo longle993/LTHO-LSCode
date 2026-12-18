@@ -124,7 +124,13 @@ await page.addInitScript(()=>{
       case 'catalogDescription.apply':result=['C:\\Fixture\\App_Data\\Controllers\\Dir\\zdm_diem_danh_gia_theo_he_so.xml'];break;
       case 'workspace.folder':result='C:\\Fixture\\Output';break;
       case 'templateStudio.open':
+      case 'templateStudio.create':
         if (location.search.includes('studioKindsFixture')) {
+          if (request.method==='templateStudio.open'&&window.__studioManifestMissing) {
+            result={missingProject:true};
+            break;
+          }
+          window.__studioManifestMissing=false;
           const tables = () => [{name:'#Demo',from:'$',mode:'object',columns:[
             {name:'Code',path:'$.code',type:'varchar(16)',key:false,required:false},
           ]}];
@@ -155,6 +161,31 @@ await page.addInitScript(()=>{
         if(field===undefined) template.tables[table].name=name;
         else template.tables[table].columns[field].name=name;
         result=template;break;
+      }
+      case 'templateStudio.inferFields':{
+        if (request.payload.sample==='{') error={code:'fixture',message:'JSON không hợp lệ ở dòng 1.'};
+        else result={fields:[{name:'quantity',path:'$.quantity',type:'int',key:false,required:false}],skipped:1,
+          from:request.payload.sample.startsWith('"data"')?'$.data[*]':null};
+        break;
+      }
+      case 'templateStudio.json':
+        result={diagnostics:[],json:JSON.stringify({template:request.payload.template.templateCode})};break;
+      case 'templateStudio.importTemplate':{
+        const value=JSON.parse(request.payload.text);
+        if (!value.tables) error={code:'fixture',message:'Thiếu danh sách bảng.'};
+        else result={templateCode:value.template,version:value.version,execute:value.execute,tables:value.tables.map(table=>({
+          ...table,name:table.name.replace(/^#/,''),columns:Object.entries(table.columns).map(([name,column])=>({
+            name,...column,defaultJson:column.default===undefined?'':JSON.stringify(column.default),
+            allowedValuesText:column.allowedValues?.join(',')
+          }))
+        }))};
+        break;
+      }
+      case 'templateStudio.deleteFields':{
+        const {template,table,fields}=request.payload;
+        result=structuredClone(template);
+        result.tables[table].columns=result.tables[table].columns.filter((_,index)=>!fields.includes(index));
+        break;
       }
       case 'sourceCollection.versions':result=[
         {group:'FBO-FBI',version:'ZZZCHÉP SOURCE VÀO FOLDER App_Data',roots:['C:\\SourceCollection\\FBO-FBI\\ZZZCHÉP SOURCE']},
@@ -2434,7 +2465,18 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.locator('.command-search').click();
     await page.getByRole('textbox',{name:'Tìm lệnh hoặc file'}).fill('Thiết kế template API');
     await page.getByRole('dialog').getByRole('button',{name:'Thiết kế template API',exact:true}).click();
-    await page.getByRole('button',{name:'Mở project Studio',exact:true}).click();
+    const openProject=page.getByRole('button',{name:'Mở project Studio',exact:true});
+    await page.evaluate(()=>window.__studioManifestMissing=true);
+    await openProject.click();
+    const createProject=page.getByRole('dialog',{name:'Tạo project trong thư mục đã chọn?',exact:true});
+    await createProject.getByRole('button',{name:'Hủy',exact:true}).click();
+    check(await page.evaluate(()=>!window.__nativeCalls.some(call=>call.method==='templateStudio.create')),
+      'Canceling the missing manifest prompt does not create a project');
+    await openProject.click();
+    await createProject.getByRole('button',{name:'Tạo project',exact:true}).click();
+    check(await page.evaluate(()=>window.__nativeCalls.findLast(call=>call.method==='templateStudio.open').payload.folder===
+      window.__nativeCalls.findLast(call=>call.method==='templateStudio.create').payload.folder),
+      'Creating from the missing manifest prompt reuses the selected folder');
     await page.getByRole('checkbox',{name:'Tự lưu',exact:true}).uncheck();
     const selectKind = async (kind) => {
       await page.getByRole('button',{name:'Loại template',exact:true}).click();
@@ -2475,6 +2517,80 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     check(await from.inputValue()==='$.getFixture','GET edits remain visible after changing the filter');
     await mapping.click();
     check(await sample.inputValue()==='{"code":"session-only"}','GET sample remains available in the active session after saving');
+    await page.getByRole('tab',{name:'Thiết kế',exact:true}).click();
+    const inspector=page.locator('.studio-inspector');
+    check(await from.evaluate(input=>!!input.closest('.studio-design-sidebar')) && await inspector.isVisible() &&
+      await inspector.getByRole('textbox',{name:'Default (JSON)',exact:true}).count()===0,
+      'The table source is in the left column and the empty field inspector stays visible');
+    await page.getByRole('button',{name:'Nhập field từ JSON',exact:true}).click();
+    const importFields=page.getByRole('dialog',{name:'Nhập field từ JSON',exact:true});
+    const input=importFields.getByRole('textbox',{name:'JSON mẫu cho bảng #Demo',exact:true});
+    check(await input.evaluate(node=>node===document.activeElement),'JSON import focuses the labeled sample field');
+    await input.fill('{');
+    await importFields.getByRole('button',{name:'Xem trước field',exact:true}).click();
+    await importFields.getByRole('alert').getByText('JSON không hợp lệ ở dòng 1.',{exact:true}).waitFor();
+    check(await input.getAttribute('aria-invalid')==='true','Malformed JSON shows an inline error');
+    await input.fill('"data": [{"code":"A01","quantity":2}]');
+    await importFields.getByRole('button',{name:'Xem trước field',exact:true}).click();
+    await importFields.getByRole('cell',{name:'$.quantity',exact:true}).waitFor();
+    await importFields.getByText('$.data[*]',{exact:true}).waitFor();
+    await page.setViewportSize({width:640,height:720});
+    check(await importFields.evaluate(dialog=>dialog.getBoundingClientRect().right<=innerWidth),
+      'The import dialog fits within a narrow window');
+    await importFields.screenshot({path:out+'/studio-import-fields.png',animations:'disabled'});
+    await page.setViewportSize({width:1440,height:1000});
+    await importFields.getByRole('button',{name:'Thêm 1 field',exact:true}).click();
+    check(await from.inputValue()==='$.data[*]' &&
+      (await page.getByRole('button',{name:'Chế độ nguồn',exact:true}).textContent()).includes('Array'),
+      'Applying a JSON data fragment updates the table source and mode');
+    await page.getByRole('checkbox',{name:'Chọn quantity',exact:true}).check();
+    await page.getByRole('button',{name:'Xóa field',exact:true}).click();
+    const deleteField=page.getByRole('dialog',{name:'Xóa field?',exact:true});
+    await deleteField.getByRole('button',{name:'Xóa field',exact:true}).click();
+    await page.getByRole('checkbox',{name:'Chọn quantity',exact:true}).waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Hoàn tác',exact:true}).click();
+    await page.getByRole('checkbox',{name:'Chọn quantity',exact:true}).waitFor();
+    check(await page.getByRole('checkbox',{name:'Chọn Code',exact:true}).isVisible(),'Import, delete, and undo preserve existing fields');
+    await page.getByRole('tab',{name:'JSON Preview',exact:true}).click();
+    const previewJson=page.getByRole('textbox',{name:'JSON template',exact:true});
+    await previewJson.fill('{}');
+    const applyJson=page.getByRole('button',{name:'Áp dụng JSON vào thiết kế',exact:true});
+    await applyJson.click();
+    await page.getByRole('alert').getByText('Thiếu danh sách bảng.',{exact:true}).waitFor();
+    const columns={ExpenseCode:{path:'$.ExpenseCode',type:'varchar(16)',key:true,required:true},
+      Status:{path:'$.Status',type:'char(1)',required:true,default:1,allowedValues:['1','0']}};
+    for(let i=0;i<20;i++)columns['Fixture'+i]={path:'$.fixture'+i,type:'int'};
+    await previewJson.fill(JSON.stringify({template:'getExpense',version:2,execute:'dbo.usp_Fixture',
+      tables:[{name:'#dmphi',from:'$.data[*]',mode:'array',rowKey:false,columns}]}));
+    await applyJson.click();
+    const replaceJson=page.getByRole('dialog',{name:'Dynamic Template Studio',exact:true});
+    await replaceJson.getByRole('button',{name:'Tiếp tục',exact:true}).click();
+    const tableNav=page.getByRole('navigation',{name:'Bảng',exact:true});
+    await tableNav.getByRole('button',{name:'dmphi',exact:true}).waitFor();
+    check(await tableNav.getByRole('button',{name:'Thêm bảng',exact:true}).evaluate(button=>
+      button.getBoundingClientRect().bottom<=button.closest('nav').getBoundingClientRect().bottom),
+      'The left sidebar preserves the table picker above the table properties');
+    await page.getByRole('button',{name:'Status',exact:true}).click();
+    check(await inspector.getByRole('textbox',{name:'Default (JSON)',exact:true}).inputValue()==='1' &&
+      await inspector.getByRole('textbox',{name:'Giá trị chấp nhận',exact:true}).inputValue()==='1,0',
+      'Applying runtime JSON populates the selected field properties in Design');
+    await page.screenshot({path:out+'/studio-layout-runtime.png',animations:'disabled'});
+    const grid=page.getByLabel('Danh sách field',{exact:true});
+    const top=await inspector.evaluate(panel=>panel.getBoundingClientRect().top);
+    await grid.evaluate(panel=>panel.scrollTop=panel.scrollHeight);
+    check(await grid.evaluate(panel=>panel.scrollTop)>0 &&
+      await inspector.evaluate(panel=>panel.getBoundingClientRect().top)===top,
+      'Scrolling a long field list leaves the inspector fixed at the top of the right pane');
+    await page.getByRole('button',{name:'Hoàn tác',exact:true}).click();
+    await page.getByRole('button',{name:'Xóa template',exact:true}).click();
+    const deleteTemplate=page.getByRole('dialog',{name:'Xóa template?',exact:true});
+    await deleteTemplate.getByText(/GET “shared”/).waitFor();
+    await deleteTemplate.getByRole('button',{name:'Xóa template',exact:true}).click();
+    await page.getByText('Chưa có template GET.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Lưu project',exact:true}).click();
+    await page.waitForFunction(()=>window.__studioSaves?.length===2 && window.__studioSaves[1].templates.length===1 &&
+      window.__studioSaves[1].templates[0].kind==='set');
+    check(true,'Deleting a GET template leaves the same-code SET template in the saved project');
     check(errors.length===0,'No uncaught browser errors');
   } else if(process.argv.includes('--studio-discovery-regression')){
     await page.getByRole('dialog',{name:'Dự án của bạn'}).getByRole('button',{name:'Đóng',exact:true}).click();
@@ -2531,9 +2647,10 @@ Trạng thái: 1-Còn sử dụng, 0-Không còn sử dụng`);
     await page.getByRole('option',{name:/^(SET · )?registered$/}).click();
     await page.getByRole('button',{name:'Template',exact:true}).click();
     await page.getByRole('option',{name:/^(SET · )?existing$/}).click();
-    await page.locator('.studio-inspector').waitFor({state:'detached'});
-    await page.locator('#studio-field-0 td:nth-child(5)').click();
     const inspector=page.locator('.studio-inspector');
+    await inspector.getByRole('textbox',{name:'Default (JSON)',exact:true}).waitFor({state:'detached'});
+    check(await inspector.isVisible(),'Switching templates clears the field controls without hiding the inspector');
+    await page.locator('#studio-field-0 td:nth-child(5)').click();
     const defaultJson=inspector.getByRole('textbox',{name:'Default (JSON)',exact:true});
     check(await defaultJson.isVisible() && await page.evaluate(()=>
       document.querySelector('.studio-inspector').getBoundingClientRect().bottom <=

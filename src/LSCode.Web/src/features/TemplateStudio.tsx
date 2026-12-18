@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readClipboard, request, writeClipboard } from "../bridge";
-import { Button, DataGrid, IconButton, Modal, Select, WorkbenchNotice } from "../ui";
-import { Check, GripVertical, Pencil, Plus, X } from "lucide-react";
+import { Button, ConfirmDialog, DataGrid, IconButton, Modal, Select, WorkbenchNotice } from "../ui";
+import { Check, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useTask } from "./useTask";
 import "./templateStudio.css";
 
@@ -14,11 +14,14 @@ type StudioTable = { name: string; from: string; mode: string; parent?: string; 
 type TemplateKind = "get" | "set";
 type TemplateFilter = "all" | TemplateKind;
 type Template = { templateCode: string; kind?: TemplateKind; execute: string; sampleJson: string; tables: StudioTable[];
-  id?: string; displayName?: string; description?: string; version?: number; transactionEnabled?: boolean };
+  id?: string; displayName?: string; description?: string; version?: number; transactionEnabled?: boolean;
+  extra?: Record<string, unknown> };
 type Project = { projectName: string; description?: string; templates: Template[] };
 type SaveIssue = { templateCode: string; templateKind?: TemplateKind; table: string; field: string; tableIndex?: number | null;
   fieldIndex?: number | null; location: string; message: string };
 type SaveResult = { valid: boolean; issues: SaveIssue[] };
+type OpenResult = { project: Project; draft?: Project; skippedTemplates?: string[] };
+type FieldImport = { sample: string; error?: string; proposal?: { fields: Field[]; skipped: number; from?: string | null } };
 type Preview = { json?: string; diagnostics: { message: string; table: string; field: string; isWarning: boolean }[];
   tables?: Record<string, Record<string, unknown>[]>; truncated?: boolean };
 const views = [["fields", "Thiết kế"], ["json", "JSON Preview"], ["mapping", "Test Mapping"]] as const;
@@ -61,7 +64,12 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   const [tableIndex, selectTable] = useState(0);
   const [view, setView] = useState<"fields" | "json" | "mapping">("fields");
   const [preview, setPreview] = useState<Preview>();
+  const [runtimeJson, setRuntimeJson] = useState<string>();
+  const [runtimeError, setRuntimeError] = useState("");
   const [status, setStatus] = useState("");
+  const [missingProjectFolder, setMissingProjectFolder] = useState<string>();
+  const [deletion, setDeletion] = useState<{ type: "template" } | { type: "fields"; indices: number[] }>();
+  const [fieldImport, setFieldImport] = useState<FieldImport>();
   const [newTemplateCode, setNewTemplateCode] = useState<string>();
   const [newTemplateKind, setNewTemplateKind] = useState<TemplateKind>("set");
   const [newTemplateError, setNewTemplateError] = useState("");
@@ -91,12 +99,18 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
   const relationshipPairs = parentKey.pairs?.length ? parentKey.pairs : parentKeyOptions.length
     ? [{ column: parentKey.column || parentKeyOptions[0], references: parentKey.references || parentKeyOptions[0] }] : [];
   const field = fieldIndex === undefined ? undefined : table?.columns[fieldIndex];
+  const fieldsToDelete = checked.length ? checked : field && fieldIndex !== undefined ? [fieldIndex] : [];
+  const proposedFields = fieldImport?.proposal?.fields ?? [];
+  const proposedFrom = fieldImport?.proposal?.from;
+  const updatesSource = !!proposedFrom && (table?.from !== proposedFrom || table?.mode !== "array");
+  const jsonText = runtimeJson ?? preview?.json ?? "";
   const baseType = field?.type.split("(")[0].toLowerCase() ?? "";
   const isText = ["char", "varchar", "nvarchar", "string"].includes(baseType);
   const resultNames = Object.keys(preview?.tables ?? {});
   const resultRows = preview?.tables?.[resultName] ?? preview?.tables?.[resultNames[0]] ?? [];
   const resultColumns = [...new Set(resultRows.flatMap((row) => Object.keys(row)))];
   useEffect(() => { setChecked([]); selectField(undefined); setRename(undefined); }, [tableIndex, templateIndex]);
+  useEffect(() => { setRuntimeJson(undefined); setRuntimeError(""); }, [template]);
   useEffect(() => {
     if (!issueTarget) return;
     if (fieldIndex !== issueTarget.field) {
@@ -177,15 +191,13 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     editTable((value) => ({ ...value, columns: value.columns.map((item, i) =>
       i === index ? { ...item, ...patch } : item) }));
   }
-  const open = (method: "open" | "create" | "recover") => task.run(async () => {
-    if (dirty && !await confirm("Bỏ thay đổi chưa lưu để mở project khác?")) return;
-    const folder = await request<string | null>("workspace.folder");
-    if (!folder) return;
-    if (method === "recover" && !await confirm("Khôi phục các tệp về trước lượt lưu bị gián đoạn?")) return;
+  async function openFolder(method: "open" | "create" | "recover", folder: string) {
     await pendingAutoSave.current;
-    const opened = await request<{ project: Project; draft?: Project; skippedTemplates?: string[] }>(
-      "templateStudio." + method, { folder },
-    );
+    const opened = await request<OpenResult | { missingProject: true }>("templateStudio." + method, { folder });
+    if ("missingProject" in opened) {
+      setMissingProjectFolder(folder);
+      return;
+    }
     const selectedProject = opened.draft && await confirm("Mở bản nháp Studio đã lưu?") ? opened.draft : opened.project;
     const openedDraft = selectedProject === opened.draft;
     latestProject.current = selectedProject;
@@ -195,12 +207,19 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     setSaveIssues([]);
     setProject(selectedProject);
     setSavedProject(opened.project);
-    setHistory([]); setRedo([]); setChecked([]);
+    setHistory([]); setRedo([]); setChecked([]); selectField(undefined); setRename(undefined);
     setTemplateFilter("all"); selectTemplate(0); selectTable(0); setView("fields");
     setPreview(undefined); setDirty(openedDraft); onDirty(openedDraft);
     setStatus(opened.skippedTemplates?.length
       ? `Không đọc được template: ${opened.skippedTemplates.join(", ")}.`
-      : "");
+      : method === "create" ? "Đã tạo project Studio." : "");
+  }
+  const open = (method: "open" | "create" | "recover") => task.run(async () => {
+    if (dirty && !await confirm("Bỏ thay đổi chưa lưu để mở project khác?")) return;
+    const folder = await request<string | null>("workspace.folder");
+    if (!folder) return;
+    if (method === "recover" && !await confirm("Khôi phục các tệp về trước lượt lưu bị gián đoạn?")) return;
+    await openFolder(method, folder);
   });
   function markSaved(snapshot: Project) {
     const current = latestProject.current;
@@ -238,7 +257,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
       : "");
   });
   useEffect(() => {
-    if (!autosave || !project || !dirty || autoSaving || task.busy || confirming ||
+    if (!autosave || !project || !dirty || autoSaving || task.busy || confirming || missingProjectFolder || deletion ||
       durableProject(attemptedAutoSave.current) === durableProject(project)) return;
     const snapshot = project;
     const timer = window.setTimeout(() => {
@@ -266,7 +285,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
         });
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [autosave, project, dirty, autoSaving, task.busy, confirming]);
+  }, [autosave, project, dirty, autoSaving, task.busy, confirming, missingProjectFolder, deletion]);
   function goToIssue(issue: SaveIssue) {
     const index = project?.templates.findIndex((item) => belongsTo(issue, item)) ?? -1;
     if (!project || index < 0) return;
@@ -295,11 +314,36 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
     });
     editTemplate(() => updated);
   });
-  const inspect = (mode: "json" | "mapping") => task.run(async () => {
+  const inspect = (mode: "json" | "mapping", refreshJson = false) => task.run(async () => {
     setPreview(undefined);
+    if (refreshJson) {
+      setRuntimeJson(undefined);
+      setRuntimeError("");
+    }
     setView(mode);
     selectResult("");
     setPreview(await request<Preview>("templateStudio." + mode, { template }));
+  });
+  const importRuntimeJson = () => task.run(async () => {
+    if (!project || !template) return;
+    setRuntimeError("");
+    try {
+      const imported = await request<Template>("templateStudio.importTemplate", { text: jsonText });
+      if (project.templates.some((item, index) => index !== templateIndex && kindOf(item) === kindOf(template) &&
+          item.templateCode.toLowerCase() === imported.templateCode.toLowerCase())) {
+        setRuntimeError(`Mã template “${imported.templateCode}” đã tồn tại trong nhóm ${kindOf(template).toUpperCase()}.`);
+        return;
+      }
+      if (template.tables.length && !await confirm(`Áp dụng JSON và thay cấu hình template “${template.templateCode}”? Có thể hoàn tác trong phiên Studio này.`)) return;
+      editTemplate((value) => ({ ...value, templateCode: imported.templateCode, execute: imported.execute,
+        version: imported.version, tables: imported.tables, extra: imported.extra }));
+      setSaveIssues((issues) => issues.filter((issue) => !belongsTo(issue, template)));
+      selectTable(0); selectField(undefined); setChecked([]); setRename(undefined); setView("fields");
+      setStatus(`Đã cập nhật thiết kế từ JSON template ${imported.templateCode}.`);
+    } catch (error) {
+      setRuntimeError((error as Error).message);
+      requestAnimationFrame(() => document.getElementById("studio-runtime-json")?.focus());
+    }
   });
   function addField() {
     if (!table) return;
@@ -309,6 +353,39 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
       { name: "Field" + number, path: "$.field" + number, type: "nvarchar(50)", key: false, required: false }] }));
     selectField(table.columns.length);
     requestAnimationFrame(() => document.getElementById("studio-field-" + table.columns.length)?.scrollIntoView({ block: "nearest" }));
+  }
+  function deleteTemplate() {
+    if (!project || !template) return;
+    const templates = project.templates.filter((_, index) => index !== templateIndex);
+    const following = templates.findIndex((item, index) => index >= templateIndex && inFilter(item, templateFilter));
+    const preceding = templates.map((item) => inFilter(item, templateFilter)).lastIndexOf(true);
+    change({ ...project, templates });
+    setSaveIssues((issues) => issues.filter((issue) => !belongsTo(issue, template)));
+    selectTemplate(following >= 0 ? following : preceding);
+    selectTable(0); selectField(undefined); setChecked([]); setRename(undefined); setView("fields");
+    setStatus(`Đã xóa template ${template.templateCode}. Có thể hoàn tác.`);
+  }
+  function deleteFields(indices: number[]) {
+    void editNative("deleteFields", { fields: indices }).then((updated) => {
+      if (!updated) return;
+      setSaveIssues((issues) => issues.filter((issue) => !tableIssues.includes(issue)));
+      selectField(undefined); setChecked([]); setRename(undefined);
+      setStatus(`Đã xóa ${indices.length} field. Có thể hoàn tác.`);
+    });
+  }
+  function inferFields() {
+    if (!table || !fieldImport || !fieldImport.sample.trim()) return;
+    const { sample } = fieldImport;
+    setFieldImport({ sample });
+    void task.run(async () => {
+      try {
+        const proposal = await request<NonNullable<FieldImport["proposal"]>>("templateStudio.inferFields", { table, sample });
+        setFieldImport({ sample, proposal });
+      } catch (error) {
+        setFieldImport({ sample, error: (error as Error).message });
+        requestAnimationFrame(() => document.getElementById("studio-json-import")?.focus());
+      }
+    });
   }
   function updateProperty(index: number, value: string) {
     const trimmed = value.trim();
@@ -381,7 +458,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
         <label><input type="checkbox" checked={autosave} onChange={(event) => setAutosave(event.target.checked)} /> Tự lưu</label>
       </>}
     </div>
-    {!project && <p className="studio-message muted">Chọn thư mục có project.json của Dynamic Template Studio.</p>}
+    {!project && <p className="studio-message muted">Chọn thư mục để mở hoặc tạo project Dynamic Template Studio.</p>}
     {project && <div className="studio-session">
       <fieldset disabled={task.busy} className="studio-session-controls">
       <div className="tool-toolbar studio-template-toolbar">
@@ -404,6 +481,9 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
         <Button onClick={() => {
           setNewTemplateError(""); setNewTemplateCode(""); setNewTemplateKind(templateFilter === "get" ? "get" : "set");
         }}>Thêm template</Button>
+        <Button variant="destructive" disabled={!template} onClick={() => setDeletion({ type: "template" })}>
+          <Trash2 size={14} aria-hidden="true" /> Xóa template
+        </Button>
       </div>
       </fieldset>
       {template && <div className="studio-tabs" role="tablist" aria-label="Chế độ Studio">
@@ -419,9 +499,10 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
             activate(views[next][0]);
           }}>{label}</Button>)}
       </div>}
-      <section className="studio-view" id={`studio-pane-${view}`} role={template ? "tabpanel" : undefined}
+      <section className={`studio-view${view === "fields" ? " studio-view-design" : ""}`} id={`studio-pane-${view}`} role={template ? "tabpanel" : undefined}
         aria-labelledby={template ? `studio-view-${view}` : undefined}>
-      {!template && <p className="muted">Project chưa có template.</p>}
+      {!template && <p className="muted">{project.templates.length
+        ? `Chưa có template ${templateFilter.toUpperCase()}.` : "Project chưa có template."}</p>}
       {saveIssues.length > 0 && <section className="studio-save-issues" aria-label="Lỗi khi lưu">
         <strong role="status">Đã lưu bản nháp. Cần sửa {saveIssues.length} lỗi để lưu bản chính.</strong>
         <ul>
@@ -447,25 +528,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
               selectTable(template.tables.length);
             }}>Thêm bảng</Button>
           </nav>
-          <details className="studio-settings" open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)}>
-            <summary data-studio-location="Template">Thuộc tính template</summary>
-            <fieldset className="studio-form" disabled={task.busy}>
-              <label>Tên hiển thị<input value={template.displayName ?? ""} onChange={(event) => editTemplate((value) => ({ ...value, displayName: event.target.value }))} /></label>
-              <label>Execute<input data-studio-location="Execute" aria-invalid={templateIssues.some((issue) => issue.location === "Execute")}
-                value={template.execute} onChange={(event) => editTemplate((value) => ({ ...value, execute: event.target.value }))} /></label>
-              <label>Mô tả<input value={template.description ?? ""} onChange={(event) => editTemplate((value) => ({ ...value, description: event.target.value }))} /></label>
-              <label>Phiên bản<input data-studio-location="Phiên bản" type="number" min={1} value={template.version ?? 1}
-                onChange={(event) => { if (event.target.valueAsNumber >= 1 && Number.isInteger(event.target.valueAsNumber))
-                  editTemplate((value) => ({ ...value, version: event.target.valueAsNumber })); }} /></label>
-              <label className="studio-check"><input type="checkbox" checked={template.transactionEnabled ?? true}
-                onChange={(event) => editTemplate((value) => ({ ...value, transactionEnabled: event.target.checked }))} /> Transaction</label>
-            </fieldset>
-          </details>
-        </aside>
-        <div className="studio-editor">
-          {!table && <p className="muted">Thêm bảng để khai báo nguồn JSON và field.</p>}
-          {table && <>
-          <fieldset className="studio-table-settings" tabIndex={-1} disabled={task.busy}>
+          {table && <fieldset className="studio-table-settings" aria-label="Thuộc tính bảng" tabIndex={-1} disabled={task.busy}>
             <div className="studio-name">{rename && rename.field === undefined ? renameControl() : <>
               <strong>{table.name}</strong>
               <IconButton label="Đổi tên bảng" onClick={() => setRename({ name: table.name })}><Pencil size={14} /></IconButton>
@@ -474,12 +537,12 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
             <label>From <input data-studio-location="From" aria-invalid={tableIssues.some((issue) => issue.location === "From")}
               value={table.from} placeholder={table.mode === "array" ? "VD: $.items[*]" : "VD: $ hoặc $.header"}
               onChange={(event) => editTable((value) => ({ ...value, from: event.target.value }))} /></label>
-            <div className="studio-field-label"><span>Bảng cha</span><Select label="Bảng cha"
+            <div className="studio-field-label"><span>Bảng cha</span><Select label="Bảng cha" floating
               value={String(template.tables.findIndex((item) => item.name.replace(/^#/, "").toLowerCase() === table.parent?.replace(/^#/, "").toLowerCase()))}
               options={[{ value: "-1", label: "Không có" }, ...template.tables.flatMap((item, index) =>
                 index === tableIndex ? [] : [{ value: String(index), label: item.name }])]}
               onChange={(value) => void editNative("parent", { parent: Number(value) })} /></div>
-            <div className="studio-field-label"><span>Chế độ nguồn</span><Select label="Chế độ nguồn" value={table.mode}
+            <div className="studio-field-label"><span>Chế độ nguồn</span><Select label="Chế độ nguồn" floating value={table.mode}
               options={[{ value: "array", label: "Array" }, { value: "object", label: "Object" }]}
               onChange={(mode) => editTable((value) => ({ ...value, mode }))} /></div>
             <label><input type="checkbox" checked={table.rowKey ?? false} onChange={(event) => {
@@ -501,7 +564,7 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
                 {relationshipPairs.map((pair, index) => <div className="studio-key-pair" key={`${index}:${pair.references}`}>
                   <label>Cột ở bảng con<input value={pair.column} onChange={(event) => updateKeyPairs(relationshipPairs.map((item, i) =>
                     i === index ? { ...item, column: event.target.value } : item))} /></label>
-                  <div className="studio-field-label"><span>Khóa ở bảng cha</span><Select label={`Khóa cha ${index + 1}`}
+                  <div className="studio-field-label"><span>Khóa ở bảng cha</span><Select label={`Khóa cha ${index + 1}`} floating
                     value={pair.references} options={parentKeyOptions.map((name) => ({ value: name, label: name }))}
                     onChange={(references) => updateKeyPairs(relationshipPairs.map((item, i) =>
                       i === index ? { ...item, references } : item))} /></div>
@@ -513,9 +576,26 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
                 }}><Plus size={14} /> Thêm cặp khóa</Button>}
               </>}
             </section>}
-          </fieldset>
-          {field && fieldIndex !== undefined && <fieldset className="studio-inspector" disabled={task.busy}>
-            <div className="studio-name"><strong>{field.name}</strong></div>
+          </fieldset>}
+          <details className="studio-settings" open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)}>
+            <summary data-studio-location="Template">Thuộc tính template</summary>
+            <fieldset className="studio-form" disabled={task.busy}>
+              <label>Tên hiển thị<input value={template.displayName ?? ""} onChange={(event) => editTemplate((value) => ({ ...value, displayName: event.target.value }))} /></label>
+              <label>Execute<input data-studio-location="Execute" aria-invalid={templateIssues.some((issue) => issue.location === "Execute")}
+                value={template.execute} onChange={(event) => editTemplate((value) => ({ ...value, execute: event.target.value }))} /></label>
+              <label>Mô tả<input value={template.description ?? ""} onChange={(event) => editTemplate((value) => ({ ...value, description: event.target.value }))} /></label>
+              <label>Phiên bản<input data-studio-location="Phiên bản" type="number" min={1} value={template.version ?? 1}
+                onChange={(event) => { if (event.target.valueAsNumber >= 1 && Number.isInteger(event.target.valueAsNumber))
+                  editTemplate((value) => ({ ...value, version: event.target.valueAsNumber })); }} /></label>
+              <label className="studio-check"><input type="checkbox" checked={template.transactionEnabled ?? true}
+                onChange={(event) => editTemplate((value) => ({ ...value, transactionEnabled: event.target.checked }))} /> Transaction</label>
+            </fieldset>
+          </details>
+        </aside>
+        <div className="studio-editor">
+          <fieldset className="studio-inspector" aria-label="Thuộc tính field" disabled={task.busy}>
+            <div className="studio-name"><strong>{field?.name ?? "Thuộc tính field"}</strong></div>
+            {field && fieldIndex !== undefined &&
             <div className="studio-form">
               <div className="studio-field-label"><span>Kiểu SQL</span><Select label="Kiểu SQL" value={baseType}
                 options={[...new Set([...sqlTypes, baseType])].filter(Boolean).map((value) => ({ value, label: value }))}
@@ -540,9 +620,13 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
                   onChange={(event) => editField(fieldIndex, { allowedValuesText: event.target.value })} /></label>
               </>}
             </div>
-          </fieldset>}
+            }
+          </fieldset>
+          {!table && <p className="muted">Thêm bảng để khai báo nguồn JSON và field.</p>}
+          {table && <>
           <fieldset className="tool-toolbar studio-field-toolbar" disabled={task.busy}>
             <Button onClick={addField}><Plus size={14} /> Thêm field</Button>
+            <Button onClick={() => setFieldImport({ sample: "" })}>Nhập field từ JSON</Button>
             <Button disabled={!checked.length} onClick={() => void task.run(async () => {
               await writeClipboard(await request<string>("templateStudio.copyFields", { template, table: tableIndex, fields: checked }));
               setStatus("Đã sao chép field.");
@@ -552,6 +636,10 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
               const updated = await request<Template>("templateStudio.pasteFields", { template, table: tableIndex, text });
               editTemplate(() => updated);
             })}>Dán field</Button>
+            <Button variant="destructive" disabled={!fieldsToDelete.length}
+              onClick={() => setDeletion({ type: "fields", indices: fieldsToDelete })}>
+              <Trash2 size={14} aria-hidden="true" /> Xóa field{fieldsToDelete.length > 1 ? ` (${fieldsToDelete.length})` : ""}
+            </Button>
           </fieldset>
           <div className="studio-grid-scroll" tabIndex={0} aria-label="Danh sách field">
           <table className="studio-grid"><thead><tr>
@@ -627,16 +715,24 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
           </div>
         </div>
       </Modal>}
-      {view === "json" && <div className="tool-toolbar studio-preview">
-        <Button onClick={() => void inspect("json")} disabled={task.busy}>Làm mới JSON</Button>
-        <Button onClick={() => void task.run(() => writeClipboard(preview?.json ?? ""))} disabled={!preview?.json || task.busy}>Sao chép JSON</Button>
+      {view === "json" && template && <div className="studio-preview studio-runtime-editor">
+        <div className="tool-toolbar">
+          <Button onClick={() => void inspect("json", true)} disabled={task.busy}>Làm mới JSON</Button>
+          <Button onClick={() => void task.run(() => writeClipboard(jsonText))} disabled={!jsonText || task.busy}>Sao chép JSON</Button>
+          <Button variant="primary" onClick={() => void importRuntimeJson()}
+            disabled={!runtimeJson?.trim() || runtimeJson === preview?.json || task.busy}>Áp dụng JSON vào thiết kế</Button>
+        </div>
+        <label htmlFor="studio-runtime-json">JSON template</label>
+        <textarea id="studio-runtime-json" rows={16} spellCheck={false} value={jsonText} readOnly={task.busy}
+          aria-invalid={!!runtimeError} aria-describedby={runtimeError ? "studio-runtime-error" : undefined}
+          onChange={(event) => { setRuntimeJson(event.target.value); setRuntimeError(""); }} />
+        {runtimeError && <p className="form-error" id="studio-runtime-error" role="alert">{runtimeError}</p>}
       </div>}
       {view !== "fields" && preview && <>
         {preview.diagnostics.map((item, index) => <p className={item.isWarning ? "muted" : "form-error"} key={index}>
           {[item.table, item.field, item.message].filter(Boolean).join(" · ")}
         </p>)}
         {preview.truncated && <p role="status">Kết quả đã đạt giới hạn preview.</p>}
-        {preview.json && <textarea aria-label="Kết quả preview" className="studio-json" rows={14} readOnly value={preview.json} />}
         {resultNames.length > 0 && <div className="studio-mapping-results">
           <Select label="Bảng kết quả" value={resultName || resultNames[0]} options={resultNames.map((name) => ({ value: name, label: name }))}
             onChange={selectResult} />
@@ -646,6 +742,68 @@ export function TemplateStudio({ confirm, confirming, onDirty, onBusy }: {
       </>}
       </section>
     </div>}
+    {missingProjectFolder && <ConfirmDialog title="Tạo project trong thư mục đã chọn?"
+      message={`Thư mục “${missingProjectFolder}” chưa có project.json. Tạo project tại đây?`}
+      confirmLabel="Tạo project" onClose={() => setMissingProjectFolder(undefined)}
+      onConfirm={() => {
+        setMissingProjectFolder(undefined);
+        void task.run(() => openFolder("create", missingProjectFolder));
+      }} />}
+    {deletion?.type === "template" && template && <ConfirmDialog title="Xóa template?" danger
+      message={`Xóa template ${kindOf(template).toUpperCase()} “${template.templateCode}” khỏi project? Có thể hoàn tác trong phiên Studio này.`}
+      confirmLabel="Xóa template" onClose={() => setDeletion(undefined)}
+      onConfirm={() => { setDeletion(undefined); deleteTemplate(); }} />}
+    {deletion?.type === "fields" && table && <ConfirmDialog title="Xóa field?" danger
+      message={deletion.indices.length === 1 ? `Xóa field “${table.columns[deletion.indices[0]].name}” khỏi bảng “${table.name}”?`
+        : `Xóa ${deletion.indices.length} field đã chọn khỏi bảng “${table.name}”?`}
+      confirmLabel="Xóa field" onClose={() => setDeletion(undefined)}
+      onConfirm={() => { setDeletion(undefined); deleteFields(deletion.indices); }} />}
+    {fieldImport && table && <Modal title="Nhập field từ JSON" className="studio-field-import"
+      initialFocus="#studio-json-import" onClose={() => { if (!task.busy) setFieldImport(undefined); }}>
+      <form onSubmit={(event) => { event.preventDefault(); inferFields(); }}>
+        <div className="modal-copy studio-field-import-content">
+          <label htmlFor="studio-json-import">JSON mẫu cho bảng {table.name}</label>
+          <p id="studio-json-import-help" className="muted">
+            Dán một object, mảng object hoặc một thuộc tính chứa mảng như <code>{'"data": [ … ]'}</code>.
+          </p>
+          <textarea id="studio-json-import" rows={7} spellCheck={false} value={fieldImport.sample}
+            readOnly={task.busy} aria-invalid={!!fieldImport.error}
+            aria-describedby={fieldImport.error ? "studio-json-import-help studio-json-import-error" : "studio-json-import-help"}
+            placeholder={'{ "code": "A01", "quantity": 2, "active": true }'}
+            onChange={(event) => setFieldImport({ sample: event.target.value })} />
+          {fieldImport.error && <p id="studio-json-import-error" role="alert" className="form-error">{fieldImport.error}</p>}
+          {fieldImport.proposal && <>
+            {proposedFrom && <p>From <code>{proposedFrom}</code> · Array</p>}
+            <p role="status">{fieldImport.proposal.fields.length
+              ? `${fieldImport.proposal.fields.length} field có thể thêm.` : "Không có field mới để thêm."}
+              {fieldImport.proposal.skipped > 0 && ` Bỏ qua ${fieldImport.proposal.skipped} property đã có mapping.`}
+            </p>
+            {fieldImport.proposal.fields.length > 0 && <div className="studio-field-import-preview" tabIndex={0} aria-label="Field đề xuất">
+              <table>
+                <thead><tr><th scope="col">Field</th><th scope="col">Property</th><th scope="col">Kiểu SQL</th></tr></thead>
+                <tbody>{fieldImport.proposal.fields.map((item) => <tr key={item.name}>
+                  <td>{item.name}</td><td><code>{item.path}</code></td><td>{item.type}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
+          </>}
+        </div>
+        <div className="modal-footer">
+          <Button type="button" disabled={task.busy} onClick={() => setFieldImport(undefined)}>Hủy</Button>
+          <Button type="submit" variant={fieldImport.proposal ? "outline" : "primary"} disabled={task.busy || !fieldImport.sample.trim()}>
+            {task.busy ? "Đang phân tích…" : "Xem trước field"}
+          </Button>
+          {(proposedFields.length > 0 || updatesSource) && <Button type="button" variant="primary"
+            onClick={() => {
+              editTable((value) => ({ ...value, columns: [...value.columns, ...proposedFields],
+                ...(proposedFrom ? { from: proposedFrom, mode: "array" } : {}) }));
+              if (proposedFields.length) selectField(table.columns.length);
+              setFieldImport(undefined);
+              setStatus(proposedFields.length ? `Đã thêm ${proposedFields.length} field từ JSON.` : "Đã cập nhật From và chế độ Array.");
+            }}>{proposedFields.length ? `Thêm ${proposedFields.length} field` : "Cập nhật From"}</Button>}
+        </div>
+      </form>
+    </Modal>}
     {project && newTemplateCode !== undefined && <Modal title="Thêm template" onClose={() => setNewTemplateCode(undefined)}>
       <form onSubmit={event => {
         event.preventDefault();

@@ -45,4 +45,26 @@ public static class GraphEditor
         }
         field.Name = name;
     }
+
+    public static void DeleteFields(TemplateDefinition template, TableDefinition table, IReadOnlySet<ColumnDefinition> fields)
+    {
+        var parent = RelationshipEditor.Parent(template, table);
+        foreach (var field in fields)
+        {
+            var reference = $"{SqlName(table.Name)}.{field.Name}";
+            var dependentTable = template.Tables.FirstOrDefault(item =>
+                item.Columns.Any(column => !fields.Contains(column) &&
+                    (column.Path == "@" + reference || column.References == reference)) ||
+                RelationshipEditor.Parent(template, item) == table &&
+                    (field.Key || item.ParentKey.Strategy == "businessKey" &&
+                        TemplateValidator.Pairs(item).Any(pair => pair.References.Equals(field.Name, StringComparison.OrdinalIgnoreCase))));
+            var isChildKey = parent is not null &&
+                (table.ParentKey.Strategy == "businessKey" &&
+                    TemplateValidator.Pairs(table).Any(pair => pair.Column.Equals(field.Name, StringComparison.OrdinalIgnoreCase)) ||
+                 parent.Columns.Any(key => key.Key && RelationshipEditor.ChildKeyColumn(table, parent, key) == field));
+            if (dependentTable is not null || isChildKey)
+                throw new InvalidOperationException($"Field {field.Name} đang tham gia ánh xạ ở bảng {(dependentTable ?? table).Name}. Hãy sửa ánh xạ hoặc quan hệ trước khi xóa.");
+        }
+        foreach (var field in fields) table.Columns.Remove(field);
+    }
 }

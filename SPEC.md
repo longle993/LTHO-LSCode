@@ -209,6 +209,16 @@ Trong **Cấu trúc và dữ liệu** của WebView, truy vấn có thể duyệ
 
 Khi lưu **Dynamic Template Studio**, lỗi kiểm tra dữ liệu chỉ rõ template, bảng, field và ô nhập nếu xác định được. Chọn lỗi sẽ mở đúng vị trí sửa. Thuộc tính template nằm dưới danh sách bảng ở cột trái. Chọn một dòng field sẽ mở thuộc tính field phía trên lưới.
 
+Trong **Dynamic Template Studio**, khi thư mục được chọn bằng **Mở project Studio** chưa có `project.json`, Studio hỏi có tạo project ngay trong thư mục đó không. Hủy hộp thoại không tạo tệp. Khi xác nhận, Studio tạo manifest mới và đọc các template hợp lệ đang có trong `templates` và `templates/get`.
+
+Người dùng có thể xóa template GET hoặc SET đang chọn, xóa field đang xem hoặc xóa nhiều field đã đánh dấu. Hộp thoại xác nhận nêu đối tượng sẽ xóa. Studio yêu cầu sửa quan hệ hoặc ánh xạ trước khi xóa field còn được tham chiếu. Có thể hoàn tác trong phiên. Sau khi lưu project và mở lại, template hoặc field đã xóa không xuất hiện trở lại.
+
+Trong **Thiết kế**, thuộc tính bảng nằm dưới danh sách bảng ở cột trái. Vùng thuộc tính field luôn hiện ở đầu cột phải và để trống khi chưa chọn field. Ở bố cục hai cột, danh sách field cuộn bên dưới vùng thuộc tính.
+
+**Nhập field từ JSON** nhận bản ghi, mảng bản ghi và đoạn thuộc tính chứa mảng như `"data": [{"Code":"A01"}]`, có hoặc không có ngoặc nhọn ngoài. Với nguồn `data`, xem trước hiện `$.data[*]` và chế độ Array. Khi áp dụng, Studio cập nhật From và thêm các field với JSONPath tương đối theo từng bản ghi. Các đường dẫn đã có mapping được bỏ qua. JSON sai được báo ngay dưới ô nhập.
+
+**JSON Preview** cho sửa hoặc dán toàn bộ JSON template runtime. **Áp dụng JSON vào thiết kế** kiểm tra schema và mã trùng trong nhóm GET hoặc SET, hỏi trước khi thay thiết kế đã có, sau đó mở lại **Thiết kế**. Tên bảng, From, kiểu và độ dài SQL, Key, Required, Default và AllowedValues được đưa vào giao diện và có thể hoàn tác cùng một lượt.
+
 ## Xem trước Grid/Dir và chỉnh template GET/SET
 
 - Preview Grid giữ thứ tự cột trong view, áp dụng độ rộng đã khai báo và ẩn cột `hidden="true"` hoặc `width="0"`. Preview Dir phản ánh loại ô, nhóm category, các khai báo độ rộng liên tiếp và vùng Grid chi tiết theo hai script tham chiếu. Dùng nội dung editor hiện thời, gồm sửa đổi chưa lưu.
