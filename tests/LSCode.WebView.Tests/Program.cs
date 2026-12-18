@@ -2121,6 +2121,112 @@ if (args.Contains("--sql"))
         "Renamed discovered template is not rediscovered and invalid JSON is preserved");
 }
 {
+    var folder = Directory.CreateDirectory(Path.Combine(root, "StudioBootstrap")).FullName;
+    var templates = Directory.CreateDirectory(Path.Combine(folder, "templates")).FullName;
+    var manifestPath = Path.Combine(folder, "project.json");
+    var templatePath = Path.Combine(templates, "fixture.json");
+    const string fixture = """{"template":"fixture","execute":"dbo.usp_Import","tables":[{"name":"#Rows","from":"$","mode":"object","columns":{"id":{"path":"$.id","type":"int"},"old":{"path":"$.old","type":"nvarchar"}}}]}""";
+    await File.WriteAllTextAsync(templatePath, fixture);
+    await using var studio = new DeveloperTools();
+    async Task<JsonElement> CallStudio(string method, object payload) =>
+        JsonSerializer.SerializeToElement(await studio.ExecuteAsync("templateStudio." + method,
+            JsonSerializer.SerializeToElement(payload, Protocol.Json), default), Protocol.Json);
+    Check((await CallStudio("open", new { folder })).GetProperty("missingProject").GetBoolean() && !File.Exists(manifestPath),
+        "Opening a folder without a manifest offers creation without writing");
+    var created = await CallStudio("create", new { folder });
+    var project = System.Text.Json.Nodes.JsonNode.Parse(created.GetProperty("project").GetRawText())!;
+    var template = project["templates"]![0]!;
+    var table = template["tables"]![0]!;
+    Check(template["templateCode"]!.GetValue<string>() == "fixture" && await File.ReadAllTextAsync(templatePath) == fixture,
+        "Creating the manifest discovers existing templates and preserves their files");
+    await Reject<IOException>(() => CallStudio("create", new { folder }), "Studio creation cannot overwrite a manifest");
+    var proposed = await CallStudio("inferFields", new
+    {
+        table,
+        sample = """[{"id":1,"detail":{"zip-code":12},"active":true,"rows":[{"amount":1}]},{"id":2,"detail":{"zip-code":25},"total":1.5}]"""
+    });
+    var fields = proposed.GetProperty("fields").EnumerateArray().ToArray();
+    Check(proposed.GetProperty("skipped").GetInt32() == 1 &&
+        fields.Select(field => (field.GetProperty("path").GetString(), field.GetProperty("type").GetString()))
+            .ToHashSet().SetEquals(new[] { ("$.detail['zip-code']", "int"), ("$.active", "bit"), ("$.total", "numeric(19,5)") }),
+        "Studio proposes typed fields across sample rows and skips existing paths and nested arrays");
+    const string sampleFragment = """
+        "data": [
+          {"ExpenseCode":"CP001","ExpenseName":"Chi phí vận chuyển"},
+          {"ExpenseCode":"CP002","Status":"1"}
+        ]
+        """;
+    var wrapped = await CallStudio("inferFields", new { table, sample = sampleFragment });
+    Check(wrapped.GetProperty("from").GetString() == "$.data[*]" &&
+        wrapped.GetProperty("fields").EnumerateArray().Select(field => field.GetProperty("path").GetString())
+            .SequenceEqual(new[] { "$.ExpenseCode", "$.ExpenseName", "$.Status" }),
+        "Studio reads a pasted data fragment and uses paths relative to each row");
+    var fullObject = await CallStudio("inferFields", new { table, sample = "{" + sampleFragment + "}" });
+    Check(fullObject.GetProperty("from").GetString() == "$.data[*]" && fullObject.GetProperty("fields").GetArrayLength() == 3,
+        "Studio infers the same From and fields from a complete JSON envelope");
+    const string expenseTemplate = """
+        {
+          "template":"setExpense", "version":1, "execute":"dbo.usp_Import",
+          "tables":[{"name":"#dmphi","from":"$.data[*]","mode":"array","rowKey":false,
+            "columns":{
+              "ExpenseCode":{"key":true,"required":true,"path":"$.ExpenseCode","type":"varchar(16)"},
+              "ExpenseName":{"required":true,"path":"$.ExpenseName","type":"nvarchar(128)"},
+              "Status":{"required":true,"path":"$.Status","type":"char(1)","default":1,"allowedValues":["1","0"]}
+            }
+          }]
+        }
+        """;
+    var imported = await CallStudio("importTemplate", new { text = expenseTemplate });
+    var importedTable = imported.GetProperty("tables")[0];
+    var code = importedTable.GetProperty("columns")[0];
+    var status = importedTable.GetProperty("columns")[2];
+    Check(imported.GetProperty("templateCode").GetString() == "setExpense" &&
+        importedTable.GetProperty("name").GetString() == "dmphi" &&
+        importedTable.GetProperty("from").GetString() == "$.data[*]" &&
+        code.GetProperty("key").GetBoolean() && code.GetProperty("required").GetBoolean() &&
+        code.GetProperty("maxLength").GetInt32() == 16 &&
+        status.GetProperty("defaultJson").GetString() == "1" &&
+        status.GetProperty("allowedValuesText").GetString() == "1,0",
+        "Studio imports runtime table and field configuration into the designer");
+    var roundTrip = await CallStudio("json", new { template = imported });
+    using var rendered = JsonDocument.Parse(roundTrip.GetProperty("json").GetString()!);
+    var renderedStatus = rendered.RootElement.GetProperty("tables")[0].GetProperty("columns").GetProperty("Status");
+    Check(renderedStatus.GetProperty("type").GetString() == "char(1)" && renderedStatus.GetProperty("default").GetInt32() == 1 &&
+        renderedStatus.GetProperty("allowedValues")[1].GetString() == "0",
+        "Preview preserves SQL lengths and the original numeric default and string allowed values");
+    await Reject<InvalidOperationException>(() => CallStudio("importTemplate", new { text = "{}" }),
+        "Studio rejects an incomplete runtime template before replacing the design");
+    await Reject<InvalidOperationException>(() => CallStudio("inferFields", new { table, sample = """[1]""" }),
+        "Studio rejects JSON arrays that do not contain records");
+    await Reject<InvalidOperationException>(() => CallStudio("inferFields", new { table, sample = "{" }),
+        "Studio reports malformed JSON before fields can be added");
+    var dependent = template.DeepClone();
+    dependent["tables"]![0]!["columns"]![0]!["key"] = true;
+    dependent["tables"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse(
+        """{"name":"#Child","parent":"Rows","from":"$","mode":"object","columns":[{"name":"parentId","path":"@#Rows.id","type":"int"}]}"""));
+    await Reject<InvalidOperationException>(() => CallStudio("deleteFields", new { template = dependent, table = 0, fields = new[] { 0, 1 } }),
+        "Studio blocks deletion while another table depends on a selected field");
+    var otherPath = Path.Combine(templates, "other.json");
+    await File.WriteAllTextAsync(otherPath, fixture.Replace("fixture", "other", StringComparison.Ordinal));
+    var discovered = await CallStudio("open", new { folder });
+    var draftProject = System.Text.Json.Nodes.JsonNode.Parse(discovered.GetProperty("project").GetRawText())!;
+    draftProject["templates"]!.AsArray().RemoveAt(1);
+    draftProject["templates"]![0]!["execute"] = "invalid";
+    Check(!(await CallStudio("save", new { project = draftProject })).GetProperty("valid").GetBoolean() && File.Exists(otherPath) &&
+        (await CallStudio("open", new { folder })).GetProperty("draft").GetProperty("templates").GetArrayLength() == 1,
+        "Reopening a draft keeps a discovered template removed in Studio while its file awaits a valid save");
+    var edited = await CallStudio("deleteFields", new { template, table = 0, fields = new[] { 1 } });
+    project["templates"]![0] = System.Text.Json.Nodes.JsonNode.Parse(edited.GetRawText());
+    Check((await CallStudio("save", new { project })).GetProperty("valid").GetBoolean() && !File.Exists(otherPath) &&
+        (await CallStudio("open", new { folder })).GetProperty("project").GetProperty("templates")[0]
+            .GetProperty("tables")[0].GetProperty("columns").GetArrayLength() == 1,
+        "Studio field deletion persists across reopen");
+    project["templates"]!.AsArray().Clear();
+    Check((await CallStudio("save", new { project })).GetProperty("valid").GetBoolean() && !File.Exists(templatePath) &&
+        (await CallStudio("open", new { folder })).GetProperty("project").GetProperty("templates").GetArrayLength() == 0,
+        "Studio deletes the last template from the manifest and from disk");
+}
+{
     var folder = Path.Combine(root, "StudioKinds");
     var templates = Directory.CreateDirectory(Path.Combine(folder, "templates")).FullName;
     var getDirectory = Directory.CreateDirectory(Path.Combine(templates, "get")).FullName;

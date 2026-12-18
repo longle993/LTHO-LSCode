@@ -118,9 +118,14 @@
 }
 
 .studio-design-sidebar {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+.studio-design-sidebar > * {
+  flex: none;
 }
 
 .studio-save-issues {
@@ -188,6 +193,11 @@
   cursor: pointer;
 }
 
+.studio-workspace .studio-inspector {
+  min-block-size: 7rem;
+}
+
+.studio-table-settings .studio-form,
 .studio-settings .studio-form {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -242,7 +252,6 @@
 
 .studio-form input:not([type="checkbox"]),
 .studio-relationship input,
-.studio-json,
 .studio-preview textarea {
   width: 100%;
 }
@@ -389,15 +398,18 @@
   padding: 12px 14px;
 }
 
-.studio-preview textarea,
-.studio-json {
+.studio-preview textarea {
   display: block;
   font-family: monospace;
 }
 
-.studio-json {
-  width: calc(100% - 28px);
-  margin: 0 14px 14px;
+.studio-runtime-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-runtime-editor .form-error {
+  margin: 0;
 }
 
 .studio-mapping-results .data-grid {
@@ -416,6 +428,81 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.modal.studio-field-import {
+  width: 44rem;
+}
+
+.studio-field-import-content {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-field-import-content p {
+  margin: 0;
+}
+
+.studio-field-import textarea {
+  width: 100%;
+  min-height: 7rem;
+  resize: vertical;
+  font-family: monospace;
+}
+
+.studio-field-import-preview {
+  max-height: min(30vh, 15rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.studio-field-import-preview table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.studio-field-import-preview th,
+.studio-field-import-preview td {
+  padding: 5px 8px;
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-field-import-preview th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+
+.studio-field-import .modal-footer {
+  flex-wrap: wrap;
+}
+
+@media (min-width: 761px) and (min-height: 480px) {
+  .studio-view-design {
+    display: flex;
+    flex-direction: column;
+  }
+  .studio-designer {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+  .studio-design-sidebar {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  .studio-editor {
+    min-height: 0;
+    grid-template-rows: auto auto minmax(5rem, 1fr);
+  }
+  .studio-grid-scroll {
+    max-height: none;
+  }
 }
 
 @media (max-width: 760px) {

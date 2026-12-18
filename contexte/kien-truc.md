@@ -203,6 +203,12 @@ Controller Preview dựng bố cục từ buffer XML trong editor qua `xml.contr
 
 Dynamic Template Studio xác định loại từ thư mục. `templates/*.json` là SET và `templates/get/*.json` là GET. Manifest v1 tiếp tục lưu danh sách SET ở `templates` và dùng `getTemplates` cho danh sách GET nếu có. Loại là metadata của Studio. JSON runtime của từng template giữ cùng cấu trúc hiện có. Studio vẫn đọc sample cũ nhưng snapshot dùng để ghi metadata hoặc bản nháp bỏ nội dung sample.
 
+Khi mở thư mục thiếu manifest, [TemplateStudioTool](../src/LSCode.Infrastructure/TemplateStudioTool.cs) báo trạng thái riêng cho giao diện và chỉ gọi ghi manifest khi người dùng xác nhận tạo. [ProjectRepository](../src/DynamicTemplateStudio.Infrastructure/ProjectPersistence/ProjectRepository.cs) đưa file template đã xóa vào cùng giao dịch ghi manifest. Bản nháp ghi nhận các template được dò thấy nhưng đã bỏ khỏi phiên chỉnh sửa, để lần mở nháp sau không tự thêm chúng lại. File sample rời vẫn được giữ trên đĩa.
+
+[TemplateStudio](../src/LSCode.Web/src/features/TemplateStudio.tsx) gửi JSON mẫu và cấu hình bảng hiện tại đến [SampleInferenceService](../src/DynamicTemplateStudio.Infrastructure/JsonPath/SampleInferenceService.cs) để xem trước field. JSONPath của field bắt đầu từ mỗi bản ghi của bảng. Dữ liệu mẫu đã dán chỉ dùng trong hộp thoại, còn tên, kiểu và đường dẫn được ghi qua luồng lưu project. Kiểm thử WebView .NET ngày 18/12/2026 kiểm tra thư mục chưa có manifest, template trên đĩa, bản nháp và suy kiểu qua lời gọi bridge.
+
+Dữ liệu mẫu có thể chứa một đoạn thuộc tính JSON như `"data": [...]`. Studio suy ra nguồn cho mảng object cấp đầu tiên. Nếu có nhiều mảng, Studio dùng mảng khớp với From hiện tại hoặc yêu cầu chọn một nguồn. JSONPath trong field vẫn tính từ từng phần tử, ví dụ `$.Code`. [TemplateSerializer](../src/DynamicTemplateStudio.Infrastructure/Serialization/TemplateSerializer.cs) đọc JSON runtime của tab **JSON Preview** bằng cùng cơ chế dùng khi mở file template. Khi áp dụng, Studio giữ định danh và loại GET/SET của template đang chỉnh sửa, thay mã, phiên bản, Execute và cấu hình bảng theo JSON.
+
 ## Workspace Main, nguồn snippet và điều hướng bảng
 
 `ProjectConventions.ResolveMenuFile` ưu tiên đường dẫn chính xác dưới root/Main. Với link có thư mục ảo không tồn tại, nó fallback theo đúng tên file trong `Main`, giới hạn 1.000 kết quả và vẫn từ chối đoạn `..`; `project.controller` đưa file ASPX đã tìm thấy vào đầu danh sách để `ControllerExplorer` dựng node Main cùng source controller.

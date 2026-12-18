@@ -352,6 +352,20 @@ Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#intellisense-trong-editor-
 - [x] Studio chỉ vị trí lỗi lưu và cho nhảy đến chỗ sửa. Thuộc tính template ở dưới danh sách bảng. Chọn cả dòng field để mở thuộc tính phía trên lưới.
 - [x] Studio tự lưu sau khi ngừng nhập và vẫn cho sửa trong lúc ghi. Đổi tên cạnh tên bảng hoặc field và có ví dụ JSONPath trong ô From.
 
+## Bổ sung thao tác Dynamic Template Studio — 18/12/2026
+
+- [x] Xác định trạng thái thiếu manifest trong luồng Mở. Tạo an toàn trong thư mục đã chọn và đọc lại template có sẵn.
+- [x] Dùng lịch sử chỉnh sửa và cơ chế lưu project cho thao tác xóa. Kiểm tra file template trên đĩa, field có quan hệ và phiên mở lại từ bản nháp sau lỗi lưu.
+- [x] Dùng cùng quy tắc suy kiểu SQL cho nhập field từ JSON và đề xuất bảng từ dữ liệu mẫu. Hiển thị lỗi và kết quả xem trước trong màn Thiết kế.
+- [x] Chạy `--studio-kinds-regression` và `--studio-discovery-regression` bằng Chromium. Hai bộ .NET đạt 237 kiểm tra WebView và 169 kiểm tra Core. Build giao diện, publish Windows x64 vào `artifacts/publish-webview-staging` và chạy smoke đạt trực tiếp từ EXE staging với hồ sơ thử riêng.
+
+### Bố cục thuộc tính và nhập JSON hai chiều — 18/12/2026
+
+- [x] Chuyển thuộc tính bảng sang cột trái. Giữ vùng thuộc tính field và tách phần cuộn danh sách field ở bố cục hai cột.
+- [x] Đọc đoạn thuộc tính chứa mảng và xem trước From trước khi thêm field bằng đường dẫn theo từng bản ghi.
+- [x] Cho dán JSON runtime tại **JSON Preview**. Kiểm tra qua bộ đọc template, ánh xạ sang thiết kế, xác nhận thay cấu hình và ghi vào lịch sử chỉnh sửa.
+- [x] Chạy hai luồng hồi quy Studio trên Chromium, gồm kiểm tra vùng thuộc tính đứng yên khi cuộn và đổi từ JSON sang Thiết kế. Đạt 242 kiểm tra WebView, 169 kiểm tra Core và smoke trực tiếp trên EXE Windows staging.
+
 ## Nâng cấp QLYC — 27/11/2026
 
 Tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#nâng-cấp-qlyc--27112026). Khảo sát tĩnh `FcodeViewer/FCodeViewer/clsAction.cs` xác nhận điểm mở `frmQLCV`. Lớp triển khai nằm tại `fcontrol/fcontrol/frmQLCV.cs` trong cùng cây mã nguồn Fcode. Khi đổi dòng, form tải chi tiết từ `dbo.nbctdaumuc` theo `stt_rec` và ghép với `dbo.nbdsdaumuclt` theo `ma_daumuc`. LSCode triển khai phần xem đầu mục. Form Fcode còn có luồng chỉnh sửa và ghi theo quyền riêng.

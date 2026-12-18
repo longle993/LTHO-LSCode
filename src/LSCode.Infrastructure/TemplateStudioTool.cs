@@ -52,26 +52,18 @@ internal sealed class TemplateStudioTool
                 var next = new ProjectRepository(serializer);
                 if (method == "templateStudio.recover") await next.RecoverAsync(path);
                 ProjectDefinition project;
-                if (method == "templateStudio.create")
+                try
                 {
-                    project = new ProjectDefinition { ProjectName = new DirectoryInfo(path).Name };
-                    await next.ExportAsync(project, path);
-                    project = await next.OpenAsync(path, token);
+                    project = method == "templateStudio.create"
+                        ? await next.CreateAsync(path, token)
+                        : await next.OpenAsync(path, token);
                 }
-                else project = await next.OpenAsync(path, token);
-                var draftPath = ProjectRepository.SafePath(path, ".studio/draft.json");
-                var draft = File.Exists(draftPath)
-                    ? DocumentState.Restore(await File.ReadAllTextAsync(draftPath, token)) : null;
-                if (draft is not null)
+                catch (FileNotFoundException e) when (method == "templateStudio.open" &&
+                    string.Equals(e.FileName, ProjectRepository.SafePath(path, "project.json"), StringComparison.OrdinalIgnoreCase))
                 {
-                    foreach (var item in project.Templates)
-                    {
-                        var draftItem = draft.Templates.FirstOrDefault(candidate => candidate.Kind == item.Kind &&
-                            (candidate.Id == item.Id || SameTemplate(candidate, item)));
-                        if (draftItem is null && next.IsDiscovered(item)) draft.Templates.Add(item);
-                        else if (draftItem is not null && draftItem.SampleJson == "{}") draftItem.SampleJson = item.SampleJson;
-                    }
+                    return new { missingProject = true };
                 }
+                var draft = await next.ReadDraftAsync(path, project, token);
                 repository = next;
                 folder = path;
                 return new { project, draft, skippedTemplates = next.SkippedTemplates.ToArray() };
@@ -128,9 +120,39 @@ internal sealed class TemplateStudioTool
                 return await Task.Run(() => new SampleInferenceService().Infer(sample), token);
             }
 
+            if (method == "templateStudio.inferFields")
+            {
+                var sample = payload.GetProperty("sample").GetString() ?? "";
+                var table = payload.GetProperty("table").Deserialize<TableDefinition>(Json)
+                    ?? throw new ArgumentException("Chọn bảng để nhập field.");
+                try
+                {
+                    var (fields, skipped, from) = await Task.Run(() => new SampleInferenceService().InferFields(table, sample), token);
+                    return new { fields, skipped, from };
+                }
+                catch (JsonException e)
+                {
+                    throw new InvalidOperationException($"JSON không hợp lệ ở dòng {e.LineNumber + 1}. Kiểm tra cú pháp và thử lại.", e);
+                }
+            }
+
+            if (method == "templateStudio.importTemplate")
+            {
+                var json = payload.GetProperty("text").GetString() ?? "";
+                TemplateDefinition imported;
+                try { imported = serializer.Deserialize(json); }
+                catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or ArgumentException)
+                {
+                    throw new InvalidOperationException($"Không đọc được JSON template. {e.Message}", e);
+                }
+                var issues = TemplateValidator.Validate(imported, runtimeExport: true);
+                if (issues.Count > 0) throw new InvalidOperationException(issues[0].ToString());
+                return imported;
+            }
+
             if (method is "templateStudio.json" or "templateStudio.mapping" or "templateStudio.renameField"
                 or "templateStudio.renameTable" or "templateStudio.parent" or "templateStudio.synchronize"
-                or "templateStudio.copyFields" or "templateStudio.pasteFields")
+                or "templateStudio.copyFields" or "templateStudio.pasteFields" or "templateStudio.deleteFields")
             {
                 var template = payload.GetProperty("template").Deserialize<TemplateDefinition>(Json)
                     ?? throw new ArgumentException("Thiếu template.");
@@ -161,6 +183,10 @@ internal sealed class TemplateStudioTool
                         case "templateStudio.copyFields":
                             return FieldTransfer.Capture(payload.GetProperty("fields").EnumerateArray()
                                 .Select(index => table.Columns[index.GetInt32()]));
+                        case "templateStudio.deleteFields":
+                            GraphEditor.DeleteFields(template, table, payload.GetProperty("fields").EnumerateArray()
+                                .Select(index => table.Columns[index.GetInt32()]).ToHashSet());
+                            break;
                         case "templateStudio.pasteFields":
                             foreach (var field in FieldTransfer.Prepare(table, payload.GetProperty("text").GetString() ?? ""))
                                 table.Columns.Add(field);

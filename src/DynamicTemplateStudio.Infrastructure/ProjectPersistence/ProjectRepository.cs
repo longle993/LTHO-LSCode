@@ -18,7 +18,6 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
     private readonly List<string> skippedTemplates = [];
     private readonly HashSet<string> discoveredTemplates = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<string> SkippedTemplates => skippedTemplates;
-    public bool IsDiscovered(TemplateDefinition template) => discoveredTemplates.Contains(TemplatePath(template.Kind, template.TemplateCode));
 
     private static string TemplateDirectory(string kind) => kind == "get" ? "templates/get" : "templates";
     private static string TemplatePath(string kind, string code) => TemplateDirectory(kind) + "/" + code + ".json";
@@ -148,6 +147,39 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
         fingerprints[manifestPath] = Hash(manifestText);
         return project;
     }
+
+    public async Task<ProjectDefinition> CreateAsync(string folder, CancellationToken cancellation)
+    {
+        if (File.Exists(SafePath(folder, ".studio/transaction.json")))
+            throw new IOException("Khôi phục lượt lưu bị gián đoạn trước khi mở project.");
+        var manifestPath = SafePath(folder, "project.json");
+        var manifest = JsonSerializer.Serialize(new { projectName = new DirectoryInfo(folder).Name, schemaVersion = 1, templates = Array.Empty<string>() });
+        await AtomicWriteAsync(manifestPath, manifest, cancellation, replaceExisting: false);
+        return await OpenAsync(folder, cancellation);
+    }
+
+    public async Task<ProjectDefinition?> ReadDraftAsync(string folder, ProjectDefinition project, CancellationToken cancellation)
+    {
+        var path = SafePath(folder, ".studio/draft.json");
+        if (!File.Exists(path)) return null;
+        var text = await File.ReadAllTextAsync(path, cancellation);
+        var draft = DocumentState.Restore(text);
+        var omitted = JsonNode.Parse(text)?["OmittedDiscoveredTemplates"]?.Deserialize<string[]>() ?? [];
+        foreach (var template in project.Templates)
+        {
+            var item = draft.Templates.FirstOrDefault(candidate => candidate.Kind == template.Kind &&
+                (candidate.Id == template.Id || SameTemplate(candidate, template)));
+            if (item is not null)
+            {
+                if (item.SampleJson == "{}") item.SampleJson = template.SampleJson;
+                continue;
+            }
+            var relative = TemplatePath(template.Kind, template.TemplateCode);
+            if (discoveredTemplates.Contains(relative) && !omitted.Contains(relative, StringComparer.OrdinalIgnoreCase))
+                draft.Templates.Add(template);
+        }
+        return draft;
+    }
     public async Task<bool> SaveAsync(ProjectDefinition project, string folder, CancellationToken cancellation = default)
         => (await SaveWithDiagnosticsAsync(project, folder, cancellation)).Count == 0;
 
@@ -174,7 +206,16 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
                 .Select(issue => (TemplateIndex: entry.Index, Issue: issue))).ToList();
             if (errors.Count > 0)
             {
-                await AtomicWriteAsync(SafePath(folder, ".studio/draft.json"), DocumentState.CaptureForStorage(project), cancellation);
+                var retainedPaths = project.Templates.Select(t => TemplatePath(t.Kind, t.TemplateCode)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var omitted = discoveredTemplates.Where(path => !retainedPaths.Contains(path)).ToArray();
+                var draftText = DocumentState.CaptureForStorage(project);
+                if (omitted.Length > 0)
+                {
+                    var document = JsonNode.Parse(draftText)!.AsObject();
+                    document["OmittedDiscoveredTemplates"] = JsonSerializer.SerializeToNode(omitted);
+                    draftText = document.ToJsonString(new() { WriteIndented = true });
+                }
+                await AtomicWriteAsync(SafePath(folder, ".studio/draft.json"), draftText, cancellation);
                 var initialManifest = SafePath(folder, "project.json");
                 if (!File.Exists(initialManifest))
                 {
@@ -275,7 +316,7 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
             project.Templates.Select(t => TemplatePath(t.Kind, t.TemplateCode)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != project.Templates.Count)
             throw new InvalidOperationException("Template codes must be unique safe filenames within each type.");
     }
-    public static async Task AtomicWriteAsync(string path, string text, CancellationToken cancellation = default)
+    public static async Task AtomicWriteAsync(string path, string text, CancellationToken cancellation = default, bool replaceExisting = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -285,7 +326,7 @@ public sealed class ProjectRepository(ITemplateSerializer serializer)
             {
                 var bytes = Encoding.UTF8.GetBytes(text); await stream.WriteAsync(bytes, cancellation); stream.Flush(true);
             }
-            if (File.Exists(path)) File.Replace(temp, path, null); else File.Move(temp, path);
+            if (replaceExisting && File.Exists(path)) File.Replace(temp, path, null); else File.Move(temp, path);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
