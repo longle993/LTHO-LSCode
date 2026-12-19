@@ -27,6 +27,26 @@ Thứ tự triển khai là SQL-1 → SQL-2 → SQL-3. Bố cục A đã đượ
 - [x] Tích hợp tab công cụ, hai khung nhập và chế độ kết quả trong cùng vùng. Giữ nội dung khi chuyển tab và khi quay lại sửa.
 - [x] Kiểm tra tab So sánh trên Chromium với văn bản mẫu ở giao diện sáng và tối. Bao phủ sửa, thêm, xóa, khung trống, hai bên giống nhau, chọn tệp và chuyển tab. Chạy lại hồi quy SQL Profiler.
 - [x] Build và publish đè staging, đối chiếu các tệp giao diện đã publish và hash cấu hình tại chỗ. EXE staging đạt 14 mục kiểm tra smoke Windows.
+## Sửa dữ liệu và tra định nghĩa SQL
+
+- [x] Kiểm tra bằng Playwright luồng gõ và tự lưu ở bảng mẫu có khóa duy nhất, Ctrl+Alt+D đồng bộ App/Sys, Ctrl + chuột trái mở định nghĩa từ SQL và tìm khai báo trong XML.
+- [x] Build và publish Windows staging.
+- [ ] Đối chiếu khóa định danh, dữ liệu xem trước và quyền cập nhật của `userinfo2` trên Sys thực tế khi được giao kiểm tra trực tiếp.
+
+## Kiểm thử và bàn giao Sub-Main
+
+Phạm vi là các thay đổi giao diện và thao tác trên bản `3e7a3f3`, dùng bản Windows staging để nghiệm thu.
+
+| Hạng mục | Tiêu chí nghiệm thu |
+| --- | --- |
+| Cây file | Bật và tắt **Ẩn .f** trong tab File. Sau khi lấy source vào dự án đang mở, cây hiện file mới và tab Tìm kiếm cập nhật kết quả nếu đang sử dụng. |
+| Trình soạn thảo | Chuyển nhóm chọn và focus file đầu tiên. Ctrl+D nhân dòng trong editor và Ctrl+Z hoàn tác. Ctrl+D trong bảng dữ liệu vẫn thêm key vào SQL Data. |
+| Bảng lệnh | Tìm từng mục Cài đặt. Chọn gợi ý mở đúng mục, gồm **Phím tắt**, **Trình soạn thảo** và **Cập nhật**. |
+| Thanh tiêu đề | Các nút sát mép phải, vùng bấm rộng và icon đổi theo trạng thái phóng to hoặc khôi phục. Danh sách ĐVCS chỉ hiện các đơn vị thực tế và chọn sẵn đơn vị đầu tiên. |
+
+- [x] Build và publish bản staging. Đã kiểm tra tự động bộ lọc .f, Ctrl+D trong editor và điều hướng tới sáu mục Cài đặt.
+- [ ] Nghiệm thu luồng chuyển nhóm, cửa sổ Windows và sao chép source trên dự án thử được cấp quyền. Ghi kết quả và lỗi tái hiện.
+- [ ] Sửa lỗi nghiệm thu nếu có, kiểm tra lại và push lên `Sub-Main`. Chỉ thực hiện merge liên quan đến `main` khi người dùng yêu cầu rõ.
 
 ## Bộ chọn đơn vị và nút cửa sổ
 

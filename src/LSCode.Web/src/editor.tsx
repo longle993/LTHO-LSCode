@@ -526,6 +526,7 @@ export function CodeEditor({
   onChange,
   onMount,
   onCursor,
+  onRoutineClick,
   readOnly = false,
   onDiagnostics,
   viewId = "primary",
@@ -543,11 +544,12 @@ export function CodeEditor({
   onChange: () => void;
   onMount: (e: EditorHandle) => void;
   onCursor: (s: string) => void;
+  onRoutineClick?: (name: string, line: number, editor: EditorHandle) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     instance = useRef<EditorHandle>();
-  const callbacks = useRef({ onChange, onMount, onCursor, onDiagnostics });
-  callbacks.current = { onChange, onMount, onCursor, onDiagnostics };
+  const callbacks = useRef({ onChange, onMount, onCursor, onDiagnostics, onRoutineClick });
+  callbacks.current = { onChange, onMount, onCursor, onDiagnostics, onRoutineClick };
   useEffect(() => {
     const editor = monaco.editor.create(host.current!, {
       readOnly,
@@ -650,6 +652,66 @@ export function CodeEditor({
           monaco.editor.getModelMarkers({ resource: model.uri }).map(toDiagnostic),
         );
     });
+    const routineDecoration = editor.createDecorationsCollection();
+    let hoveredTarget: monaco.editor.IMouseTarget | undefined;
+    let paintedRoutine = "";
+    const routineAt = (target: monaco.editor.IMouseTarget) => {
+      if (target.type !== monaco.editor.MouseTargetType.CONTENT_TEXT) return;
+      const position = target.position;
+      const model = editor.getModel();
+      if (!position || !model || !callbacks.current.onRoutineClick || !["sql", xmlLanguage].includes(model.getLanguageId())) return;
+      const line = model.getLineContent(position.lineNumber);
+      const identifiers = line.matchAll(/(?:\[[^\]\r\n]+\]|[\p{L}_#$][\p{L}\p{N}_#$]*)(?:\s*\.\s*(?:\[[^\]\r\n]+\]|[\p{L}_#$][\p{L}\p{N}_#$]*)){0,2}/gu);
+      for (const match of identifiers) {
+        const start = match.index ?? 0;
+        if (position.column - 1 < start || position.column - 1 >= start + match[0].length) continue;
+        const before = line.slice(0, start);
+        const after = line.slice(start + match[0].length);
+        const callable = !/^\s*--/.test(line) && (
+          /^\s*\(/.test(after) ||
+          model.getLanguageId() === "sql" && /\b(?:from|join|into|update|table)\s+$/i.test(before) ||
+          /\b(?:exec(?:ute)?\s+(?:@\w+\s*=\s*)?|function\s+|proc(?:edure)?\s+)$/i.test(before)
+        );
+        return {
+          name: match[0], callable,
+          range: new monaco.Range(position.lineNumber, start + 1, position.lineNumber, start + match[0].length + 1),
+        };
+      }
+    };
+    const paintRoutineLink = (event: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey">) => {
+      const hit = hoveredTarget && event.ctrlKey && !event.altKey && !event.shiftKey ? routineAt(hoveredTarget) : undefined;
+      const model = editor.getModel();
+      if (!hit?.callable || !model) {
+        paintedRoutine = "";
+        routineDecoration.clear();
+        return;
+      }
+      const key = model.getVersionId() + ":" + hit.range.toString();
+      if (paintedRoutine === key) return;
+      paintedRoutine = key;
+      routineDecoration.set([{ range: hit.range, options: { inlineClassName: "editor-routine-link" } }]);
+    };
+    const clearRoutineLink = () => {
+      hoveredTarget = undefined;
+      paintedRoutine = "";
+      routineDecoration.clear();
+    };
+    const routineMove = editor.onMouseMove(event => {
+      hoveredTarget = event.target;
+      paintRoutineLink(event.event);
+    });
+    const routineLeave = editor.onMouseLeave(clearRoutineLink);
+    const routineModel = editor.onDidChangeModel(clearRoutineLink);
+    window.addEventListener("keydown", paintRoutineLink);
+    window.addEventListener("keyup", paintRoutineLink);
+    window.addEventListener("blur", clearRoutineLink);
+    const routineClick = editor.onMouseDown(event => {
+      if (!event.event.leftButton || !event.event.ctrlKey || event.event.altKey || event.event.shiftKey) return;
+      const hit = routineAt(event.target);
+      if (!hit) return;
+      event.event.preventDefault();
+      callbacks.current.onRoutineClick?.(hit.name, hit.range.startLineNumber, editor);
+    });
     const keys = editor.onKeyDown((e) => {
       if (e.keyCode !== monaco.KeyCode.Tab || e.altKey || e.ctrlKey || e.metaKey) return;
       // Monaco accepts visible suggestions before the ERP placeholder navigation.
@@ -687,6 +749,14 @@ export function CodeEditor({
       modelChange.dispose();
       markers.dispose();
       keys.dispose();
+      routineClick.dispose();
+      routineMove.dispose();
+      routineLeave.dispose();
+      routineModel.dispose();
+      routineDecoration.clear();
+      window.removeEventListener("keydown", paintRoutineLink);
+      window.removeEventListener("keyup", paintRoutineLink);
+      window.removeEventListener("blur", clearRoutineLink);
       clearWidthHint();
       editor.removeContentWidget(widthHintWidget);
       const model = editor.getModel(),

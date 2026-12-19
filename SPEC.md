@@ -25,6 +25,12 @@ Danh sách lọc theo ngày duyệt, người xử lý và nhiều mã trạng t
 - Hai khung nhập đặt cạnh nhau, có số dòng, hỗ trợ dán trực tiếp hoặc chọn tệp riêng từng bên. Đường dẫn tệp có thể nhập trực tiếp.
 - Nút So sánh hoặc Ctrl+E dùng lại vùng hai khung để hiển thị khác biệt. Thanh cuối hiện tổng số dòng khác biệt và số dòng sửa, thêm, xóa. Sửa nội dung quay về hai khung nhập với văn bản đã có.
 - Tiếp tục hỗ trợ chế độ so sánh thư mục trong tab công cụ.
+## Sửa dữ liệu và tra định nghĩa SQL
+
+- Trong bảng dữ liệu, chọn ô rồi gõ để sửa. Tùy chọn tự lưu ghi thay đổi của dòng hiện có khi rời ô. Dòng mới vẫn được lưu thủ công.
+- Cập nhật dòng yêu cầu đủ cột khóa chính hoặc khóa duy nhất phù hợp trong kết quả.
+- Ctrl + chuột trái trong SQL hoặc XML đưa con trỏ tới khai báo trong file, hoặc mở định nghĩa tìm được ở tab riêng.
+- Ctrl+Alt+D chuyển App hoặc Sys đồng thời ở khung DB và công cụ đang dùng.
 
 ## Bộ chọn đơn vị và nút cửa sổ
 

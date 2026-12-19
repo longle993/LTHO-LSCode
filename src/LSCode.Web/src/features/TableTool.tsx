@@ -49,6 +49,7 @@ function normalizeMetadata(value: unknown): TableColumn[] {
       sqlType: item.sqlType,
       key: typeof item.key === "string" ? item.key : "",
       primaryKey: item.primaryKey === true,
+      writeKey: typeof item.writeKey === "boolean" ? item.writeKey : undefined,
       nullable: item.nullable !== false,
       identity: item.identity === true,
       computed: item.computed === true,
@@ -238,7 +239,7 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
 }) {
   const [input, setInput] = useState(initialTable ?? ""), [where, setWhere] = useState(""), [orderBy, setOrderBy] = useState(""),
     [columns, setColumns] = useState("*"),
-    [readonly, setReadonly] = useState(false), [selectedColumns, setSelectedColumns] = useState<string[]>([]),
+    [readonly, setReadonly] = useState(false), [autoSaveCells, setAutoSaveCells] = useState(false), [selectedColumns, setSelectedColumns] = useState<string[]>([]),
     [columnSearch, setColumnSearch] = useState(""), [filterField, setFilterField] = useState(""),
     [filterOperator, setFilterOperator] = useState("LIKE"), [filterValue, setFilterValue] = useState(""),
     [catalog, setCatalog] = useState<{ targetId: string; tables: TableName[] }>(),
@@ -687,9 +688,9 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
       if (rowIndex >= 0) {
         const original = currentPreview.data.rows[rowIndex];
         if (!original) return [];
-        const primary = currentMetadata.filter((column) => column.primaryKey);
+        const primary = currentMetadata.filter((column) => column.writeKey ?? column.primaryKey);
         if (!primary.length || primary.some((column) => !visibleColumns.some((name) => name.toLowerCase() === column.name.toLowerCase())))
-          throw new Error("Bảng không có đủ khóa chính trong kết quả để cập nhật dòng.");
+          throw new Error("Bảng không có đủ cột khóa định danh trong kết quả để cập nhật dòng.");
         const changes = visibleColumns.map((column, index) => ({
           column,
           value: values[index] ?? null,
@@ -728,9 +729,9 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
   async function deleteRows(rowIndexes: number[]) {
     if (readonly || !currentPreview || currentPreview.shortenedText || !currentMetadata || !name || !targetId || !rowIndexes.length) return;
     const visibleColumns = currentPreview.data.columns;
-    const primary = currentMetadata.filter((column) => column.primaryKey);
+    const primary = currentMetadata.filter((column) => column.writeKey ?? column.primaryKey);
     if (!primary.length || primary.some((column) => !visibleColumns.some((name) => name.toLowerCase() === column.name.toLowerCase()))) {
-      setDataError("Bảng không có đủ khóa chính trong kết quả để xóa dòng.");
+      setDataError("Bảng không có đủ cột khóa định danh trong kết quả để xóa dòng.");
       return;
     }
     const confirmed = await new Promise<boolean>((resolve) => setDeleteRequest({
@@ -810,7 +811,7 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
     { output: "open", label: "Mở thành tab SQL" },
   ];
   const toolbarControls = <div className="table-toolbar-controls">
-    {targets.length > 0 && <Select floating label="Cơ sở dữ liệu" value={targetId ?? ""} disabled={task.busy || !!drop}
+    {targets.length > 0 && <Select floating label="Cơ sở dữ liệu" value={targetId ?? ""} disabled={task.busy || pageDirty || !!drop}
       onContextMenu={(event) => {
         if (!target) return;
         event.preventDefault();
@@ -854,7 +855,7 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
       : <Button onClick={onConnect}>Kết nối SQL</Button>}
   </div>;
   return (
-    <div className="table-inspection flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden p-3"
+    <div data-db-switch-blocked={pageDirty || task.busy || previewPending || undefined} className="table-inspection flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden p-3"
       onKeyDown={event => {
         if (visible && !event.defaultPrevented && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "g") {
           event.preventDefault();
@@ -887,6 +888,10 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
             onChange={setInput} onChoose={chooseTable} disabled={task.busy} focus={visible} className="table-query-from"
             onSubmit={runRead} />
           <label className="table-readonly"><input type="checkbox" checked={readonly} onChange={(event) => setReadonly(event.target.checked)} /> Readonly</label>
+          <label className="table-readonly" title="Tự lưu dòng hiện có khi rời ô. Dòng mới vẫn lưu thủ công.">
+            <input type="checkbox" checked={autoSaveCells} disabled={readonly || currentPreview?.shortenedText}
+              onChange={event => setAutoSaveCells(event.target.checked)} /> Tự lưu khi chuyển ô
+          </label>
           <div className="table-query-actions">
             <Button variant="primary" className="table-run-button" disabled={!canRead && !(connecting && name)} onClick={runRead} title="F5">
               <Play size={14} />Chạy
@@ -966,7 +971,7 @@ export function TableTool({ scope, target, targets, projectConnection, initialTa
             sortColumn={activeHeaderSort?.column}
             sortDirection={activeHeaderSort?.direction}
             onSort={sortByColumn}
-            table={currentPreview.data} metadata={currentMetadata} readonly={readonly || currentPreview.shortenedText} busy={task.busy || previewPending} onCommit={commitRows}
+            table={currentPreview.data} metadata={currentMetadata} autoSave={autoSaveCells} readonly={readonly || currentPreview.shortenedText} busy={task.busy || previewPending} onCommit={commitRows}
             onDelete={deleteRows}
             emptyMessage={filterField && (filterOperator === "IS NULL" || filterOperator === "IS NOT NULL" || filterValue.trim())
               ? "Không tìm thấy dữ liệu phù hợp."

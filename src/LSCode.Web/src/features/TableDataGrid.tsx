@@ -9,6 +9,7 @@ export type TableColumn = {
   sqlType: string;
   key: string;
   primaryKey: boolean;
+  writeKey?: boolean;
   nullable: boolean;
   identity: boolean;
   computed: boolean;
@@ -37,6 +38,7 @@ export function TableDataGrid({
   metadata,
   readonly,
   busy,
+  autoSave = false,
   onCommit,
   onDelete,
   saveSlot,
@@ -54,6 +56,7 @@ export function TableDataGrid({
   metadata: TableColumn[];
   readonly: boolean;
   busy: boolean;
+  autoSave?: boolean;
   onCommit: (rows: [number, (string | null)[]][]) => Promise<{ saved: true } | { saved: false; row: number } | undefined>;
   onDelete: (rows: number[]) => Promise<void>;
   saveSlot: HTMLSpanElement | null;
@@ -82,6 +85,7 @@ export function TableDataGrid({
   const [viewport, setViewport] = useState({ top: 0, height: 320 });
   const gridId = useId();
   const saving = useRef(false);
+  const keepSelectionAfterSave = useRef(false);
   const [conflict, setConflict] = useState<number>();
   const [editStart, setEditStart] = useState<string | null>();
   const dragging = useRef(false);
@@ -97,10 +101,13 @@ export function TableDataGrid({
   };
   useLayoutEffect(() => {
     setDrafts({});
-    setSelection(undefined);
+    if (!keepSelectionAfterSave.current) {
+      setSelection(undefined);
+      if (grid.current) grid.current.scrollTop = 0;
+    }
+    keepSelectionAfterSave.current = false;
     setEditing(undefined);
     setConflict(undefined);
-    if (grid.current) grid.current.scrollTop = 0;
     measure();
   }, [table]);
   useLayoutEffect(() => {
@@ -199,9 +206,9 @@ export function TableDataGrid({
     });
     requestAnimationFrame(() => grid.current?.focus({ preventScroll: true }));
   }, [focusColumn?.sequence]);
-  const keyVisible = safeMetadata.filter((column) => column.primaryKey)
+  const keyVisible = safeMetadata.filter((column) => column.writeKey ?? column.primaryKey)
     .every((column) => safeColumns.some((name) => name.toLowerCase() === column.name.toLowerCase()));
-  const canUpdate = keyVisible && safeMetadata.some((column) => column.primaryKey);
+  const canUpdate = keyVisible && safeMetadata.some((column) => column.writeKey ?? column.primaryKey);
   const valueAt = (row: number, column: number) => {
     const draft = drafts[String(row)];
     if (draft) return draft[column] ?? "";
@@ -224,14 +231,19 @@ export function TableDataGrid({
     onPendingChange(dirty);
     return () => onPendingChange(false);
   }, [dirty, onPendingChange]);
-  async function save() {
+  async function save(keepSelection = false) {
     if (readonly || busy || saving.current || !pending.length) return;
     saving.current = true;
+    keepSelectionAfterSave.current = keepSelection;
     setEditing(undefined);
     setConflict(undefined);
+    let saved = false;
     try {
       const result = await onCommit(pending.map(([index, values]) => [Number(index), values]));
-      if (result?.saved) setDrafts({});
+      if (result?.saved) {
+        saved = true;
+        setDrafts({});
+      }
       else if (result?.saved === false) {
         setConflict(result.row);
         setDrafts(old => {
@@ -244,15 +256,16 @@ export function TableDataGrid({
         });
       }
     } finally {
+      if (!saved) keepSelectionAfterSave.current = false;
       saving.current = false;
     }
   }
-  function beginEdit(row: number, column: number) {
+  function beginEdit(row: number, column: number, typed?: string) {
     const metadata = columns[column];
     if (readonly || busy || !canUpdate || !metadata?.writable) return;
     setEditStart((drafts[row] ?? safeRows[row])[column]);
     setEditing({ row, column });
-    requestAnimationFrame(() => grid.current?.querySelector<HTMLInputElement>(`[data-edit-cell="${row}:${column}"]`)?.focus());
+    if (typed !== undefined) edit(row, column, typed);
   }
   const range = (start: number, end: number) =>
     `:nth-child(n+${Math.min(start, end)}):nth-child(-n+${Math.max(start, end)})`;
@@ -329,16 +342,32 @@ export function TableDataGrid({
                     old && (old.endRow !== rowIndex || (old.kind === "cell" && old.endColumn !== columnIndex))
                       ? { ...old, endRow: rowIndex, endColumn: columnIndex } : old)}
                   onDoubleClick={() => beginEdit(rowIndex, columnIndex)}>
-                  {isEditing ? <input data-edit-cell={`${rowIndex}:${columnIndex}`}
+                  {isEditing ? <input autoFocus data-edit-cell={`${rowIndex}:${columnIndex}`}
                     aria-label={`${safeColumns[columnIndex]} dòng ${rowOffset + rowIndex + 1}`}
                     value={value ?? ""} disabled={busy || readonly}
                     onChange={event => edit(rowIndex, columnIndex, event.target.value)}
-                    onBlur={() => setEditing(undefined)}
-                    onKeyDown={event => {
-                      if (event.key !== "Enter" && event.key !== "Escape") return;
-                      event.preventDefault();
-                      if (event.key === "Escape") edit(rowIndex, columnIndex, editStart ?? null);
+                    onBlur={() => {
                       setEditing(undefined);
+                      if (autoSave && !drafts["-1"]) void save(true);
+                    }}
+                    onKeyDown={event => {
+                      if (!["Enter", "Escape", "Tab"].includes(event.key)) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (event.key === "Tab") {
+                        const index = rowIndex * safeColumns.length + columnIndex + (event.shiftKey ? -1 : 1);
+                        const next = Math.max(0, Math.min(index, safeRows.length * safeColumns.length - 1));
+                        const row = Math.floor(next / safeColumns.length);
+                        const column = next % safeColumns.length;
+                        keyboardScroll.current = true;
+                        setSelection({ row, column, endRow: row, endColumn: column, kind: "cell" });
+                      }
+                      if (event.key === "Escape") {
+                        edit(rowIndex, columnIndex, editStart ?? null);
+                        setEditing(undefined);
+                      } else if (autoSave && !drafts["-1"]) {
+                        void save(true);
+                      } else setEditing(undefined);
                       grid.current?.focus({ preventScroll: true });
                     }} /> : value == null ? <span className="muted">NULL</span> : displayCell(value.length > 480 ? value.slice(0, 480) + "…" : value, column)}
                 </td>;
@@ -346,7 +375,7 @@ export function TableDataGrid({
             </tr>;
           })}
           {last < safeRows.length && <tr className="table-grid-spacer" aria-hidden><td colSpan={safeColumns.length + 1} style={{ height: (safeRows.length - last) * rowHeight }} /></tr>}
-        </tbody>, [table, metadata, readonly, busy, drafts, editing, editStart, conflict, first, last, rowOffset]);
+        </tbody>, [table, metadata, readonly, busy, drafts, editing, editStart, conflict, first, last, rowOffset, autoSave, onCommit]);
   return (
     <div ref={grid} id={gridId} className="table-data-grid data-grid data-grid-range" tabIndex={0}
       aria-label="Dữ liệu bảng · Chọn ô và dùng phím mũi tên để di chuyển, nhấp đúp để sửa, Ctrl+C sao chép, F8 xóa dòng"
@@ -363,6 +392,13 @@ export function TableDataGrid({
           return;
         }
         if (event.target instanceof HTMLInputElement) return;
+        if (selection?.kind === "cell" && event.key.length === 1 &&
+            !event.ctrlKey && !event.metaKey && !event.altKey && canUpdate && !readonly && !busy &&
+            columns[selection.endColumn]?.writable) {
+          event.preventDefault();
+          beginEdit(selection.endRow, selection.endColumn, event.key);
+          return;
+        }
         if (event.key === "F8" && selection && safeRows.length) {
           event.preventDefault();
           const first = selection.kind === "column" ? 0 : Math.min(selection.row, selection.endRow);
@@ -410,7 +446,7 @@ export function TableDataGrid({
       {copyError && <span className="table-grid-warning" role="alert">{copyError}</span>}
       {!readonly && !canUpdate && safeRows.length > 0 && (
         <p className="table-grid-warning" role="status">
-          Bảng không có đủ khóa chính trong kết quả hiện tại; chỉ có thể thêm dòng mới.
+          Bảng không có đủ cột khóa định danh trong kết quả hiện tại; chỉ có thể thêm dòng mới.
         </p>
       )}
       <table style={{ width: 52 + widths.reduce((sum, width) => sum + width, 0) }}>

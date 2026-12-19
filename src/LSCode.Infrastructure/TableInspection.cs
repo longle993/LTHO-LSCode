@@ -219,6 +219,26 @@ internal static class TableInspection
         public override void Write(char value) => Write(new ReadOnlySpan<char>(in value));
     }
 
+    private const string EditableKeySql = """
+        SELECT c.name FROM sys.index_columns ic
+        JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
+        WHERE ic.object_id=OBJECT_ID(@object) AND ic.key_ordinal>0 AND ic.index_id=(
+            SELECT TOP (1) i.index_id FROM sys.indexes i
+            WHERE i.object_id=OBJECT_ID(@object) AND i.is_unique=1 AND i.has_filter=0
+                AND i.is_disabled=0 AND i.is_hypothetical=0
+                AND NOT EXISTS (
+                    SELECT 1 FROM sys.index_columns k JOIN sys.columns col
+                    ON col.object_id=k.object_id AND col.column_id=k.column_id
+                    WHERE k.object_id=i.object_id AND k.index_id=i.index_id AND k.key_ordinal>0 AND col.is_nullable=1)
+            ORDER BY i.is_primary_key DESC, i.index_id)
+        """;
+
+    private static async Task<HashSet<string>> EditableKeyAsync(SqlTarget target, string qualified, CancellationToken ct)
+    {
+        var key = await ProjectDatabase.ReadAsync(target, EditableKeySql, ct, new SqlParameter("@object", qualified)).ConfigureAwait(false);
+        return key.Rows.Cast<DataRow>().Select(row => (string)row[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
     public static async Task<object[]> MetadataAsync(SqlTarget target, string qualified, CancellationToken ct)
     {
         var columns = await TableDefinition.ColumnsAsync(target, qualified, ct).ConfigureAwait(false);
@@ -237,6 +257,7 @@ internal static class TableInspection
             WHERE fk.parent_object_id=OBJECT_ID(@object)
             ORDER BY name, kind, key_name
             """, ct, new SqlParameter("@object", qualified)).ConfigureAwait(false);
+        var editableKey = await EditableKeyAsync(target, qualified, ct).ConfigureAwait(false);
         var byColumn = keys.Rows.Cast<DataRow>().ToLookup(r => Convert.ToString(r[0]) ?? "", StringComparer.OrdinalIgnoreCase);
         return columns.Rows.Cast<DataRow>().Select(row =>
         {
@@ -250,6 +271,7 @@ internal static class TableInspection
                 name,
                 sqlType = TableDefinition.TypeSql(row),
                 key = string.Join(", ", byColumn[name].Select(k => k[1] + " · " + k[2])),
+                writeKey = editableKey.Contains(name),
                 primaryKey = byColumn[name].Any(k => Convert.ToBoolean(k[3], CultureInfo.InvariantCulture)),
                 nullable = Convert.ToBoolean(row["is_nullable"], CultureInfo.InvariantCulture),
                 identity,
@@ -288,13 +310,7 @@ internal static class TableInspection
     public static async Task<int?> WriteBatchAsync(SqlTarget target, string qualified, GridWrite[] rows, CancellationToken ct)
     {
         var metadata = await TableDefinition.ColumnsAsync(target, qualified, ct).ConfigureAwait(false);
-        var primary = await ProjectDatabase.ReadAsync(target, """
-            SELECT c.name FROM sys.indexes i
-            JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
-            JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
-            WHERE i.object_id=OBJECT_ID(@object) AND i.is_primary_key=1 AND ic.key_ordinal>0
-            """, ct, new SqlParameter("@object", qualified)).ConfigureAwait(false);
-        var primaryNames = primary.Rows.Cast<DataRow>().Select(row => (string)row[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var editableKey = await EditableKeyAsync(target, qualified, ct).ConfigureAwait(false);
         await using var connection = new SqlConnection(target.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -303,8 +319,8 @@ internal static class TableInspection
             var row = rows[index];
             if (row.Mode is not ("update" or "insert" or "delete"))
                 throw new ArgumentException("Chế độ ghi không hợp lệ.");
-            if ((row.Mode is "update" or "delete") && (primaryNames.Count == 0 || !primaryNames.SetEquals(row.KeyColumns)))
-                throw new ArgumentException("Cần đủ các cột khóa chính để cập nhật hoặc xóa dòng.");
+            if ((row.Mode is "update" or "delete") && (editableKey.Count == 0 || !editableKey.SetEquals(row.KeyColumns)))
+                throw new ArgumentException("Cần đủ các cột khóa chính hoặc khóa duy nhất an toàn để cập nhật hoặc xóa dòng.");
             try
             {
                 var count = await WriteAsync(target, qualified, row.Mode, row.Columns, row.Values,

@@ -160,6 +160,53 @@ function unionControllerFiles(first: string[], second: string[]) {
 }
 const controllerLabel = (group: ControllerGroup) =>
   `${group.menuName ? group.menuName + " (" : ""}${(group.file || group.link).split(/[\\/]/).at(-1)?.replace(/\.[^.]+$/, "") ?? group.link}${group.menuName ? ")" : ""}`;
+function findLocalSqlTable(text: string, name: string, referenceOffset: number) {
+  const identifier = String.raw`(?:\[(?:[^\]]|\]\])+\]|[\p{L}_#$][\p{L}\p{N}_#$]*)`;
+  const tableName = String.raw`${identifier}(?:\s*\.\s*${identifier}){0,2}`;
+  const tokens = new RegExp(
+    String.raw`--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\bCREATE\s+TABLE\s+(?<created>${tableName})|\bINTO\s+(?<inserted>${tableName})|\b(?<keyword>SELECT|INSERT|UPDATE|DELETE|MERGE|FROM|GO)\b|;`, "giu");
+  const normalize = (value: string) => [...value.matchAll(new RegExp(identifier, "gu"))]
+    .map(part => part[0].replace(/^\[|\]$/g, "").replaceAll("]]", "]").toLowerCase()).join(".");
+  const wanted = normalize(name);
+  let inSelect = false;
+  let best: { name: string; offset: number } | undefined;
+  for (const token of text.matchAll(tokens)) {
+    const table = token.groups?.created ?? (inSelect ? token.groups?.inserted : undefined);
+    if (table && normalize(table) === wanted) {
+      const offset = token.index + token[0].lastIndexOf(table);
+      if (!best || offset <= referenceOffset) best = { name: table, offset };
+    }
+    if (token.groups?.keyword || token.groups?.inserted || token.groups?.created || token[0] === ";") {
+      inSelect = token.groups?.keyword?.toUpperCase() === "SELECT";
+    }
+  }
+  return best;
+}
+
+function focusDefinition(instance: EditorHandle, lineNumber: number, startColumn: number, name: string) {
+  const line = instance.getModel()?.getLineContent(lineNumber) ?? "";
+  const offset = line.toLocaleLowerCase().indexOf(name.toLocaleLowerCase(), startColumn - 1);
+  if (offset >= 0) startColumn = offset + 1;
+  const endColumn = startColumn + (offset >= 0 ? name.length : 0);
+  instance.setPosition({ lineNumber, column: endColumn });
+  instance.revealLineInCenter(lineNumber);
+  instance.focus();
+  if (offset < 0) return;
+  const highlight = instance.createDecorationsCollection([{
+    range: { startLineNumber: lineNumber, startColumn, endLineNumber: lineNumber, endColumn },
+    options: { inlineClassName: "editor-definition-match" },
+  }]);
+  const clear = () => {
+    highlight.clear();
+    cursor.dispose();
+    model.dispose();
+    disposal.dispose();
+  };
+  const cursor = instance.onDidChangeCursorPosition(clear);
+  const model = instance.onDidChangeModel(clear);
+  const disposal = instance.onDidDispose(clear);
+}
+
 function controllerForPath(path: string | null, groups: ControllerGroup[], ungrouped: Set<string>) {
   if (!path) return undefined;
   const key = diagnosticPathKey(path);
@@ -613,7 +660,7 @@ export default function App({
   }, [peeks.length > 0]);
   const scriptToFocus = useRef<string>();
   const groupFileToFocus = useRef<{ id: string; pane: number }>();
-  const pendingEditorJump = useRef<{ id: string; lineNumber: number; column: number }>();
+  const pendingEditorJump = useRef<{ id: string; lineNumber: number; column: number; routineName?: string }>();
   const editor = useRef<EditorHandle>(),
     latest = useRef({ tabs, activeId, settings, profilerDebugActive, projectId: project?.id }),
     runRef = useRef<ReturnType<typeof operation<QueryResult>>>(),
@@ -663,7 +710,6 @@ export default function App({
       if (firstUnit) {
         setChosenUnit(JSON.stringify([firstUnit.connection.id, firstUnit.code]));
         defaultTarget.current = firstUnit.connection;
-        setDbScope("app");
         setSettings(previous => ({ ...previous, database: firstUnit.connection.database }));
       }
       const connections = [...new Map(units.map(unit => [unit.connection.id, unit.connection])).values()];
@@ -1075,7 +1121,7 @@ export default function App({
     [addDocument, targets],
   );
   const open = useCallback(
-    async (path?: string, line?: number, column?: number, projectId?: string) => {
+    async (path?: string, line?: number, column?: number, projectId?: string, routineName?: string) => {
       if (!path) {
         const documents = await request<DocumentInfo[]>("document.openMany");
         const byPath = new Map(latest.current.tabs.flatMap((tab) =>
@@ -1111,11 +1157,14 @@ export default function App({
       );
       if (existing) {
         if (line) {
-          const jump = { id: existing.id, lineNumber: line, column: column ?? 1 };
+          const jump = { id: existing.id, lineNumber: line, column: column ?? 1, routineName };
           const instance = editor.current;
           if (instance?.getModel()?.uri.path === "/" + existing.id) {
-            instance.setPosition(jump);
-            instance.revealLineInCenter(line);
+            if (routineName) focusDefinition(instance, line, jump.column, routineName);
+            else {
+              instance.setPosition(jump);
+              instance.revealLineInCenter(line);
+            }
           } else pendingEditorJump.current = jump;
         }
         setActiveId(existing.id);
@@ -1127,7 +1176,7 @@ export default function App({
             path,
           });
           if (d) {
-            if (line) pendingEditorJump.current = { id: d.id, lineNumber: line, column: column ?? 1 };
+            if (line) pendingEditorJump.current = { id: d.id, lineNumber: line, column: column ?? 1, routineName };
             addDocument({ ...d, project: projectId }, defaultTarget.current ??
               (projectId || latest.current.projectId ? undefined : targets[0]));
             requestAnimationFrame(() => requestAnimationFrame(() => performance.measure("erp.file.editor", { start: started })));
@@ -1816,6 +1865,75 @@ export default function App({
       runRef.current = undefined;
     }
   }
+  async function browseRoutine(name: string, clickedLine: number, instance: EditorHandle, connection?: Target) {
+    const model = instance.getModel();
+    if (!model) return;
+    const parts = name.match(/\[[^\]]+\]|[\p{L}_#$][\p{L}\p{N}_#$]*/gu) ?? [];
+    if (!parts.length || parts.length > 2 || model.getLineContent(clickedLine).trimStart().startsWith("--")) return;
+    if (model.getLanguageId() === "sql") {
+      const table = findLocalSqlTable(model.getValue(), name, model.getOffsetAt({ lineNumber: clickedLine, column: 1 }));
+      if (table) {
+        const position = model.getPositionAt(table.offset);
+        focusDefinition(instance, position.lineNumber, position.column, table.name);
+        return;
+      }
+    }
+    const bareName = parts.at(-1)!.replace(/^\[|\]$/g, "");
+    const escaped = bareName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const declaration = String.raw`\b(?:create\s+(?:or\s+alter\s+)?(?:function|procedure|proc)|alter\s+(?:function|procedure|proc)|function)\s+(?:(?:\[[^\]]+\]|[\w#$]+)\s*\.\s*)?\[?${escaped}\]?(?![\w#$])(?=\s|\(|$)`;
+    const local = new RegExp(declaration, "im").exec(model.getValue());
+    if (local) {
+      if (model.getLanguageId() !== "sql") {
+        const offset = local[0].toLocaleLowerCase().lastIndexOf(bareName.toLocaleLowerCase());
+        const position = model.getPositionAt(local.index + offset);
+        focusDefinition(instance, position.lineNumber, position.column, bareName);
+        return;
+      }
+      const position = model.getPositionAt(local.index);
+      instance.setPosition(position);
+      instance.revealLineInCenter(position.lineNumber);
+      instance.focus();
+      return;
+    }
+    if (!defaultTarget.current && projectConnectionLoad.current) await projectConnectionLoad.current();
+    const candidates = [connection, defaultTarget.current, projectSysTarget.current];
+    let readError: unknown;
+    for (const candidate of new Map(candidates.flatMap(item => item ? [[item.id, item] as const] : [])).values()) {
+      let routine;
+      try {
+        routine = await request<{ schema: string; name: string; definition: string | null } | null>(
+          "schema.routine", { targetId: candidate.id, object: parts.join(".") });
+      } catch (error) {
+        readError ??= error;
+        continue;
+      }
+      if (!routine) continue;
+      if (!routine.definition) {
+        setStatus("Không đọc được định nghĩa của " + name + ". Kiểm tra quyền VIEW DEFINITION.");
+        return;
+      }
+      newDocument(routine.definition, routine.schema + "." + routine.name + ".sql", candidate);
+      return;
+    }
+    if (model.getLanguageId() !== "sql" && workspace && parts.length === 1) {
+      const sourcePattern = String.raw`\bfunction\s+${escaped}\s*\(`;
+      const hits = await request<Hit[]>("workspace.search", {
+        path: workspace, query: sourcePattern, regex: true, matchCase: true, firstPerFile: true,
+      });
+      const matches = hits.filter(hit => /\.(?:xml|js|aspx|txt)$/i.test(hit.path));
+      if (matches.length === 1) {
+        const hit = matches[0];
+        await open(hit.path, hit.line, hit.column + "function ".length, undefined, bareName);
+        return;
+      }
+      if (matches.length > 1) {
+        setStatus("Có nhiều khai báo cùng tên " + name + " trong dự án.");
+        return;
+      }
+    }
+    if (readError) throw readError;
+    setStatus("Không tìm thấy định nghĩa của " + name + ".");
+  }
   async function format(kind?: FormatLanguage) {
     if (!active) return;
     const formatted = await request<string>("text.format", {
@@ -2106,35 +2224,31 @@ export default function App({
         exportCsv();
         break;
       case "db.toggle": {
-        const scoped = targets.filter((t) =>
-          projectTargetIds.current.includes(t.id),
-        );
+        const table = tableTab && document.getElementById(tableTab.id + "-panel")?.querySelector(".table-inspection");
+        if (table?.hasAttribute("data-db-switch-blocked")) {
+          setStatus("Lưu thay đổi hoặc đợi bảng xử lý xong trước khi chuyển DB.");
+          return;
+        }
+        if (!projectSysTarget.current) await projectConnectionLoad.current?.();
+        const app = defaultTarget.current;
+        const sys = projectSysTarget.current;
+        if (!app || !sys || app.id === sys.id) {
+          setStatus("Dự án cần kết nối App và Sys.");
+          return;
+        }
+        const currentId = tableTab ? tableTab.target?.id ?? databaseTarget?.id :
+          !selectedTool && active ? target?.id : databaseTarget?.id;
+        const toSys = currentId !== sys.id;
+        const next = toSys ? sys : app;
+        setDbScope(toSys ? "sys" : "app");
         if (tableTab) {
-          if (scoped.length < 2) {
-            setStatus("Dự án cần kết nối App và Sys.");
-            return;
-          }
-          const currentId = tableTab.target?.id;
-          const next = scoped[(scoped.findIndex((entry) => entry.id === currentId) + 1) % scoped.length];
-          setTableTabs((current) => current.map((entry) => entry.id === tableTab.id ? { ...entry, target: next, projectConnection: undefined } : entry));
-          setStatus(`Đã chuyển Cấu trúc và dữ liệu sang ${/_S(?:ys)?$/i.test(next.database) ? "Sys" : "App"}.`);
-          return;
+          setTableTabs(current => current.map(entry => entry.id === tableTab.id
+            ? { ...entry, target: next, projectConnection: undefined } : entry));
         }
-        if (
-          !active ||
-          scoped.length < 2 ||
-          !scoped.some((t) => t.id === target?.id)
-        ) {
-          setStatus("Dự án cần kết nối App và SYS.");
-          return;
+        if (active) {
+          setTabs(current => current.map(tab => tab.id === active.id ? { ...tab, target: next } : tab));
         }
-        const next =
-          scoped[
-            (scoped.findIndex((t) => t.id === target?.id) + 1) % scoped.length
-          ];
-        setTabs((old) =>
-          old.map((t) => (t.id === activeId ? { ...t, target: next } : t)),
-        );
+        setStatus(`Đã chuyển sang ${toSys ? "Sys" : "App"} · ${next.database}.`);
         return;
       }
       case "theme.switch": {
@@ -2742,6 +2856,7 @@ export default function App({
     setProject(opened.project);
     setProjectUnits([]);
     setChosenUnit("");
+    setDbScope("app");
     setUnitLoadError("");
     setActiveId("");
     const oldTargetIds = [...projectTargetIds.current, ...closingTargets];
@@ -4142,8 +4257,11 @@ export default function App({
                           if (jump?.id === doc.id && paneRef.current === pane &&
                               e.getModel()?.uri.path === "/" + jump.id) {
                             pendingEditorJump.current = undefined;
-                            e.setPosition(jump);
-                            e.revealLineInCenter(jump.lineNumber);
+                            if (jump.routineName) focusDefinition(e, jump.lineNumber, jump.column, jump.routineName);
+                            else {
+                              e.setPosition(jump);
+                              e.revealLineInCenter(jump.lineNumber);
+                            }
                           }
                           if (scriptToFocus.current === doc.id && paneRef.current === pane) {
                             scriptToFocus.current = undefined;
@@ -4165,6 +4283,8 @@ export default function App({
                             editor.current = e;
                         }}
                         onCursor={setCursor}
+                        onRoutineClick={(name, line, instance) =>
+                          void guard(() => browseRoutine(name, line, instance, doc.target))}
                         onDiagnostics={(next) => updateDocumentDiagnostics(doc, next)}
                         onChange={() => {
                           if (!suppress.current)
