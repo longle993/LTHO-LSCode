@@ -1,5 +1,12 @@
 # Mục tiêu LSCode
 
+## Sửa dữ liệu và tra định nghĩa SQL
+
+- Trong bảng dữ liệu, chọn ô rồi gõ để sửa. Tùy chọn tự lưu ghi thay đổi của dòng hiện có khi rời ô. Dòng mới vẫn được lưu thủ công.
+- Cập nhật dòng yêu cầu đủ cột khóa chính hoặc khóa duy nhất phù hợp trong kết quả.
+- Ctrl + chuột trái trong SQL hoặc XML đưa con trỏ tới khai báo trong file, hoặc mở định nghĩa tìm được ở tab riêng.
+- Ctrl+Alt+D chuyển App hoặc Sys đồng thời ở khung DB và công cụ đang dùng.
+
 ## Bộ chọn đơn vị và nút cửa sổ
 
 - Danh sách đơn vị chỉ hiện các mục đọc từ `entity` và chọn sẵn mục đầu tiên khi tải xong.

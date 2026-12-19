@@ -760,6 +760,15 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                         tableSnapshots.TryRemove(entry);
                 }
                 return affected;
+            case "schema.routine":
+                var routines = await ProjectDatabase.ReadAsync(Target(p), """
+                    SELECT s.name AS [Schema], o.name AS [Name], OBJECT_DEFINITION(o.object_id) AS [Definition]
+                    FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+                    WHERE o.object_id = OBJECT_ID(@object) AND o.type IN ('P','PC','FN','IF','TF','FS','FT','AF')
+                    """, ct, new SqlParameter("@object", S("object")));
+                if (routines.Rows.Count == 0) return null;
+                var routine = routines.Rows[0];
+                return new { schema = (string)routine[0], name = (string)routine[1], definition = routine[2] as string };
             case "schema.script":
                 return await DatabaseObjectScript.ReadAsync(Target(p), S("object"), ct);
             case "table.read":

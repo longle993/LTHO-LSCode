@@ -4850,3 +4850,15 @@ button.db-row { padding:5px 6px; margin:0; white-space:nowrap; gap:6px; }
   background:transparent; color:var(--muted); border:0; cursor:pointer; padding:4px;
 }
 .advance-note-request-pane .advance-note-actions > button:not(.button):hover { color:var(--primary); }
+
+.monaco-editor .editor-routine-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.monaco-editor .editor-definition-match {
+  background-color: light-dark(#f9df98, #655021);
+  color: light-dark(#262013, #fff0bb);
+  border-radius: 2px;
+}
