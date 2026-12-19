@@ -9,6 +9,7 @@ permissions:
 
 env:
   RELEASE_VERSION: '1.2.1'
+  RELEASE_BUILD: '5'
 
 jobs:
   build:
@@ -34,7 +35,7 @@ jobs:
         run: ./scripts/test-lscode-release-publisher.ps1
       - name: Build, test and package Windows x64
         shell: pwsh
-        run: ./build-webview.ps1 -Test -Publish -Package -Version $env:RELEASE_VERSION -PublishDirectory artifacts/release-publish -PackageDirectory artifacts/release
+        run: ./build-webview.ps1 -Test -Publish -Package -Version $env:RELEASE_VERSION -BuildNumber $env:RELEASE_BUILD -PublishDirectory artifacts/release-publish -PackageDirectory artifacts/release
       - uses: actions/upload-artifact@v4
         with:
           name: lscode-windows-x64

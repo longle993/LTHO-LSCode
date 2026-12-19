@@ -2,6 +2,12 @@
 
 ## QLYC theo ngày duyệt
 
+Đóng băng cột Thống kê phải giữ màu bộ phận, tổng nhóm, số lượng và tháng hiện tại.
+
+Lưu cột đóng băng theo tên riêng cho QLYC, Xem lỗi và Thống kê. Lịch mở sát ô ngày, cho chọn tháng và nhập năm trực tiếp.
+
+Cho đổi kích thước hai vùng danh sách và Category. Ba màn hình hỗ trợ sắp xếp, đóng băng đến cột chọn và quay lại Lệnh. Các ô ngày dùng lịch tùy chỉnh theo dd/MM/yyyy. Số lượng hiển thị phần nguyên.
+
 Hộp Lệnh có ba thẻ QLYC, Xem lỗi và Thống kê. Danh sách yêu cầu và lỗi cho lọc theo mã dự án. Hạn hoàn thành hôm nay và ngày mai được tô đỏ. Danh sách trạng thái căn thẳng cột mã và tên, mã có nền nổi bật. Khi sửa, cho nhập khoảng ngày lập trình dự kiến và chọn đầu mục với số lượng mặc định 1, lập trình viên và tester chính của yêu cầu.
 
 Khi lưu trạng thái hoặc chỉ sửa Category, ghi ID của người sử dụng trong Đồng bộ dự án vào `nbphyc.user_id2`. Hủy giao dịch nếu tên người dùng trống hoặc không tra được đúng một ID.

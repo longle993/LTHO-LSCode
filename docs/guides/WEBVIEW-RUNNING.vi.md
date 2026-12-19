@@ -146,6 +146,8 @@ Mở `appsettings.json` cạnh `LSCode.WebView.exe`. Trong `ConnectionStrings`, 
 
 ### Cấu hình QLYC
 
+Mỗi màn hình ghi nhớ cột đóng băng trên máy. Bấm **Bỏ đóng băng cột** để xóa lựa chọn. Trong lịch, chọn tháng và nhập năm bằng bốn chữ số. Phím ↑ và ↓ ở ô năm tăng hoặc giảm một năm. Lịch mở bên dưới ô ngày và chuyển lên trên khi phía dưới thiếu chỗ.
+
 Mở `appsettings.json` cạnh `LSCode.WebView.exe` và điền `ConnectionStrings.QLYC`. Dự án Desktop cung cấp tệp mẫu trống. Nếu đang dùng `qlyc.json` của bản trước, chuyển giá trị `connectionString` sang khóa mới.
 
 ```json
@@ -156,7 +158,9 @@ Mở `appsettings.json` cạnh `LSCode.WebView.exe` và điền `ConnectionStrin
 }
 ```
 
-QLYC đọc tệp khi tải danh sách, đầu mục hoặc thống kê. Ô **Hiển thị phần thập phân** bật phần lẻ trong Category và View All.
+QLYC đọc tệp khi tải danh sách, đầu mục hoặc thống kê. Category và Thống kê hiển thị phần nguyên. Nhập ngày theo `dd/MM/yyyy` hoặc chọn biểu tượng lịch. Nút **Quay lại** ở góc trên bên phải mở cửa sổ Lệnh.
+
+Kéo thanh giữa danh sách yêu cầu và Category để đổi kích thước hoặc chọn thanh rồi dùng phím mũi tên. Nhấp đúp để khôi phục tỷ lệ 60/40. Bấm tiêu đề cột để sắp xếp. Chọn một ô rồi bấm **Đóng băng đến cột** để giữ các cột bên trái khi cuộn ngang.
 
 Để dùng nguyên văn giá trị mã hóa `Qlcv` của FCode, dán giá trị đó vào `ConnectionStrings.QLYCEncrypted` và để trống `QLYC`. Nếu cả hai có giá trị, LSCode ưu tiên `QLYCEncrypted` và chỉ giải mã trong bộ nhớ khi kết nối. Định dạng mã hóa cũ dùng khóa cố định để tương thích, vì vậy hãy giữ tệp đã điền trên máy.
 

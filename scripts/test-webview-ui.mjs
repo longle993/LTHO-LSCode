@@ -554,7 +554,7 @@ async function testRequestTracking(){
   await page.getByRole('button',{name:'Mở ô lệnh QLYC',exact:true}).click();
   await page.getByRole('dialog',{name:'Lệnh',exact:true}).getByLabel('Nhập lệnh').fill('@@');
   await page.getByRole('button',{name:'Mở',exact:true}).click();
-  const requests=page.getByRole('dialog',{name:'QLYC',exact:true});
+  const requests=page.locator('dialog.request-tracking-modal');
   const assignee=requests.getByLabel('Người xử lý',{exact:true});
   const source=requests.getByRole('button',{name:'Kết nối QLYC',exact:true});
   await waitForInputValue(assignee,'DEV02');
@@ -585,9 +585,18 @@ async function testRequestTracking(){
     await categoryRow.getByRole('cell',{name:'QA01',exact:true}).isVisible(),
     'Category displays the selected flag, quantity, programmer and tester for the current request');
   const decimals=requests.getByRole('checkbox',{name:'Hiển thị phần thập phân',exact:true});
-  check(!(await decimals.isChecked()),'Decimal display is off by default');
-  await decimals.check();
-  check(await categoryRow.getByRole('cell',{name:'2.3750',exact:true}).isVisible(),'Category shows the original precision when enabled');
+  check(await decimals.count()===0,'Integer display without a decimal toggle');
+  await requests.getByRole('button',{name:'Chọn lịch Từ ngày duyệt'}).click();
+  const picker=page.locator('.request-calendar');
+  const dateBox=await requests.getByRole('textbox',{name:'Từ ngày duyệt',exact:true}).boundingBox();
+  const calendarBox=await picker.boundingBox();
+  check(Math.abs(calendarBox.y-dateBox.y-dateBox.height-4)<2,'Calendar anchors below the date field');
+  await picker.getByLabel('Năm',{exact:true}).fill('2024');
+  await picker.getByRole('button',{name:'Tháng',exact:true}).click();
+  await page.getByRole('option',{name:'Tháng 2',exact:true}).click();
+  await picker.getByRole('button',{name:'29/02/2024'}).click();
+  check(await requests.getByRole('textbox',{name:'Từ ngày duyệt',exact:true}).inputValue()==='29/02/2024','Direct month and year navigation');
+  check(/^\d{2}\/\d{2}\/\d{4}$/.test(await requests.getByRole('textbox',{name:'Từ ngày duyệt',exact:true}).inputValue()),'Custom calendar format');
   await requests.screenshot({path:out+'/qlyc-category.png',animations:'disabled'});
   await page.setViewportSize({width:375,height:700});
   check(await requests.evaluate(dialog=>dialog.getBoundingClientRect().right<=innerWidth&&
@@ -610,15 +619,28 @@ async function testRequestTracking(){
   await requests.getByRole('button',{name:'Tải dữ liệu',exact:true}).click();
   await categoryRow.waitFor();
   check(true,'Reloading the same request retries its Category query');
-  await requests.getByLabel('Đóng băng cột').click();
-  await page.getByRole('option',{name:'Đến Dự án'}).click();
+  const divider=requests.getByRole('slider');
+  const bounds=await divider.boundingBox();
+  await page.mouse.move(bounds.x+5,bounds.y+30);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x-120,bounds.y+30,{steps:6});
+  await page.mouse.up();
+  check((await divider.boundingBox()).x<bounds.x-80,'Dragging resizes the request panels');
+  await divider.dblclick();
+  const projectHeader=requests.locator('.data-grid thead th').nth(2);
+  await projectHeader.click();
+  check(await projectHeader.getAttribute('aria-sort')==='ascending','Sort project column');
+  await requests.getByRole('button',{name:'Đóng băng đến cột Dự án'}).click();
   check(await requests.locator('.data-grid thead th').nth(2).evaluate(cell=>getComputedStyle(cell).position==='sticky'),
     'QLYC freezes through the project column');
   check(await requests.locator('.request-due').count()===1,'QLYC marks today’s deadline');
   await page.keyboard.press('Control+e');
   const editor=page.getByRole('dialog',{name:/Sửa yêu cầu/});
-  await editor.getByLabel('Ngày lập trình dự kiến từ').fill('2026-12-08');
-  await editor.getByLabel('Đến ngày',{exact:true}).fill('2026-12-10');
+  await editor.getByRole('button',{name:'Chọn lịch Ngày lập trình dự kiến từ'}).click();
+  await page.getByRole('button',{name:'Hôm nay'}).click();
+  check(await editor.isVisible(),'Calendar keeps the editor open');
+  await editor.getByLabel('Ngày lập trình dự kiến từ',{exact:true}).fill('08/12/2026');
+  await editor.getByLabel('Đến ngày',{exact:true}).fill('10/12/2026');
   await editor.getByLabel('Trạng thái yêu cầu').click();
   await page.getByRole('option',{name:/OK.*Test OK/}).click();
   const quantity=editor.getByRole('spinbutton');
@@ -631,8 +653,7 @@ async function testRequestTracking(){
   check(await page.evaluate(()=>window.__nativeCalls.some(({method,payload})=>method==='requestTracking.save'&&
     payload.schedule.end==='2026-12-10'&&payload.status==='OK'&&payload.original==='HT'&&payload.changes[0].quantity===3)), 'QLYC sends edited status and quantity');
   async function openCard(name) {
-    await requests.getByRole('button',{name:'Đóng',exact:true}).click();
-    await page.getByRole('button',{name:'Mở ô lệnh QLYC',exact:true}).click();
+    await requests.getByRole('button',{name:'Quay lại',exact:true}).click();
     await page.locator('.command-suggestion').filter({hasText:name}).click();
   }
   await openCard('Xem lỗi');
@@ -641,34 +662,40 @@ async function testRequestTracking(){
     await requests.getByLabel('Tester',{exact:true}).inputValue()==='', 'QLYC errors default to sync user and all testers');
   await requests.getByLabel('Tester',{exact:true}).fill('QA02');
   await requests.getByLabel('Dự án',{exact:true}).fill('DA01');
-  await requests.getByLabel('Từ ngày OK').fill('2026-12-01');
-  await requests.getByLabel('Đến ngày OK').fill('2026-12-18');
+  await requests.getByLabel('Từ ngày OK',{exact:true}).fill('01/12/2026');
+  await requests.getByLabel('Đến ngày OK',{exact:true}).fill('18/12/2026');
   await requests.getByRole('button',{name:'Tải dữ liệu'}).click();
   await page.waitForFunction(()=>window.__nativeCalls.some(({method,payload})=>method==='requestTracking.errors'&&
     payload.project==='DA01'&&payload.from==='2026-12-01'&&payload.tester==='QA02'&&payload.user==='DEV02'));
-  await requests.getByRole('button',{name:'Quay lại QLYC'}).click();
 
   await openCard('Thống kê');
-  await decimals.check();
   const totalRows=requests.locator('.request-department-total');
   const lthoTotal=totalRows.filter({hasText:'Tổng LTHO'});
   await lthoTotal.waitFor();
+  const stats=requests.locator('.request-statistics-scroll');
+  const colors=()=>stats.evaluate(grid=>Array.from(grid.querySelectorAll(
+    '.request-department th, .request-department-total > *, .request-quantity, [data-current-month]'
+  ),cell=>getComputedStyle(cell).backgroundColor));
+  const originalColors=await colors();
+  await stats.locator('.request-name').first().getByRole('button').click();
+  await requests.getByRole('button',{name:'Đóng băng đến cột Nhân viên'}).click();
+  check(await stats.locator('tbody .request-name').first().evaluate(cell=>getComputedStyle(cell).position==='sticky') &&
+    JSON.stringify(await colors())===JSON.stringify(originalColors),'Frozen statistics preserve department, total, quantity and month colors');
+  await requests.getByRole('button',{name:'Bỏ đóng băng cột'}).click();
   check(await source.count()===0,'Statistics hides the connection dropdown');
   check(await page.evaluate(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.statistics'&&
     !('targetId' in call.payload)&&!('legacy' in call.payload))),'Statistics uses the same dedicated configuration');
   const numbers=async (row)=>(await row.getByRole('cell').allTextContents())
     .flatMap(value=>/^\s*\d+(?:[.,]\d+)?\s*$/.test(value)?[Number(value.trim().replace(',','.'))]:[]);
   const ltho=await numbers(lthoTotal);
-  check(ltho[0]===6&&ltho[1]===3.625&&ltho[2]===1&&ltho[3]===0.5&&ltho[24]===7&&ltho[25]===4.125,
+  check(ltho[0]===6&&ltho[1]===3&&ltho[2]===1&&ltho[3]===0&&ltho[24]===7&&ltho[25]===4,
     'Department totals sum request counts and decimal quantities for each month and the year');
-  await decimals.uncheck();
   check((await numbers(lthoTotal))[1]===3,'Statistics hides the fractional part of the calculated total');
-  await decimals.check();
   await requests.getByRole('button',{name:'Mã bộ phận',exact:true}).click();
   await page.getByRole('option',{name:'Tất cả bộ phận',exact:true}).click();
   const fsdTotal=totalRows.filter({hasText:'Tổng FSD'});
   await fsdTotal.waitFor();
-  check(await totalRows.count()===2&&(await numbers(fsdTotal))[1]===7.5,
+  check(await totalRows.count()===2&&(await numbers(fsdTotal))[1]===7,
     'All departments display exactly one independent subtotal per group');
   await requests.getByRole('checkbox',{name:'Số lượng',exact:true}).uncheck();
   check((await numbers(lthoTotal)).length===14&&(await numbers(lthoTotal))[12]===7,
@@ -678,10 +705,10 @@ async function testRequestTracking(){
     'A department subtotal remains aligned with the identity columns when both metrics are hidden');
   await requests.getByRole('checkbox',{name:'Số yêu cầu',exact:true}).check();
   await requests.getByRole('checkbox',{name:'Số lượng',exact:true}).check();
-  const yearlyQuantity=lthoTotal.getByRole('cell',{name:'4.1250',exact:true});
+  const yearlyQuantity=lthoTotal.getByRole('cell',{name:'4',exact:true}).first();
   await yearlyQuantity.click();
   await page.keyboard.press('Control+c');
-  await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='clipboard.write'&&call.payload.text==='4.1250'));
+  await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='clipboard.write'&&call.payload.text==='4'));
   check(true,'A department subtotal can be selected and copied through the statistics grid');
   await requests.screenshot({path:out+'/qlyc-statistics.png',animations:'disabled'});
   await page.setViewportSize({width:375,height:700});
@@ -693,9 +720,14 @@ async function testRequestTracking(){
   await requests.getByRole('button',{name:'Xem thống kê',exact:true}).click();
   await page.waitForFunction(()=>window.__nativeCalls.some(call=>call.method==='requestTracking.statistics'&&
     call.payload.year===2025&&!('targetId' in call.payload)&&!('legacy' in call.payload)));
-  await requests.getByRole('button',{name:'Quay lại QLYC',exact:true}).click();
-  check(await source.count()===0&&await assignee.inputValue()==='DEV02'&&await decimals.isChecked(),
-    'Returning from statistics restores request controls and uses the synced assignee');
+  await requests.getByRole('button',{name:'Quay lại',exact:true}).click();
+  await page.getByRole('dialog',{name:'Lệnh',exact:true}).waitFor();
+  await page.locator('.command-suggestion').filter({hasText:'QLYC'}).click();
+  await requests.getByRole('button',{name:'Tải dữ liệu'}).click();
+  await requests.getByRole('button',{name:'Bỏ đóng băng cột'}).waitFor();
+  check(await requests.locator('.data-grid thead th').nth(2).evaluate(cell=>getComputedStyle(cell).position==='sticky'),
+    'QLYC restores the saved column after reopening');
+  await requests.getByRole('button',{name:'Bỏ đóng băng cột'}).click();
 }
 async function testProfiler(){
   await page.getByRole('button',{name:'SQL Profiler',exact:true}).click();

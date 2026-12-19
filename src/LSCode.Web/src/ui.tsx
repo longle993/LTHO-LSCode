@@ -370,6 +370,7 @@ export function DataGrid({
   onCellDoubleClick,
   rowClassName,
   renderCell,
+  actions,
   selectedRows,
   onSelectionChange,
   onRowContextMenu,
@@ -381,6 +382,7 @@ export function DataGrid({
   table: Table;
   onRow?: (row: (string | null)[]) => void;
   onCellDoubleClick?: (row: number, column: number, values: (string | null)[]) => void;
+  actions?: { sort: (index: number) => void; active: (index: number) => void; column?: number; descending?: boolean };
   renderCell?: (column: string, value: string) => ReactNode;
   rowClassName?: (row: (string | null)[], index: number) => string | undefined;
   selectedRows?: number[];
@@ -411,6 +413,9 @@ export function DataGrid({
     column: number;
     moved: boolean;
   }>();
+  useEffect(() => {
+    if (selection && selection.endC >= 0) actions?.active(selection.endC);
+  }, [selection, actions?.active]);
   const lastClick = useRef<{ row: number; column: number; time: number }>();
   const dragFrame = useRef(0);
   const priorOffset = useRef(rowOffset);
@@ -622,10 +627,11 @@ export function DataGrid({
               <th
                 key={i}
                 tabIndex={0}
-                title="Chọn cột · Ctrl+C sao chép"
-                onClick={(e) => select(0, i, e.shiftKey, "column")}
+                aria-sort={actions?.column === i ? actions.descending ? "descending" : "ascending" : undefined}
+                title={actions ? "Bấm để sắp xếp · Ctrl+C sao chép" : "Chọn cột · Ctrl+C sao chép"}
+                onClick={(e) => { select(0, i, e.shiftKey, "column"); actions?.sort(i); }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") select(0, i, false, "column");
+                  if (e.key === "Enter") e.currentTarget.click();
                 }}
                 className={
                   selection?.kind === "column" && isSelected(0, i)
@@ -633,7 +639,7 @@ export function DataGrid({
                     : undefined
                 }
               >
-                {c}
+                {c}{actions?.column === i && (actions.descending ? " ↓" : " ↑")}
               </th>
             ))}
           </tr>

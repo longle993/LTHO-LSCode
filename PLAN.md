@@ -1,5 +1,11 @@
 # Kế hoạch và nghiệm thu
 
+- [x] Tích hợp sửa màu Thống kê trên nền mã 1.2.1 build 2, bổ sung kiểm tra màu trước và sau khi đóng băng.
+
+- [x] Lưu cột đóng băng riêng cho ba màn hình và thêm lịch dưới ô nhập với chọn tháng, nhập năm.
+
+- [x] Cập nhật lưới QLYC, Xem lỗi và Thống kê, lịch ngày Việt Nam và điều hướng về Lệnh. Kiểm thử bằng Playwright với dữ liệu mẫu.
+
 ## QLYC ngày 18/12/2026
 
 - [x] Chuyển Xem lỗi sang `nb_bcctl`, kiểm tra cột trên SQL QLYC, kiểm thử SQL mẫu và chạy Playwright cho ba thẻ.

@@ -4729,7 +4729,7 @@ export default function App({
       )}
       {dialog === "request.command" && <CommandBox onClose={() => setDialog("")}
         onOpenRequestTracking={mode => { setTrackingMode(mode); setDialog("request.tracking"); }} />}
-      {dialog === "request.tracking" && <RequestTracking initialMode={trackingMode}
+      {dialog === "request.tracking" && <RequestTracking initialMode={trackingMode} onBack={() => setDialog("request.command")}
         onClose={() => setDialog("")} />}
       {dialog === "codex" && <CodexPanel
         workspace={workspace}

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Upload } from "lucide-react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, ArrowLeft, Download, Upload } from "lucide-react";
 import type { Table } from "../bridge";
 import { request, writeClipboard } from "../bridge";
 import { Button, DataGrid, IconButton, Modal, Select } from "../ui";
@@ -8,8 +8,7 @@ const emptyTable: Table = { columns: [], rows: [] };
 const rosterKey = "lscode.qlyc.roster";
 type Employee = { department: string; code: string; name: string };
 const employeeKey = (code: string) => code.trim().toUpperCase();
-function displayNumber(value: string, showDecimals: boolean) {
-  if (showDecimals) return value;
+function displayNumber(value: string) {
   const whole = value.split(".", 1)[0];
   return whole === "-0" ? "0" : whole;
 }
@@ -85,13 +84,70 @@ async function exportRosterTemplate() {
   await request("requestTracking.exportTemplate", { base64 });
 }
 
-function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: boolean }) {
+function usePinnedColumn(view: string) {
+  const key = "lscode.qlyc.freeze." + view;
+  const [column, setColumn] = useState(() => {
+    try { return localStorage.getItem(key) ?? ""; }
+    catch { return ""; }
+  });
+  function update(name: string) {
+    setColumn(name);
+    try {
+      if (name) localStorage.setItem(key, name);
+      else localStorage.removeItem(key);
+    } catch { /* Storage may be disabled in the current WebView. */ }
+  }
+  return [column, update] as const;
+}
+
+function useFrozenColumns(root: React.RefObject<HTMLDivElement>, count: number, table: Table) {
+  useLayoutEffect(() => {
+    const grid = root.current?.classList.contains("request-statistics-scroll")
+      ? root.current : root.current?.querySelector<HTMLDivElement>(".data-grid");
+    const head = grid?.querySelector("thead");
+    if (!grid || !head || !count) return;
+    const headers = Array.from(head.querySelectorAll<HTMLTableCellElement>("th:not([scope=colgroup])"));
+    const rules = document.createElement("style");
+    grid.append(rules);
+    grid.dataset.pinned = "true";
+    const selector = grid.classList.contains("data-grid") ? ".request-tracking-content .data-grid" : ".request-statistics-scroll";
+    const measure = () => {
+      let left = 0;
+      const css: string[] = [];
+      for (const [index, header] of headers.slice(0, count).entries()) {
+        const width = header.getBoundingClientRect().width;
+        if (left + width > grid.clientWidth - 56) break;
+        const cell = index < 2 || head.rows.length === 1
+          ? "thead tr:first-child > :nth-child(" + (index + 1) + ")"
+          : "thead tr:nth-child(2) > :nth-child(" + (index - 1) + ")";
+        css.push(selector + "[data-pinned] :is(" + cell + ",tbody tr:not(.request-department) > :nth-child(" +
+          (index + 1) + "):not([colspan])){position:sticky;left:" + left + "px;z-index:1;border-inline-end:1px solid var(--border-strong)}");
+        left += width;
+      }
+      grid.style.scrollPaddingLeft = left + "px";
+      rules.textContent = css.join("\n");
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    headers.forEach(header => observer.observe(header));
+    measure();
+    return () => {
+      observer.disconnect();
+      rules.remove();
+      delete grid.dataset.pinned;
+      grid.style.scrollPaddingLeft = "";
+    };
+  }, [root, count, table]);
+}
+
+function StatisticsGrid({ table }: { table: Table }) {
   const [roster, setRoster] = useState<Employee[]>(() => {
     try { return parseRoster(localStorage.getItem(rosterKey) ?? ""); }
     catch { return []; }
   });
   const [department, setDepartment] = useState("LTHO");
-  const [frozen, setFrozen] = useState("2");
+  const [pinned, setPinned] = usePinnedColumn("statistics");
+  const [active, setActive] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const month = `T${new Date().getMonth() + 1}`;
@@ -108,12 +164,6 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
     const timeout = window.setTimeout(() => setImportCount(undefined), 6000);
     return () => window.clearTimeout(timeout);
   }, [importCount]);
-  useEffect(() => {
-    const element = scroll.current;
-    const target = element?.querySelector("[data-current-month]");
-    if (element && target) element.scrollLeft += target.getBoundingClientRect().left
-      - element.getBoundingClientRect().left - (frozen === "2" ? 256 : frozen === "1" ? 96 : 0);
-  }, [table, month, showRequests, showQuantity, frozen]);
   useEffect(() => setSelection(undefined), [table, roster, department, sort, showRequests, showQuantity]);
   const groups = useMemo(() => {
     const employees = new Map(roster.map(person => [employeeKey(person.code), person]));
@@ -140,6 +190,15 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
     ];
     return metrics.length ? [{ ...period, metrics }] : [];
   });
+  const names = ["Mã NV", "Nhân viên", ...columns.flatMap(period => period.metrics.map(metric => metric.column))];
+  const frozen = names.indexOf(pinned) + 1;
+  useFrozenColumns(scroll, frozen, table);
+  useEffect(() => {
+    const element = scroll.current;
+    const target = element?.querySelector("[data-current-month]");
+    if (element && target) element.scrollLeft += target.getBoundingClientRect().left
+      - element.getBoundingClientRect().left - (parseFloat(element.style.scrollPaddingLeft) || 0);
+  }, [table, month, showRequests, showQuantity, frozen]);
   const visibleGroups = departments.filter(key => !department || key === department);
   const columnCount = 2 + columns.reduce((count, period) => count + period.metrics.length, 0);
   const value = (row: typeof table.rows[number], column: string) => row[table.columns.indexOf(column)] ?? "";
@@ -153,6 +212,7 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
       onPointerDown: (event: React.PointerEvent) => {
         if (event.button !== 0) return;
         event.preventDefault();
+        setActive(column);
         scroll.current?.focus({ preventScroll: true });
         setSelection(previous => ({ start: event.shiftKey && previous ? previous.start : [row, column], end: [row, column] }));
       },
@@ -166,8 +226,11 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
     return <th key={column} scope="col" rowSpan={rowSpan} aria-sort={direction}
       className={column === "code" || column === "name" ? `request-identity request-${column}` : undefined}>
       <button type="button" aria-label={column === "code" || column === "name" ? label : column + " · " + label}
-        onClick={() => setSort(direction === "ascending" ? { column, descending: true }
-          : direction === "descending" ? undefined : { column, descending: false })}>
+        onClick={() => {
+          setActive(column === "code" ? 0 : column === "name" ? 1 : names.indexOf(column));
+          setSort(direction === "ascending" ? { column, descending: true }
+          : direction === "descending" ? undefined : { column, descending: false });
+        }}>
         {label}{direction && <span aria-hidden> {direction === "ascending" ? "↑" : "↓"}</span>}
       </button>
     </th>;
@@ -202,22 +265,21 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
         }} />
       <Select label="Mã bộ phận" value={department} onChange={setDepartment} floating
         options={[{ value: "", label: "Tất cả bộ phận" }, ...departmentOptions.map(code => ({ value: code, label: code }))]} />
-      <Select label="Ghim cột" value={frozen} onChange={setFrozen} floating options={[
-        { value: "0", label: "Không ghim cột" }, { value: "1", label: "Ghim mã NV" },
-        { value: "2", label: "Ghim mã và tên NV" },
-      ]} />
+      <Button onClick={() => setPinned(frozen ? "" : names[active])}>
+        {frozen ? "Bỏ đóng băng cột" : "Đóng băng đến cột " + names[active]}
+      </Button>
       <label><input type="checkbox" checked={showRequests} onChange={e => {
-        setShowRequests(e.target.checked); setSort(undefined);
+        setShowRequests(e.target.checked); setSort(undefined); setActive(0);
       }} /> Số yêu cầu</label>
       <label><input type="checkbox" checked={showQuantity} onChange={e => {
-        setShowQuantity(e.target.checked); setSort(undefined);
+        setShowQuantity(e.target.checked); setSort(undefined); setActive(0);
       }} /> Số lượng</label>
       <span className="request-statistics-import-status" role="status">
         {importCount !== undefined && `Đã nhập ${importCount} nhân viên.`}
       </span>
     </div>
     {importError && <p className="request-tracking-error" role="alert">{importError}</p>}
-    <div ref={scroll} className="request-statistics-scroll" data-frozen={frozen} tabIndex={0}
+    <div ref={scroll} className="request-statistics-scroll" tabIndex={0}
       aria-label="Bảng thống kê xử lý yêu cầu" onKeyDown={event => {
         if (event.key === "Escape") setSelection(undefined);
         if (!selection || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "c") return;
@@ -261,7 +323,7 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
               <th className="request-identity request-name" scope="row" {...cell(offset + index, 1)}>{row.name}</th>
               {metrics.map((metric, column) => <td key={metric.column}
                 {...cell(offset + index, column + 2)}
-                className={metric.quantity ? "request-quantity" : undefined}>{displayNumber(value(row.data, metric.column), showDecimals)}</td>)}
+                className={metric.quantity ? "request-quantity" : undefined}>{displayNumber(value(row.data, metric.column))}</td>)}
             </tr>)}
             <tr className="request-department-total">
               <th className="request-identity request-code" scope="row" {...cell(offset + rows.length, 0)}>Tổng {key}</th>
@@ -269,7 +331,7 @@ function StatisticsGrid({ table, showDecimals }: { table: Table; showDecimals: b
               {metrics.map((metric, column) => {
                 const decimals = metric.column.startsWith("TB ") ? 2 : metric.quantity ? 4 : 0;
                 return <td key={metric.column} {...cell(offset + rows.length, column + 2)}>
-                  {displayNumber(subtotal(rows.map(row => value(row.data, metric.column)), decimals), showDecimals)}
+                  {displayNumber(subtotal(rows.map(row => value(row.data, metric.column)), decimals))}
                 </td>;
               })}
             </tr>
@@ -284,6 +346,130 @@ const isoDate = (date: Date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 10);
 };
+
+function RequestDate({ label, value, onChange, disabled, optional }: {
+  label: string; value: string; onChange: (value: string) => void; disabled?: boolean; optional?: boolean;
+}) {
+  const [text, setText] = useState(value.split("-").reverse().join("/"));
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  const calendar = useRef<HTMLDivElement>(null);
+  const [month, setMonth] = useState(new Date());
+  const [yearText, setYearText] = useState("");
+  useLayoutEffect(() => {
+    const popup = calendar.current;
+    const field = anchor.current;
+    if (!open || !popup || !field) return;
+    popup.setAttribute("popover", "manual");
+    popup.showPopover();
+    const place = () => {
+      const rect = field.getBoundingClientRect();
+      const space = window.innerHeight - rect.bottom - 12;
+      const above = space < 265 && rect.top > space;
+      popup.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8)) + "px";
+      popup.style.top = above ? "auto" : rect.bottom + 4 + "px";
+      popup.style.bottom = above ? window.innerHeight - rect.top + 4 + "px" : "auto";
+      popup.style.maxHeight = Math.max(100, above ? rect.top - 12 : space) + "px";
+    };
+    const outside = (event: Event) => {
+      if (!popup.contains(event.target as Node) && !field.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || popup.querySelector('[aria-expanded="true"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      field.querySelector("button")?.focus();
+    };
+    place();
+    document.addEventListener("keydown", escape, true);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
+  const year = month.getFullYear();
+  const index = month.getMonth();
+  function navigate(nextYear: number, nextMonth: number) {
+    const next = new Date(nextYear, nextMonth, 1);
+    if (next.getFullYear() < 1000 || next.getFullYear() > 9999) return;
+    setMonth(next);
+    setYearText(String(next.getFullYear()));
+  }
+  const first = (new Date(year, index, 1).getDay() + 6) % 7;
+  const days = new Date(year, index + 1, 0).getDate();
+  const today = isoDate(new Date());
+  const invalid = !value && (!!text || !optional);
+  function choose(next: string) {
+    setText(next.split("-").reverse().join("/"));
+    onChange(next);
+    setOpen(false);
+  }
+  return <div className="request-date">
+    <span>{label}</span>
+    <div ref={anchor}>
+      <input aria-label={label} placeholder="dd/MM/yyyy" value={text} disabled={disabled} maxLength={10}
+        required={!optional} aria-invalid={invalid} pattern="\d{2}/\d{2}/\d{4}"
+        onChange={event => {
+          const raw = event.target.value;
+          setText(raw);
+          const iso = inputDate(raw);
+          const date = new Date(iso + "T00:00:00");
+          onChange(/^\d{2}\/\d{2}\/\d{4}$/.test(raw) && Number.isFinite(date.getTime()) && isoDate(date) === iso ? iso : "");
+        }} />
+      <IconButton type="button" aria-expanded={open} aria-haspopup="dialog" label={"Chọn lịch " + label} disabled={disabled} onClick={() => {
+        if (open) { setOpen(false); return; }
+        const selected = new Date((value || today) + "T00:00:00");
+        navigate(selected.getFullYear(), selected.getMonth());
+        setOpen(true);
+      }}><CalendarDays size={16} /></IconButton>
+    </div>
+    {open && <div ref={calendar} role="dialog" aria-label={label} className="request-calendar">
+      <div className="calendar-month">
+        <IconButton type="button" label="Tháng trước" onClick={() => navigate(year, index - 1)}><ChevronLeft size={16} /></IconButton>
+        <Select floating popupMinWidth={120} label="Tháng" value={String(index)}
+          options={Array.from({ length: 12 }, (_, i) => ({ value: String(i), label: "Tháng " + (i + 1) }))}
+          onChange={next => navigate(year, Number(next))} />
+        <input aria-label="Năm" inputMode="numeric" maxLength={4} value={yearText}
+          onFocus={event => event.target.select()}
+          onChange={event => {
+            const next = event.target.value.replace(/\D/g, "");
+            setYearText(next);
+            if (Number(next) >= 1000) navigate(Number(next), index);
+          }}
+          onBlur={() => setYearText(String(year))}
+          onKeyDown={event => {
+            if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              navigate(year + (event.key === "ArrowUp" ? 1 : -1), index);
+            }
+          }} />
+        <IconButton type="button" label="Tháng sau" onClick={() => navigate(year, index + 1)}><ChevronRight size={16} /></IconButton>
+      </div>
+      <div className="calendar-days">
+        {["T2","T3","T4","T5","T6","T7","CN"].map(day => <b key={day}>{day}</b>)}
+        {Array.from({ length: days }, (_, i) => {
+          const iso = isoDate(new Date(year, index, i + 1));
+          return <Button type="button" key={iso} variant={iso === value ? "primary" : "ghost"}
+            aria-label={iso.split("-").reverse().join("/")} aria-current={iso === today ? "date" : undefined}
+            style={{ gridColumnStart: i === 0 ? first + 1 : undefined }} onClick={() => choose(iso)}>{i + 1}</Button>;
+        })}
+      </div>
+      <div className="calendar-month">
+        <Button type="button" onClick={() => choose(today)}>Hôm nay</Button>
+        {optional && <Button type="button" onClick={() => choose("")}>Xóa ngày</Button>}
+      </div>
+    </div>}
+  </div>;
+}
 
 type RequestDetails = { developer: string; tester: string; start: string; end: string };
 const inputDate = (date: string) => date.split("/").reverse().join("-");
@@ -344,7 +530,14 @@ function RequestEditor({ details, requestId, original, categories, onClose, onSa
   }
 
   return <Modal className="request-edit-modal" title={`Sửa yêu cầu · ${requestId}`} onClose={() => { if (!saving) onClose(); }}>
-    <form className="request-edit" onSubmit={event => { event.preventDefault(); void save(); }}>
+    <form className="request-edit" onSubmit={event => {
+      event.preventDefault();
+      if (event.currentTarget.querySelector('[aria-invalid="true"]')) {
+        setError("Ngày không hợp lệ. Nhập theo định dạng dd/MM/yyyy.");
+        return;
+      }
+      void save();
+    }}>
       <div>Trạng thái yêu cầu
         <Select floating disabled={saving} label="Trạng thái yêu cầu" value={status} onChange={setStatus}
           renderOption={({ value, label }) => <span className="request-status-option">
@@ -356,10 +549,8 @@ function RequestEditor({ details, requestId, original, categories, onClose, onSa
           ]} />
       </div>
       <div className="request-schedule">
-        <label>Ngày lập trình dự kiến từ<input type="date" value={start} disabled={saving}
-          max={end || undefined} onChange={event => setStart(event.target.value)} /></label>
-        <label>Đến ngày<input type="date" value={end} disabled={saving}
-          min={start || undefined} onChange={event => setEnd(event.target.value)} /></label>
+        <RequestDate optional label="Ngày lập trình dự kiến từ" value={start} disabled={saving} onChange={setStart} />
+        <RequestDate optional label="Đến ngày" value={end} disabled={saving} onChange={setEnd} />
       </div>
       <div className="request-edit-list">
         <div className="request-edit-columns"><strong>Category</strong><strong>Số lượng</strong><strong>Lập trình</strong><strong>Tester</strong></div>
@@ -388,10 +579,11 @@ function RequestEditor({ details, requestId, original, categories, onClose, onSa
   </Modal>;
 }
 
-function RequestCategories({ details, requestId, showDecimals, status, onSaved, busy }: {
-  details: RequestDetails; requestId: string; showDecimals: boolean; status: string; onSaved: () => void; busy: boolean;
+function RequestCategories({ details, requestId, status, onSaved, busy }: {
+  details: RequestDetails; requestId: string; status: string; onSaved: () => void; busy: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [categorySort, setCategorySort] = useState({ index: -1, direction: 1 });
   const [result, setResult] = useState<Table | Error>();
   useEffect(() => {
     if (!requestId) return;
@@ -431,13 +623,25 @@ function RequestCategories({ details, requestId, showDecimals, status, onSaved, 
       : <div className="request-category-scroll scrollbar-clean" role="region" aria-label="Bảng đầu mục" tabIndex={0}>
         <table>
           <thead>
-            <tr><th scope="col">Chọn</th><th scope="col">Đầu mục</th><th scope="col">Số lượng</th>
-              <th scope="col">Lập trình</th><th scope="col">Tester</th></tr>
+            <tr>{["Chọn", "Đầu mục", "Số lượng", "Lập trình", "Tester"].map((name, i) => {
+              const index = [2, 1, 3, 4, 5][i];
+              const selected = categorySort.index === index;
+              return <th scope="col" key={name} aria-sort={selected ? categorySort.direction === 1 ? "ascending" : "descending" : "none"}>
+                <button onClick={() => setCategorySort({ index, direction: selected ? -categorySort.direction : 1 })}>
+                  {name}{selected && (categorySort.direction === 1 ? " ↑" : " ↓")}
+                </button>
+              </th>;
+            })}</tr>
           </thead>
-          <tbody>{result.rows.map(([code, name, selected, quantity, developer, tester]) => <tr key={code}>
+          <tbody>{[...result.rows].sort((a, b) => {
+            const { index, direction } = categorySort;
+            if (index < 0) return 0;
+            return direction * (index === 3 ? Number(a[index]) - Number(b[index])
+              : (a[index] ?? "").localeCompare(b[index] ?? "", "vi"));
+          }).map(([code, name, selected, quantity, developer, tester]) => <tr key={code}>
             <td><input type="checkbox" aria-label={name ?? code ?? "Đầu mục"} checked={selected === "1"} disabled /></td>
             <th scope="row">{name || "—"}</th>
-            <td>{displayNumber(quantity || "0", showDecimals)}</td>
+            <td>{displayNumber(quantity || "0")}</td>
             <td>{developer || "—"}</td>
             <td>{tester || "—"}</td>
           </tr>)}</tbody>
@@ -446,24 +650,28 @@ function RequestCategories({ details, requestId, showDecimals, status, onSaved, 
   </section>;
 }
 
-export function RequestTracking({ onClose, initialMode }: {
+export function RequestTracking({ onClose, initialMode, onBack }: {
+  onBack: () => void;
   onClose: () => void; initialMode: "requests" | "errors" | "statistics";
 }) {
   const today = useMemo(() => new Date(), []);
   const first = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today]);
   const [ready, setReady] = useState(false);
-  const [showDecimals, setShowDecimals] = useState(false);
   const [user, setUser] = useState("");
   const [developer, setDeveloper] = useState("");
   const [tester, setTester] = useState("");
   const [statuses, setStatuses] = useState("");
-  const [freeze, setFreeze] = useState("1");
+  const [split, setSplit] = useState(60);
+  const [active, setActive] = useState(0);
+  const [pinnedColumn, setPinnedColumn] = usePinnedColumn(initialMode);
+  const panel = useRef<HTMLDivElement>(null);
+  const [order, setOrder] = useState<{ column: number; descending: boolean }>();
   const [notice, setNotice] = useState("");
   const userEdited = useRef(false);
   const [from, setFrom] = useState(isoDate(first));
   const [to, setTo] = useState(isoDate(today));
   const [year, setYear] = useState(String(today.getFullYear()));
-  const [mode, setMode] = useState(initialMode);
+  const mode = initialMode;
   const [project, setProject] = useState("");
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
   const dueDates = [isoDate(today), isoDate(tomorrow)];
@@ -503,7 +711,7 @@ export function RequestTracking({ onClose, initialMode }: {
       const current = requests.rows.find(row => row[idIndex] === savedId) ?? requests.rows[0];
       setRequestId(current?.[idIndex]?.trim() ?? "");
       setRequestRevision(previous => previous + 1);
-      setMode("requests");
+
     } catch (exception) {
       setError((exception as Error).message);
     } finally { setBusy(false); }
@@ -523,16 +731,31 @@ export function RequestTracking({ onClose, initialMode }: {
     setBusy(true); setError("");
     try {
       setTable(await request<Table>("requestTracking.statistics", { year: selectedYear }));
-      setMode("statistics");
+
     } catch (exception) {
       setError((exception as Error).message);
     } finally { setBusy(false); }
   }
 
+  const sorted = useMemo(() => {
+    if (!order) return table;
+    const key = (row: Table["rows"][number]) => {
+      const value = row[order.column] ?? "";
+      return value.replace(/^(\d{2})\/(\d{2})\/(\d{4})/, "$3-$2-$1");
+    };
+    const compare = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
+    return { ...table, rows: [...table.rows].sort((a, b) =>
+      compare.compare(key(a), key(b)) * (order.descending ? -1 : 1)) };
+  }, [table, order]);
+  const actions = { ...order, active: setActive, sort: (column: number) =>
+    setOrder(old => ({ column, descending: old?.column === column && !old.descending })) };
+  const freeze = table.columns.indexOf(pinnedColumn);
+  useFrozenColumns(panel, freeze < 0 ? 0 : freeze + 2, sorted);
   const current = table.rows.find(row => row[requestIdIndex] === requestId);
   const field = (name: string) => current?.[table.columns.indexOf(name)] ?? "";
   return (
-    <Modal title="QLYC" onClose={onClose} wide className="request-tracking-modal">
+    <Modal title={mode === "requests" ? "QLYC" : mode === "errors" ? "Xem lỗi" : "Thống kê"}
+      headerActions={<Button onClick={onBack}><ArrowLeft size={15} /> Quay lại</Button>} onClose={onClose} wide className="request-tracking-modal">
       <div className="request-tracking-body">
         <div className="request-tracking-toolbar">
           {mode !== "statistics" && <label><span>Dự án</span><input placeholder="Tất cả" value={project}
@@ -540,10 +763,9 @@ export function RequestTracking({ onClose, initialMode }: {
           {mode === "errors" ? <>
             <label><span>Lập trình</span><input value={developer} placeholder="Tất cả" onChange={event => setDeveloper(event.target.value)} /></label>
             <label><span>Tester</span><input value={tester} placeholder="Tất cả" onChange={event => setTester(event.target.value)} /></label>
-            <label><span>Từ ngày OK</span><input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
-            <label><span>Đến ngày OK</span><input type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
-            <Button variant="primary" disabled={busy} onClick={() => void loadErrors()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
-            <Button disabled={busy} onClick={() => { setMode("requests"); setTable(emptyTable); setError(""); }}>Quay lại QLYC</Button>
+            <RequestDate label="Từ ngày OK" value={from} onChange={setFrom} />
+            <RequestDate label="Đến ngày OK" value={to} onChange={setTo} />
+            <Button variant="primary" disabled={busy || !from || !to} onClick={() => void loadErrors()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
           </> : mode === "requests" ? <>
             <label><span>Người xử lý</span><input value={user} onChange={(event) => {
               userEdited.current = true;
@@ -551,39 +773,34 @@ export function RequestTracking({ onClose, initialMode }: {
             }} placeholder="Tất cả" /></label>
             <label><span>Trạng thái</span><input value={statuses} placeholder="VD: HT, OK"
               onChange={event => setStatuses(event.target.value)} /></label>
-            <label><span>Từ ngày duyệt</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-            <label><span>Đến ngày duyệt</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-            <Button variant="primary" disabled={busy || !ready} onClick={() => void loadRequests()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
+            <RequestDate label="Từ ngày duyệt" value={from} onChange={setFrom} />
+            <RequestDate label="Đến ngày duyệt" value={to} onChange={setTo} />
+            <Button variant="primary" disabled={busy || !ready || !from || !to} onClick={() => void loadRequests()}>{busy ? "Đang tải…" : "Tải dữ liệu"}</Button>
           </> : <>
             <label><span>Năm</span><input className="request-year" type="number" min="2000" max="9999" value={year}
               onChange={(event) => setYear(event.target.value)} /></label>
             <Button variant="primary" disabled={busy} onClick={() => void loadStatistics()}>{busy ? "Đang tải…" : "Xem thống kê"}</Button>
-            <Button disabled={busy} onClick={() => { setMode("requests"); setTable(emptyTable); setRequestId(""); setError(""); }}>Quay lại QLYC</Button>
           </>}
-          {mode !== "errors" && <label className="request-decimal-toggle"><input type="checkbox" checked={showDecimals}
-            onChange={event => setShowDecimals(event.target.checked)} /> Hiển thị phần thập phân</label>}
         </div>
         <div className="request-tracking-heading">
           <strong>{mode === "statistics" ? "Request Processing Statistics" : mode === "errors" ? "Danh sách lỗi" : "Danh sách yêu cầu"}</strong>
           {mode !== "statistics" && <>
             <span role="status">{notice}</span>
-            <div className="request-freeze">Đóng băng cột
-              <Select floating label="Đóng băng cột" value={freeze} onChange={setFreeze} options={[
-                { value: "0", label: "Không" }, { value: "1", label: "Số yêu cầu" }, { value: "2", label: "Đến Dự án" },
-              ]} />
-            </div>
+            <Button disabled={!table.columns.length} onClick={() => setPinnedColumn(freeze < 0 ? table.columns[active] : "")}>
+              {freeze >= 0 ? "Bỏ đóng băng cột" : "Đóng băng đến cột " + (table.columns[active] ?? "đang chọn")}
+            </Button>
           </>}
           <span>{table.rows.length ? `${table.rows.length} dòng` : "Chưa có dữ liệu"}</span>
         </div>
         {error && <p className="request-tracking-error" role="alert">{error}</p>}
         {!ready ? <div className="empty" role="status">Đang kiểm tra kết nối QLYC…</div>
-          : mode === "statistics" ? table.columns.length ? <StatisticsGrid table={table} showDecimals={showDecimals} /> : <div className="empty">Chưa có dữ liệu thống kê.</div>
-          : mode === "errors" ? <div className="request-tracking-content request-errors" data-freeze={freeze}>
-              {table.rows.length ? <DataGrid table={table} rangeSelection /> :
+          : mode === "statistics" ? table.columns.length ? <StatisticsGrid table={table} /> : <div className="empty">Chưa có dữ liệu thống kê.</div>
+          : mode === "errors" ? <div className="request-tracking-content request-errors" ref={panel}>
+              {table.rows.length ? <DataGrid table={sorted} actions={actions} rangeSelection /> :
                 <div className="empty">{busy ? "Đang tải lỗi…" : "Không có lỗi phù hợp."}</div>}
             </div>
-          : <div className="request-tracking-content" data-freeze={freeze}>
-            {table.columns.length ? <DataGrid table={table} rangeSelection
+          : <div className="request-tracking-content" ref={panel} style={{ "--split": split + "%" } as React.CSSProperties}>
+            {table.columns.length ? <DataGrid table={sorted} actions={actions} rangeSelection
               renderCell={(column, value) => {
                 if (column === "Trạng thái") return <span className="request-code-chip">{value}</span>;
                 if (column === "Hạn hoàn thành" && dueDates.includes(inputDate(value)))
@@ -593,7 +810,18 @@ export function RequestTracking({ onClose, initialMode }: {
               onRow={row => setRequestId(row[requestIdIndex]?.trim() ?? "")}
               rowClassName={row => requestId && row[requestIdIndex]?.trim() === requestId ? "request-selected" : undefined} />
               : <div className="empty">{busy ? "Đang tải dữ liệu…" : "Chọn điều kiện rồi tải dữ liệu."}</div>}
-            <RequestCategories key={JSON.stringify([requestRevision, requestId])} requestId={requestId} showDecimals={showDecimals}
+            <input className="request-divider" type="range" min={25} max={75} value={split}
+              aria-label="Kích thước danh sách yêu cầu" onChange={e => setSplit(Number(e.target.value))}
+              title="Kéo để đổi kích thước · Nhấp đúp để đặt lại"
+              onPointerDown={e => { e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={e => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const rect = panel.current!.getBoundingClientRect();
+                const ratio = window.innerWidth <= 960 ? (e.clientY - rect.top) / rect.height : (e.clientX - rect.left) / rect.width;
+                setSplit(Math.max(25, Math.min(75, Math.round(100 * ratio))));
+              }}
+              onDoubleClick={() => setSplit(60)} />
+            <RequestCategories key={JSON.stringify([requestRevision, requestId])} requestId={requestId}
               busy={busy} status={field("Trạng thái")} details={{
                 developer: field("Người xử lý"), tester: field("Tester"),
                 start: inputDate(field("LT dự kiến từ")), end: inputDate(field("LT dự kiến đến")),
