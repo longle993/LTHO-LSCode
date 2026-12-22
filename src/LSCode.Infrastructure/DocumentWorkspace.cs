@@ -164,9 +164,10 @@ public sealed class DocumentWorkspace(TimeProvider clock) : IDocumentWorkspace, 
         .Select(entry => new Entry(entry.FullName, entry.Name, entry is DirectoryInfo)).OrderByDescending(e => e.Directory).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToArray(), ct);
     public Task<string[]> FilesAsync(string path, CancellationToken ct) => Task.Run(() => WorkspaceFileIndex.Files(path, ct).Take(100000).ToArray(), ct);
     public async Task<object> SearchAsync(string path, string query, bool regex, bool matchCase,
-        Dictionary<string, string> buffers, CancellationToken ct, bool firstPerFile = false, string fileName = "", IProgress<object>? progress = null)
+        Dictionary<string, string> buffers, CancellationToken ct, bool firstPerFile = false, string fileName = "", IProgress<object>? progress = null, bool hideF = false)
     {
         var files = WorkspaceFileIndex.Files(path, ct, textOnly: query.Length > 0);
+        if (hideF) files = files.Where(file => !file.EndsWith(".f", StringComparison.OrdinalIgnoreCase));
         if (fileName.Length > 0)
             files = files.Where(file => Path.GetFileName(file).Contains(fileName, StringComparison.OrdinalIgnoreCase));
         if (query.Length == 0)

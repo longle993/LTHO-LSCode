@@ -101,7 +101,7 @@ internal sealed class ExecuteStudioCommandHandler(
                     ? bufferElement.Deserialize<Dictionary<string, string>>(Json) ?? []
                     : [];
                 return await documents.SearchAsync(Text("path"), Text("query"), Flag("regex"), Flag("matchCase"), buffers,
-                    cancellationToken, Flag("firstPerFile"), Text("fileName"), request.Progress);
+                    cancellationToken, Flag("firstPerFile"), Text("fileName"), request.Progress, Flag("hideF"));
             case "recovery.load":
                 return await documents.RecoverAsync(cancellationToken);
             case "recovery.save":

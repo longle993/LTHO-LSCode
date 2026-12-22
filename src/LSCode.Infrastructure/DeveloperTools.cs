@@ -527,8 +527,9 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
             case "sql.execute":
                 var executionTarget = Target(p);
                 QueryResult result;
-                var readUncommitted = B("readUncommitted") || SettingsStore.Load().SqlReadUncommitted;
-                try { result = await SqlRunner.ExecuteAsync(executionTarget.ConnectionString, S("sql"), ct, readUncommitted); }
+                var sqlSettings = SettingsStore.Load();
+                var readUncommitted = B("readUncommitted") || sqlSettings.SqlReadUncommitted;
+                try { result = await SqlRunner.ExecuteAsync(executionTarget.ConnectionString, S("sql"), ct, readUncommitted, !sqlSettings.SqlValidateBeforeExecution, sqlSettings.SqlValidateBeforeExecution); }
                 catch (SqlExecutionException ex) when (ct.IsCancellationRequested) { throw new OperationCanceledException("Đã dừng query.", ex, ct); }
                 // An earlier batch can commit a schema change before a later batch fails or is cancelled.
                 finally { SqlSchemaCompletion.Invalidate(executionTarget); }

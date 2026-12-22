@@ -272,13 +272,13 @@ static class FixtureApp
             }
 
             foreach ($sameContents in @($true, $false)) {
-                Test-Case "P3 unlisted .NET DAC alias (matching contents: $sameContents)" {
-                    Use-Fixture "unlisted DAC alias $sameContents" 'ready' {
+                Test-Case "P3 unlisted snippet asset (matching contents: $sameContents)" {
+                    Use-Fixture "unlisted snippet $sameContents" 'ready' {
                         param($f)
-                        $alias = 'mscordaccore_amd64_amd64_10.0.1526.53008.dll'
+                        $alias = 'Assets/viewsrcsnippet.xml'
                         $destination = Join-Path $f.Install $alias
                         $source = Join-Path $f.Prepared $alias
-                        Set-Content -LiteralPath $source -Value 'fixture package DAC'
+                        Set-Content -LiteralPath $source -Value 'fixture package snippet'
                         if ($sameContents) { Copy-Item -LiteralPath $source -Destination $destination }
                         else { Set-Content -LiteralPath $destination -Value 'different local contents' }
                         $manifestPath = Join-Path $f.Prepared $manifestName

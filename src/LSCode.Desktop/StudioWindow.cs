@@ -394,7 +394,7 @@ public sealed class StudioWindow : Window
         catch (Exception ex)
         {
             var code = ex switch { OperationCanceledException => "cancelled", LSCode.Core.FileConflictException => "file_conflict", DocumentReadOnlyException => "file_readonly", NotSupportedException => "unsupported", _ => "failed" };
-            var details = ex is LSCode.Shell.Services.SqlExecutionException sqlError ? sqlError.Errors : null;
+            var details = ex is LSCode.Shell.Services.SqlExecutionException sqlError ? new { errors = sqlError.Errors, messages = sqlError.Messages } : null;
             if (request != null) Reply(new(1, request.RequestId, null, new(code, ex.Message, details)));
         }
     }

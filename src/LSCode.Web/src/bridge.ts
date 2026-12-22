@@ -57,6 +57,7 @@ export type Settings = {
   profiler18Path: string;
   profilerDebugPreference?: boolean | null;
   sqlReadUncommitted?: boolean;
+  sqlValidateBeforeExecution?: boolean;
   standardCatalogUser?: string;
   programUserAdminDefault?: boolean;
   shortcuts: Record<string, string[]>;
