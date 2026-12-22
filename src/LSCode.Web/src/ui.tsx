@@ -371,6 +371,7 @@ export function DataGrid({
   onSelectionChange,
   onRowContextMenu,
   freezeColumns = false,
+  goToColumns = false,
   rangeSelection = false,
   followEnd = false,
   rowOffset = 0,
@@ -384,6 +385,7 @@ export function DataGrid({
   onSelectionChange?: (rows: number[]) => void;
   onRowContextMenu?: (row: number, event: React.MouseEvent<HTMLTableRowElement>) => void;
   freezeColumns?: boolean;
+  goToColumns?: boolean;
   rangeSelection?: boolean;
   followEnd?: boolean;
   rowOffset?: number;
@@ -398,6 +400,32 @@ export function DataGrid({
   }>();
   const [copyError, setCopyError] = useState("");
   const grid = useRef<HTMLDivElement>(null);
+  const [columnQuery, setColumnQuery] = useState<string>();
+  const columnListId = useId();
+  const matchingColumns = columnQuery === undefined ? [] : table.columns.filter(name =>
+    name.toLowerCase().includes(columnQuery.trim().toLowerCase()));
+  const chosenColumn = columnQuery === undefined || !columnQuery.trim() ? undefined :
+    matchingColumns.find(name => name.toLowerCase() === columnQuery.trim().toLowerCase()) ??
+      (matchingColumns.length === 1 ? matchingColumns[0] : undefined);
+  function closeColumnPicker() {
+    setColumnQuery(undefined);
+    requestAnimationFrame(() => grid.current?.focus({ preventScroll: true }));
+  }
+  function goToColumn() {
+    if (chosenColumn === undefined) return;
+    const column = table.columns.indexOf(chosenColumn);
+    const element = grid.current;
+    const header = element?.querySelector<HTMLTableCellElement>(`thead th:nth-child(${column + 2})`);
+    if (!element || !header) return;
+    select(0, column, false, "column");
+    if (column > frozenThrough) {
+      const frozenWidth = (frozenOffsets.at(-1) ?? 0) +
+        (frozenThrough >= 0 ? element.querySelector<HTMLTableCellElement>(`thead th:nth-child(${frozenThrough + 2})`)?.offsetWidth ?? 0 : 0);
+      const bounds = element.getBoundingClientRect();
+      element.scrollLeft += header.getBoundingClientRect().left - bounds.left - frozenWidth;
+    }
+    closeColumnPicker();
+  }
   const [freezeMenu, setFreezeMenu] = useState<{ column: number; x: number; y: number }>();
   const [frozenThrough, setFrozenThrough] = useState(-1);
   const [frozenOffsets, setFrozenOffsets] = useState<number[]>([]);
@@ -555,6 +583,7 @@ export function DataGrid({
   return (
     <div
       ref={grid}
+      data-grid-goto={goToColumns || undefined}
       className={rangeSelection ? "data-grid data-grid-range" : "data-grid"}
       tabIndex={0}
       aria-label={rangeSelection
@@ -608,6 +637,13 @@ export function DataGrid({
         cancelAnimationFrame(dragFrame.current);
       }}
       onKeyDown={(e) => {
+        if (goToColumns && table.columns.length && (e.ctrlKey || e.metaKey) &&
+            !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g" && columnQuery === undefined) {
+          e.preventDefault();
+          e.stopPropagation();
+          setColumnQuery("");
+          return;
+        }
         onInspect?.();
         if (
           (e.ctrlKey || e.metaKey) &&
@@ -775,6 +811,22 @@ export function DataGrid({
           )}
         </tbody>
       </table>
+      {columnQuery !== undefined && <Modal title="Đi đến trường" onClose={closeColumnPicker}
+        className="table-goto-modal">
+        <form className="tool-body" onSubmit={event => { event.preventDefault(); goToColumn(); }}>
+          <label>Tên trường
+            <input autoFocus list={columnListId} placeholder="Nhập hoặc chọn trường…"
+              value={columnQuery} onChange={event => setColumnQuery(event.target.value)} />
+          </label>
+          <datalist id={columnListId}>
+            {matchingColumns.slice(0, 40).map((column, index) => <option key={index} value={column} />)}
+          </datalist>
+          <div className="flex justify-end gap-2">
+            <Button type="button" onClick={closeColumnPicker}>Hủy</Button>
+            <Button type="submit" variant="primary" disabled={chosenColumn === undefined}>Nhận</Button>
+          </div>
+        </form>
+      </Modal>}
       {freezeMenu && createPortal(
         <div role="menu" className="table-action-menu result-freeze-menu" style={{ position: "fixed", left: freezeMenu.x, top: freezeMenu.y }}>
           <Button autoFocus role="menuitem" variant="ghost" onClick={() => {

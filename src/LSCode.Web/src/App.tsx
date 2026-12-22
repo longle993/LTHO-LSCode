@@ -2373,7 +2373,7 @@ export default function App({
         (key === "Ctrl+Space" && e.target.closest('.table-inspection [role="combobox"]') ||
           key === "F2" && e.target.closest(".project-file-tree, .table-data-grid") ||
           key === "F8" && e.target.closest(".table-data-grid") ||
-          key === "Ctrl+G" && e.target.closest(".table-inspection") ||
+          key === "Ctrl+G" && e.target.closest(".table-inspection, [data-grid-goto]") ||
           key === "Ctrl+S" && e.target.closest(".table-inspection, .advance-note"))) return;
       if (key === "Ctrl+G" && tableTab) {
         e.preventDefault();
@@ -4502,7 +4502,7 @@ export default function App({
             {panel && <div className="bottom-tab-content" tabIndex={0}
               onClick={event => {
                 if (event.target instanceof HTMLElement &&
-                    !event.target.closest("button, input, textarea, select, a, [contenteditable=true]"))
+                    !event.target.closest("button, input, textarea, select, a, [contenteditable=true], [data-grid-goto]"))
                   event.currentTarget.focus({ preventScroll: true });
               }}
               onKeyDown={event => {
@@ -4547,7 +4547,7 @@ export default function App({
                     Đang thực thi query…
                   </div>
                 ) : result?.tables[resultIndex] ? (
-                  <DataGrid key={activeId + ":" + resultIndex} table={result.tables[resultIndex]} rangeSelection freezeColumns />
+                  <DataGrid key={activeId + ":" + resultIndex} table={result.tables[resultIndex]} rangeSelection freezeColumns goToColumns />
                 ) : (
                   <div className="panel-empty">
                     <Database size={22} strokeWidth={1.5} />
