@@ -2773,18 +2773,57 @@ export default function App({
     setSuppressControllerFileSelection(true);
     void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType, false, menuKind, node.entry.caption));
   }
+  type CsvMode = "current" | "files" | "zip";
+  const [csvExport, setCsvExport] = useState<{ tables: Table[]; index: number; mode: CsvMode; names: string[]; remember: boolean }>();
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvError, setCsvError] = useState("");
   function exportCsv() {
     if (!result?.tables[resultIndex]) return;
-    const table = result.tables[resultIndex];
-    // Excel uses the UTF-8 BOM to recognize Unicode when opening a CSV directly.
-    const csv = "\uFEFF" + [table.columns, ...table.rows]
-      .map((row) =>
-        row.map((v) => '"' + (v ?? "").replaceAll('"', '""') + '"').join(","),
-      )
-      .join("\r\n");
-    void guard(async () => {
-      await request("text.export", { name: "results.csv", text: csv });
-    });
+    setCsvError("");
+    const saved = localStorage.getItem("lscode.csvExportMode");
+    const mode = saved === "files" || saved === "zip" ? saved : "current";
+    setCsvExport({ tables: result.tables, index: resultIndex, mode,
+      names: result.tables.map((_, index) => `Bang-${index + 1}`), remember: saved !== null });
+  }
+  async function saveCsvExport() {
+    if (!csvExport || csvBusy) return;
+    setCsvError("");
+    const { mode, names, tables, index, remember } = csvExport;
+    const csvText = (table: Table) => [table.columns, ...table.rows].map(row =>
+      row.map(value => '"' + (value ?? "").replaceAll('"', '""') + '"').join(",")).join("\r\n");
+    const files: Record<string, string> = Object.create(null);
+    if (mode !== "current") {
+      const seen = new Set<string>();
+      for (const [i, table] of tables.entries()) {
+        const base = names[i].trim().replace(/\.csv$/i, "");
+        if (!base || /[<>:"/\\|?*]/.test(base) || /[. ]$/.test(base) ||
+            /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(base)) {
+          setCsvError(`Tên file của bảng ${i + 1} không hợp lệ.`);
+          return;
+        }
+        if (seen.has(base.toLowerCase())) {
+          setCsvError(`Bảng ${i + 1} trùng tên file “${base}.csv”. Hãy nhập tên khác.`);
+          return;
+        }
+        seen.add(base.toLowerCase());
+        files[base + ".csv"] = csvText(table);
+      }
+    }
+    setCsvBusy(true);
+    try {
+      const destination = mode === "current"
+        ? await request<string | null>("text.export", { name: `Bang-${index + 1}.csv`, text: "\uFEFF" + csvText(tables[index]) })
+        : await request<string | null>("csv.export", { mode, files });
+      if (!destination) return;
+      if (remember) localStorage.setItem("lscode.csvExportMode", mode);
+      else localStorage.removeItem("lscode.csvExportMode");
+      setStatus("Đã xuất CSV.");
+      setCsvExport(undefined);
+    } catch (error) {
+      setCsvError((error as Error).message);
+    } finally {
+      setCsvBusy(false);
+    }
   }
   async function clearProjectHistory(owner?: Project) {
     await request("project.history.clear", { id: owner?.id });
@@ -4508,7 +4547,7 @@ export default function App({
                     Đang thực thi query…
                   </div>
                 ) : result?.tables[resultIndex] ? (
-                  <DataGrid key={activeId + ":" + resultIndex} table={result.tables[resultIndex]} rangeSelection />
+                  <DataGrid key={activeId + ":" + resultIndex} table={result.tables[resultIndex]} rangeSelection freezeColumns />
                 ) : (
                   <div className="panel-empty">
                     <Database size={22} strokeWidth={1.5} />
@@ -4566,6 +4605,42 @@ export default function App({
         <span>{active?.newline ?? "CRLF"}</span>
         <span>{active ? language(active.name).toUpperCase() : "LS CODE"}</span>
       </footer>
+      {csvExport && <Modal title="Xuất CSV" onClose={() => { if (!csvBusy) setCsvExport(undefined); }}>
+        <form className="tool-body" onSubmit={event => { event.preventDefault(); void guard(saveCsvExport); }}>
+          <div>
+            <div>Chế độ xuất CSV</div>
+            <Select floating label="Chế độ xuất CSV" value={csvExport.mode} disabled={csvBusy}
+              options={[
+                { value: "current", label: "Chỉ bảng hiện tại" },
+                { value: "files", label: "Mỗi bảng một file CSV" },
+                { value: "zip", label: "Tất cả bảng trong một file ZIP" },
+              ]}
+              onChange={mode => {
+                setCsvError("");
+                setCsvExport({ ...csvExport, mode: mode as CsvMode });
+              }} />
+          </div>
+          {csvExport.mode !== "current" && <div className="csv-export-names">
+            {csvExport.names.map((name, index) => <label key={index}>
+              <span>Bảng {index + 1}</span>
+              <input aria-label={`Tên file bảng ${index + 1}`} value={name} disabled={csvBusy}
+                onChange={event => {
+                  setCsvError("");
+                  setCsvExport({ ...csvExport, names: csvExport.names.map((item, i) =>
+                    i === index ? event.target.value : item) });
+                }} />
+              <span>.csv</span>
+            </label>)}
+          </div>}
+          {csvError && <p role="alert" className="error-text">{csvError}</p>}
+          <label className="inline-checks"><input type="checkbox" checked={csvExport.remember} disabled={csvBusy}
+            onChange={event => setCsvExport({ ...csvExport, remember: event.target.checked })} /> Nhớ cách xuất</label>
+          <div className="dialog-actions">
+            <Button type="button" disabled={csvBusy} onClick={() => setCsvExport(undefined)}>Hủy</Button>
+            <Button type="submit" variant="primary" disabled={csvBusy}>{csvBusy ? "Đang xuất…" : "Xuất CSV"}</Button>
+          </div>
+        </form>
+      </Modal>}
       {palette && (
         <Palette
           kind={palette}

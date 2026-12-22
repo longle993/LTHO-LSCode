@@ -4890,3 +4890,18 @@ button.db-row { padding:5px 6px; margin:0; white-space:nowrap; gap:6px; }
 .workspace-search-results::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--foreground) 50%, transparent);
 }
+
+.csv-export-names { display: grid; gap: 8px; max-height: 40vh; overflow: auto; }
+.csv-export-names label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+
+.result-freeze-menu[role="menu"] {
+  z-index: 10000;
+  width: 240px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  background: var(--surface);
+}
+.result-freeze-menu .button {
+  min-height: 40px;
+  padding-inline: 10px;
+}

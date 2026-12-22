@@ -370,6 +370,7 @@ export function DataGrid({
   selectedRows,
   onSelectionChange,
   onRowContextMenu,
+  freezeColumns = false,
   rangeSelection = false,
   followEnd = false,
   rowOffset = 0,
@@ -382,6 +383,7 @@ export function DataGrid({
   selectedRows?: number[];
   onSelectionChange?: (rows: number[]) => void;
   onRowContextMenu?: (row: number, event: React.MouseEvent<HTMLTableRowElement>) => void;
+  freezeColumns?: boolean;
   rangeSelection?: boolean;
   followEnd?: boolean;
   rowOffset?: number;
@@ -396,6 +398,42 @@ export function DataGrid({
   }>();
   const [copyError, setCopyError] = useState("");
   const grid = useRef<HTMLDivElement>(null);
+  const [freezeMenu, setFreezeMenu] = useState<{ column: number; x: number; y: number }>();
+  const [frozenThrough, setFrozenThrough] = useState(-1);
+  const [frozenOffsets, setFrozenOffsets] = useState<number[]>([]);
+  useLayoutEffect(() => {
+    if (frozenThrough < 0 || !grid.current) return;
+    const headers = Array.from(grid.current.querySelectorAll("thead th")).slice(0, frozenThrough + 2);
+    const measure = () => {
+      let left = 0;
+      setFrozenOffsets(headers.map(header => {
+        const offset = left;
+        left += header.getBoundingClientRect().width;
+        return offset;
+      }));
+    };
+    const observer = new ResizeObserver(measure);
+    headers.forEach(header => observer.observe(header));
+    measure();
+    return () => observer.disconnect();
+  }, [frozenThrough, table.columns]);
+  useEffect(() => {
+    if (!freezeMenu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" :
+          !(event.target instanceof Element && event.target.closest(".result-freeze-menu"))) setFreezeMenu(undefined);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [freezeMenu]);
+  const frozenStyle = (index: number, header = false): React.CSSProperties | undefined =>
+    frozenThrough >= 0 && index <= frozenThrough + 1 && frozenOffsets[index] !== undefined
+      ? { position: "sticky", left: frozenOffsets[index], zIndex: header ? 3 : 1, backgroundColor: "var(--surface)" }
+      : undefined;
   const drag = useRef<{
     pointer: number;
     kind: "cell" | "row";
@@ -594,7 +632,7 @@ export function DataGrid({
       <table>
         <thead>
           <tr>
-            <th className="row-number">
+            <th style={frozenStyle(0, true)} className="row-number">
               {onSelectionChange ? (
                 <button
                   className="grid-row-select"
@@ -617,6 +655,17 @@ export function DataGrid({
             {table.columns.map((c, i) => (
               <th
                 key={i}
+                style={frozenStyle(i + 1, true)}
+                onContextMenu={freezeColumns ? event => {
+                  event.preventDefault();
+                  const menuHeight = frozenThrough >= 0 ? 100 : 56;
+                  setFreezeMenu({
+                    column: i,
+                    x: Math.max(8, Math.min(event.clientX, innerWidth - 248)),
+                    y: event.clientY + menuHeight + 8 > innerHeight
+                      ? Math.max(8, event.clientY - menuHeight) : event.clientY + 4,
+                  });
+                } : undefined}
                 tabIndex={0}
                 title="Chọn cột · Ctrl+C sao chép"
                 onClick={(e) => select(0, i, e.shiftKey, "column")}
@@ -660,6 +709,7 @@ export function DataGrid({
             >
               <td
                 className="row-number"
+                style={frozenStyle(0)}
                 data-grid-row={rangeSelection ? first + i : undefined}
                 data-grid-column={rangeSelection ? -1 : undefined}
                 title="Chọn dòng · Ctrl+C sao chép"
@@ -691,6 +741,7 @@ export function DataGrid({
               {row.map((v, k) => (
                 <td
                   key={k}
+                  style={frozenStyle(k + 1)}
                   data-grid-row={rangeSelection ? first + i : undefined}
                   data-grid-column={rangeSelection ? k : undefined}
                   title={v ?? "NULL"}
@@ -724,6 +775,19 @@ export function DataGrid({
           )}
         </tbody>
       </table>
+      {freezeMenu && createPortal(
+        <div role="menu" className="table-action-menu result-freeze-menu" style={{ position: "fixed", left: freezeMenu.x, top: freezeMenu.y }}>
+          <Button autoFocus role="menuitem" variant="ghost" onClick={() => {
+            setFrozenThrough(freezeMenu.column);
+            setFreezeMenu(undefined);
+            grid.current?.focus({ preventScroll: true });
+          }}>Khóa đến cột này</Button>
+          {frozenThrough >= 0 && <Button role="menuitem" variant="ghost" onClick={() => {
+            setFrozenThrough(-1);
+            setFreezeMenu(undefined);
+            grid.current?.focus({ preventScroll: true });
+          }}>Bỏ khóa cột</Button>}
+        </div>, window.document.body)}
       {table.rows.length === 0 && (
         <div className="empty">Không có dòng dữ liệu.</div>
       )}
