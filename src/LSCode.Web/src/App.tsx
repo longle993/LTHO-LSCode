@@ -470,6 +470,8 @@ export default function App({
     [nav, setNav] = useState("files"),
     [side, setSide] = useState(window.innerWidth > 780),
     [hideF, setHideF] = useState(false),
+    [treeFilter, setTreeFilter] = useState(""),
+    [hideSearchF, setHideSearchF] = useState(false),
     [split, setSplit] = useState(false),
     [panel, setPanel] = useState(true);
   const [trackingMode, setTrackingMode] = useState<"requests" | "errors" | "statistics">("requests");
@@ -909,7 +911,7 @@ export default function App({
       setSearchError("");
       setSearchStopped(false);
       const op = operation<Hit[]>("workspace.search", {
-        path: searchRoot, query: search.trim() ? search : "", fileName: fileName.trim(), regex, matchCase, firstPerFile: true, stream: true,
+        path: searchRoot, query: search.trim() ? search : "", fileName: fileName.trim(), regex, matchCase, firstPerFile: true, stream: true, hideF: hideSearchF,
         buffers: Object.fromEntries(latest.current.tabs.flatMap(tab => {
           if (!tab.path || !pathIsWithin(tab.path, searchRoot)) return [];
           const text = textOf(tab);
@@ -944,7 +946,10 @@ export default function App({
       stopSearch.current = undefined;
       cancel();
     };
-  }, [side, nav, searchRoot, search, fileName, regex, matchCase]);
+  }, [side, nav, searchRoot, search, fileName, regex, matchCase, hideSearchF]);
+  useEffect(() => {
+    if (searchSubmitted) submitSearch.current?.();
+  }, [hideSearchF]);
   useEffect(() => {
     document
       .querySelector('.sidebar [aria-current="page"]')
@@ -1798,16 +1803,19 @@ export default function App({
         `${r.durationMs.toFixed(0)} ms · ${r.tables.reduce((sum, t) => sum + t.rows.length, 0)} dòng${r.truncated ? " · Đã giới hạn kết quả" : ""}`,
       );
     } catch (e) {
-      const failure = e as Error & {
+      type SqlErrorDetail = { line: number; message: string; procedure: string; batchStartLine?: number; number?: number };
+      type SqlFailure = Error & {
         code?: string;
-        details?: { line: number; message: string; procedure: string; batchStartLine?: number; number?: number }[];
+        details?: SqlErrorDetail[] | { errors: SqlErrorDetail[]; messages: string[] };
       };
+      const errorsOf = (error: SqlFailure) => Array.isArray(error.details) ? error.details : error.details?.errors;
+      const failure = e as SqlFailure;
       let diagnosticFailure = failure;
       let debugReran = false;
-      const firstFailureDetail = failure.details?.[0];
-      const replayable = failure.details?.some(detail =>
+      const firstFailureDetail = errorsOf(failure)?.[0];
+      const replayable = errorsOf(failure)?.some(detail =>
         !detail.procedure && safeSqlDebugReplayErrors.has(detail.number ?? 0));
-      if (failure.code !== "cancelled" && latest.current.profilerDebugActive && replayable && firstFailureDetail) {
+      if ((latest.current.settings.sqlValidateBeforeExecution ?? true) && failure.code !== "cancelled" && latest.current.profilerDebugActive && replayable && firstFailureDetail) {
         const debugOp = operation<QueryResult>("sql.debug.execute", {
           targetId,
           sql,
@@ -1827,19 +1835,25 @@ export default function App({
       queryDurationByTab.current.set(queryDocument.id, elapsed);
       if (failure.code === "cancelled") setStatus("Đã dừng query");
       else {
-        const details = diagnosticFailure.details?.length ? diagnosticFailure.details : failure.details;
+        const details = errorsOf(diagnosticFailure)?.length ? errorsOf(diagnosticFailure) : errorsOf(failure);
+        const printed = !Array.isArray(failure.details) ? failure.details?.messages ?? [] : [];
+        const lineOffset = selected ? (selection?.startLineNumber ?? 1) - 1 : 0;
         const failedResult: SqlRunResult = {
           failed: true,
           tables: [],
-          messages: details?.length
-            ? details.map((detail) => detail.message)
-            : [diagnosticFailure.message || failure.message],
+          messages: [...printed, ...(details?.length
+            ? details.map(detail => {
+                const line = detail.line > 0 ? `Dòng ${detail.line + (detail.procedure ? 0 : lineOffset)}` : "";
+                const location = [detail.procedure, line].filter(Boolean).join(" · ");
+                return location ? `${location}: ${detail.message}` : detail.message;
+              })
+            : [diagnosticFailure.message || failure.message])],
           durationMs: elapsed,
           truncated: false,
         };
         resultsByTab.current.set(queryDocument.id, failedResult);
         setStatus(debugReran ? "SQL gặp lỗi · đã chạy lại batch lỗi để debug" : "SQL gặp lỗi");
-        if (details && latest.current.profilerDebugActive)
+        if (details)
           markSqlErrors(
             queryDocument,
             details,
@@ -2384,7 +2398,7 @@ export default function App({
         (key === "Ctrl+Space" && e.target.closest('.table-inspection [role="combobox"]') ||
           key === "F2" && e.target.closest(".project-file-tree, .table-data-grid") ||
           key === "F8" && e.target.closest(".table-data-grid") ||
-          key === "Ctrl+G" && e.target.closest(".table-inspection") ||
+          key === "Ctrl+G" && e.target.closest(".table-inspection, [data-grid-goto]") ||
           key === "Ctrl+S" && e.target.closest(".table-inspection, .advance-note"))) return;
       if (key === "Ctrl+G" && tableTab) {
         e.preventDefault();
@@ -2784,18 +2798,57 @@ export default function App({
     setSuppressControllerFileSelection(true);
     void guard(() => openController(node.entry.link, false, node.entry.sysId, false, false, node.entry.menuType, false, menuKind, node.entry.caption));
   }
+  type CsvMode = "current" | "files" | "zip";
+  const [csvExport, setCsvExport] = useState<{ tables: Table[]; index: number; mode: CsvMode; names: string[]; remember: boolean }>();
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvError, setCsvError] = useState("");
   function exportCsv() {
     if (!result?.tables[resultIndex]) return;
-    const table = result.tables[resultIndex];
-    // Excel uses the UTF-8 BOM to recognize Unicode when opening a CSV directly.
-    const csv = "\uFEFF" + [table.columns, ...table.rows]
-      .map((row) =>
-        row.map((v) => '"' + (v ?? "").replaceAll('"', '""') + '"').join(","),
-      )
-      .join("\r\n");
-    void guard(async () => {
-      await request("text.export", { name: "results.csv", text: csv });
-    });
+    setCsvError("");
+    const saved = localStorage.getItem("lscode.csvExportMode");
+    const mode = saved === "files" || saved === "zip" ? saved : "current";
+    setCsvExport({ tables: result.tables, index: resultIndex, mode,
+      names: result.tables.map((_, index) => `Bang-${index + 1}`), remember: saved !== null });
+  }
+  async function saveCsvExport() {
+    if (!csvExport || csvBusy) return;
+    setCsvError("");
+    const { mode, names, tables, index, remember } = csvExport;
+    const csvText = (table: Table) => [table.columns, ...table.rows].map(row =>
+      row.map(value => '"' + (value ?? "").replaceAll('"', '""') + '"').join(",")).join("\r\n");
+    const files: Record<string, string> = Object.create(null);
+    if (mode !== "current") {
+      const seen = new Set<string>();
+      for (const [i, table] of tables.entries()) {
+        const base = names[i].trim().replace(/\.csv$/i, "");
+        if (!base || /[<>:"/\\|?*]/.test(base) || /[. ]$/.test(base) ||
+            /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(base)) {
+          setCsvError(`Tên file của bảng ${i + 1} không hợp lệ.`);
+          return;
+        }
+        if (seen.has(base.toLowerCase())) {
+          setCsvError(`Bảng ${i + 1} trùng tên file “${base}.csv”. Hãy nhập tên khác.`);
+          return;
+        }
+        seen.add(base.toLowerCase());
+        files[base + ".csv"] = csvText(table);
+      }
+    }
+    setCsvBusy(true);
+    try {
+      const destination = mode === "current"
+        ? await request<string | null>("text.export", { name: `Bang-${index + 1}.csv`, text: "\uFEFF" + csvText(tables[index]) })
+        : await request<string | null>("csv.export", { mode, files });
+      if (!destination) return;
+      if (remember) localStorage.setItem("lscode.csvExportMode", mode);
+      else localStorage.removeItem("lscode.csvExportMode");
+      setStatus("Đã xuất CSV.");
+      setCsvExport(undefined);
+    } catch (error) {
+      setCsvError((error as Error).message);
+    } finally {
+      setCsvBusy(false);
+    }
   }
   async function clearProjectHistory(owner?: Project) {
     await request("project.history.clear", { id: owner?.id });
@@ -3341,11 +3394,17 @@ export default function App({
                         {hideF ? "Hiện .f" : "Ẩn .f"}
                       </Button>
                     </div>
+                    <input className="workspace-tree-filter" type="search" aria-label="Lọc file trong cây thư mục"
+                      placeholder="Lọc tên file hoặc thư mục…" value={treeFilter}
+                      onChange={event => setTreeFilter(event.target.value)} />
                     {!controllers.length && <div className="explorer-message">Mở một chức năng ERP để xem file của controller.</div>}
                     {controllers.map((group) => {
                       const expanded = expandedController === group.id;
                       const label = controllerLabel(group);
-                      const visibleFiles = (files: string[]) => hideF ? files.filter(path => !/\.f$/i.test(path)) : files;
+                      const needle = treeFilter.trim().replaceAll("\\", "/").toLowerCase();
+                      const visibleFiles = (files: string[]) => files.filter(path =>
+                        (!hideF || !/\.f$/i.test(path)) &&
+                        (!needle || path.slice(workspace.replace(/[\\/]+$/, "").length).replaceAll("\\", "/").toLowerCase().includes(needle)));
                       const primary = visibleFiles(group.primaryFiles ?? group.files);
                       const primaryPaths = new Set(primary.map(diagnosticPathKey));
                       const related = group.primaryFiles
@@ -3368,7 +3427,7 @@ export default function App({
                               ? (paths, checked) => toggleControllerFiles(group.id, paths, checked) : undefined}
                             problemsByPath={controllerProblemsByPath(group.problems)}
                             emptyMessage={primaryLoading ? "Đang tải source chính…" :
-                              hideF && (group.primaryFiles ?? group.files).length ? "Không có file hiển thị." :
+                              (hideF || treeFilter.trim()) && (group.primaryFiles ?? group.files).length ? "Không có file hiển thị." :
                               "Chưa tìm thấy source chính."}
                             activePath={suppressControllerFileSelection ? null : active?.path}
                             onOpen={(p) => {
@@ -3511,6 +3570,11 @@ export default function App({
                       />
                       Regex
                     </label>
+                    <label>
+                      <input type="checkbox" checked={hideSearchF}
+                        onChange={event => setHideSearchF(event.target.checked)} />
+                      Ẩn .f
+                    </label>
                     <Button disabled={!searchRoot || searching || (!search.trim() && !fileName.trim())} type="submit">
                       Tìm
                     </Button>
@@ -3524,7 +3588,7 @@ export default function App({
                     )}
                   </div>
                 </form>
-                <div className="side-content">
+                <div className="side-content workspace-search-results">
                   <div className="section-label" role={searchError ? "alert" : "status"}>
                     {searching
                       ? `Đang tìm… ${hits.length} tệp khớp`
@@ -4490,8 +4554,25 @@ export default function App({
                 ))}
               </div>
             )}
-            {panel &&
-              (bottom === "results" ? (
+            {panel && <div className="bottom-tab-content" tabIndex={0}
+              onClick={event => {
+                if (event.target instanceof HTMLElement &&
+                    !event.target.closest("button, input, textarea, select, a, [contenteditable=true], [data-grid-goto]"))
+                  event.currentTarget.focus({ preventScroll: true });
+              }}
+              onKeyDown={event => {
+                if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+                    event.key.toLowerCase() !== "a" ||
+                    (event.target instanceof HTMLElement &&
+                      event.target.closest("input, textarea, select, [contenteditable=true]"))) return;
+                event.preventDefault();
+                const range = document.createRange();
+                range.selectNodeContents(event.currentTarget);
+                const selection = window.getSelection();
+                selection?.removeAllRanges();
+                selection?.addRange(range);
+              }}>
+              {bottom === "results" ? (
                 editorSearchQuery.length > 0 ? (
                   <div className="editor-search-panel" role="listbox" aria-label="Kết quả tìm trong file">
                     {editorSearch.hits.length === 0 ? (
@@ -4521,7 +4602,7 @@ export default function App({
                     Đang thực thi query…
                   </div>
                 ) : result?.tables[resultIndex] ? (
-                  <DataGrid key={activeId + ":" + resultIndex} table={result.tables[resultIndex]} rangeSelection />
+                  <DataGrid key={activeId + ":" + resultIndex} table={result.tables[resultIndex]} rangeSelection freezeColumns goToColumns />
                 ) : (
                   <div className="panel-empty">
                     <Database size={22} strokeWidth={1.5} />
@@ -4557,13 +4638,15 @@ export default function App({
                   )}
                 </div>
               ) : (
-                <pre className={result?.failed ? "messages messages-error" : "messages"}>
+                <pre aria-label="Thông báo SQL"
+                  className={result?.failed ? "messages messages-error" : "messages"}>
                   {result ? result.messages.join("\n") : "Chưa có thông báo."}
                   {result && !result.failed && (
                     <span className="messages-success">{result.messages.length > 0 ? "\n" : ""}Các lệnh đã được thực hiện thành công.</span>
                   )}
                 </pre>
-              ))}
+              )}
+            </div>}
           </section>
           </div>
         </main>
@@ -4577,6 +4660,42 @@ export default function App({
         <span>{active?.newline ?? "CRLF"}</span>
         <span>{active ? language(active.name).toUpperCase() : "LS CODE"}</span>
       </footer>
+      {csvExport && <Modal title="Xuất CSV" onClose={() => { if (!csvBusy) setCsvExport(undefined); }}>
+        <form className="tool-body" onSubmit={event => { event.preventDefault(); void guard(saveCsvExport); }}>
+          <div>
+            <div>Chế độ xuất CSV</div>
+            <Select floating label="Chế độ xuất CSV" value={csvExport.mode} disabled={csvBusy}
+              options={[
+                { value: "current", label: "Chỉ bảng hiện tại" },
+                { value: "files", label: "Mỗi bảng một file CSV" },
+                { value: "zip", label: "Tất cả bảng trong một file ZIP" },
+              ]}
+              onChange={mode => {
+                setCsvError("");
+                setCsvExport({ ...csvExport, mode: mode as CsvMode });
+              }} />
+          </div>
+          {csvExport.mode !== "current" && <div className="csv-export-names">
+            {csvExport.names.map((name, index) => <label key={index}>
+              <span>Bảng {index + 1}</span>
+              <input aria-label={`Tên file bảng ${index + 1}`} value={name} disabled={csvBusy}
+                onChange={event => {
+                  setCsvError("");
+                  setCsvExport({ ...csvExport, names: csvExport.names.map((item, i) =>
+                    i === index ? event.target.value : item) });
+                }} />
+              <span>.csv</span>
+            </label>)}
+          </div>}
+          {csvError && <p role="alert" className="error-text">{csvError}</p>}
+          <label className="inline-checks"><input type="checkbox" checked={csvExport.remember} disabled={csvBusy}
+            onChange={event => setCsvExport({ ...csvExport, remember: event.target.checked })} /> Nhớ cách xuất</label>
+          <div className="dialog-actions">
+            <Button type="button" disabled={csvBusy} onClick={() => setCsvExport(undefined)}>Hủy</Button>
+            <Button type="submit" variant="primary" disabled={csvBusy}>{csvBusy ? "Đang xuất…" : "Xuất CSV"}</Button>
+          </div>
+        </form>
+      </Modal>}
       {palette && (
         <Palette
           kind={palette}

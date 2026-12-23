@@ -64,6 +64,38 @@ internal sealed class ExecuteStudioCommandHandler(
                 if (templatePath is null) return false;
                 await File.WriteAllBytesAsync(templatePath, templateBytes, cancellationToken);
                 return true;
+            case "csv.export":
+                var csvFiles = payload.GetProperty("files").Deserialize<Dictionary<string, string>>()
+                    ?? throw new ArgumentException("Thiếu nội dung CSV.");
+                if (csvFiles.Count == 0 || csvFiles.Keys.Any(name =>
+                    name.Length == 0 || name != Path.GetFileName(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                    !name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)) ||
+                    csvFiles.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != csvFiles.Count)
+                    throw new ArgumentException("Tên các file CSV phải hợp lệ và khác nhau.");
+                if (Text("mode") == "zip")
+                {
+                    var zipPath = dialogs.SaveFile("results.zip", "ZIP (*.zip)|*.zip");
+                    if (zipPath is null) return null;
+                    await using var output = File.Create(zipPath);
+                    using var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true);
+                    foreach (var (name, content) in csvFiles)
+                    {
+                        await using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(true));
+                        await writer.WriteAsync(content.AsMemory(), cancellationToken);
+                    }
+                    return zipPath;
+                }
+                var directory = dialogs.OpenFolder();
+                if (directory is null) return null;
+                if (csvFiles.Keys.Any(name => File.Exists(Path.Combine(directory, name))))
+                    throw new IOException("Thư mục đã có file cùng tên. Hãy đổi tên file hoặc chọn thư mục khác.");
+                foreach (var (name, content) in csvFiles)
+                {
+                    await using var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write);
+                    await using var writer = new StreamWriter(output, new System.Text.UTF8Encoding(true));
+                    await writer.WriteAsync(content.AsMemory(), cancellationToken);
+                }
+                return directory;
             case "text.export":
                 var exportPath = dialogs.SaveFile(Text("name", "export.txt"));
                 if (exportPath == null) return null;
@@ -102,7 +134,7 @@ internal sealed class ExecuteStudioCommandHandler(
                     ? bufferElement.Deserialize<Dictionary<string, string>>(Json) ?? []
                     : [];
                 return await documents.SearchAsync(Text("path"), Text("query"), Flag("regex"), Flag("matchCase"), buffers,
-                    cancellationToken, Flag("firstPerFile"), Text("fileName"), request.Progress);
+                    cancellationToken, Flag("firstPerFile"), Text("fileName"), request.Progress, Flag("hideF"));
             case "recovery.load":
                 return await documents.RecoverAsync(cancellationToken);
             case "recovery.save":

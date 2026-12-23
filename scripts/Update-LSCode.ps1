@@ -262,10 +262,8 @@ function Invoke-Portable {
                 if (![IO.File]::Exists($source)) { throw "Prepared package is missing: $relative" }
             }
             if ($exists -and !$before.Files.Contains($relative)) {
-                # An overlaid portable build can leave a versioned .NET DAC from another runtime.
-                # Keep the existing file unchanged when it already contains the exact package bytes.
+                # Adopt files left by an earlier overlay when their bytes already match the package.
                 if ($after.Files.Contains($relative) -and
-                    $relative -match '^mscordaccore_amd64_amd64_[0-9]+(?:\.[0-9]+){3}\.dll$' -and
                     (File-Sha256 $destination) -ceq (File-Sha256 $source)) { continue }
                 throw "Unmanaged destination already exists: $relative"
             }

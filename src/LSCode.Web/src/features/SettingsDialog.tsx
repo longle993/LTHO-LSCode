@@ -372,6 +372,12 @@ export function SettingsDialog({
                       profilerDebugPreference: value === "default" ? null : value === "on" })} />
                 </label>
                 <label className="settings-option-row">
+                  <span>Kiểm tra cú pháp trước khi chạy</span>
+                  <input type="checkbox" checked={draft.sqlValidateBeforeExecution ?? true}
+                    onChange={event => setDraft({ ...draft, sqlValidateBeforeExecution: event.target.checked })} />
+                </label>
+                <p className="muted">Khi tắt, các câu hợp lệ trước lỗi có thể chạy và ghi dữ liệu trước khi LSCode báo lỗi.</p>
+                <label className="settings-option-row">
                   <span>SQL trong công cụ dùng READ UNCOMMITTED (giảm khóa đọc, có thể đọc dữ liệu chưa commit)</span>
                   <input type="checkbox" checked={draft.sqlReadUncommitted ?? false}
                     onChange={(event) => setDraft({ ...draft, sqlReadUncommitted: event.target.checked })} />

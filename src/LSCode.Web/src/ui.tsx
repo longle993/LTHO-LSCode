@@ -374,6 +374,8 @@ export function DataGrid({
   selectedRows,
   onSelectionChange,
   onRowContextMenu,
+  freezeColumns = false,
+  goToColumns = false,
   rangeSelection = false,
   followEnd = false,
   rowOffset = 0,
@@ -388,6 +390,8 @@ export function DataGrid({
   selectedRows?: number[];
   onSelectionChange?: (rows: number[]) => void;
   onRowContextMenu?: (row: number, event: React.MouseEvent<HTMLTableRowElement>) => void;
+  freezeColumns?: boolean;
+  goToColumns?: boolean;
   rangeSelection?: boolean;
   followEnd?: boolean;
   rowOffset?: number;
@@ -402,6 +406,68 @@ export function DataGrid({
   }>();
   const [copyError, setCopyError] = useState("");
   const grid = useRef<HTMLDivElement>(null);
+  const [columnQuery, setColumnQuery] = useState<string>();
+  const columnListId = useId();
+  const matchingColumns = columnQuery === undefined ? [] : table.columns.filter(name =>
+    name.toLowerCase().includes(columnQuery.trim().toLowerCase()));
+  const chosenColumn = columnQuery === undefined || !columnQuery.trim() ? undefined :
+    matchingColumns.find(name => name.toLowerCase() === columnQuery.trim().toLowerCase()) ??
+      (matchingColumns.length === 1 ? matchingColumns[0] : undefined);
+  function closeColumnPicker() {
+    setColumnQuery(undefined);
+    requestAnimationFrame(() => grid.current?.focus({ preventScroll: true }));
+  }
+  function goToColumn() {
+    if (chosenColumn === undefined) return;
+    const column = table.columns.indexOf(chosenColumn);
+    const element = grid.current;
+    const header = element?.querySelector<HTMLTableCellElement>(`thead th:nth-child(${column + 2})`);
+    if (!element || !header) return;
+    select(0, column, false, "column");
+    if (column > frozenThrough) {
+      const frozenWidth = (frozenOffsets.at(-1) ?? 0) +
+        (frozenThrough >= 0 ? element.querySelector<HTMLTableCellElement>(`thead th:nth-child(${frozenThrough + 2})`)?.offsetWidth ?? 0 : 0);
+      const bounds = element.getBoundingClientRect();
+      element.scrollLeft += header.getBoundingClientRect().left - bounds.left - frozenWidth;
+    }
+    closeColumnPicker();
+  }
+  const [freezeMenu, setFreezeMenu] = useState<{ column: number; x: number; y: number }>();
+  const [frozenThrough, setFrozenThrough] = useState(-1);
+  const [frozenOffsets, setFrozenOffsets] = useState<number[]>([]);
+  useLayoutEffect(() => {
+    if (frozenThrough < 0 || !grid.current) return;
+    const headers = Array.from(grid.current.querySelectorAll("thead th")).slice(0, frozenThrough + 2);
+    const measure = () => {
+      let left = 0;
+      setFrozenOffsets(headers.map(header => {
+        const offset = left;
+        left += header.getBoundingClientRect().width;
+        return offset;
+      }));
+    };
+    const observer = new ResizeObserver(measure);
+    headers.forEach(header => observer.observe(header));
+    measure();
+    return () => observer.disconnect();
+  }, [frozenThrough, table.columns]);
+  useEffect(() => {
+    if (!freezeMenu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" :
+          !(event.target instanceof Element && event.target.closest(".result-freeze-menu"))) setFreezeMenu(undefined);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [freezeMenu]);
+  const frozenStyle = (index: number, header = false): React.CSSProperties | undefined =>
+    frozenThrough >= 0 && index <= frozenThrough + 1 && frozenOffsets[index] !== undefined
+      ? { position: "sticky", left: frozenOffsets[index], zIndex: header ? 3 : 1, backgroundColor: "var(--surface)" }
+      : undefined;
   const drag = useRef<{
     pointer: number;
     kind: "cell" | "row";
@@ -526,6 +592,7 @@ export function DataGrid({
   return (
     <div
       ref={grid}
+      data-grid-goto={goToColumns || undefined}
       className={rangeSelection ? "data-grid data-grid-range" : "data-grid"}
       tabIndex={0}
       aria-label={rangeSelection
@@ -579,6 +646,13 @@ export function DataGrid({
         cancelAnimationFrame(dragFrame.current);
       }}
       onKeyDown={(e) => {
+        if (goToColumns && table.columns.length && (e.ctrlKey || e.metaKey) &&
+            !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g" && columnQuery === undefined) {
+          e.preventDefault();
+          e.stopPropagation();
+          setColumnQuery("");
+          return;
+        }
         onInspect?.();
         if (
           (e.ctrlKey || e.metaKey) &&
@@ -603,7 +677,7 @@ export function DataGrid({
       <table>
         <thead>
           <tr>
-            <th className="row-number">
+            <th style={frozenStyle(0, true)} className="row-number">
               {onSelectionChange ? (
                 <button
                   className="grid-row-select"
@@ -626,6 +700,17 @@ export function DataGrid({
             {table.columns.map((c, i) => (
               <th
                 key={i}
+                style={frozenStyle(i + 1, true)}
+                onContextMenu={freezeColumns ? event => {
+                  event.preventDefault();
+                  const menuHeight = frozenThrough >= 0 ? 100 : 56;
+                  setFreezeMenu({
+                    column: i,
+                    x: Math.max(8, Math.min(event.clientX, innerWidth - 248)),
+                    y: event.clientY + menuHeight + 8 > innerHeight
+                      ? Math.max(8, event.clientY - menuHeight) : event.clientY + 4,
+                  });
+                } : undefined}
                 tabIndex={0}
                 aria-sort={actions?.column === i ? actions.descending ? "descending" : "ascending" : undefined}
                 title={actions ? "Bấm để sắp xếp · Ctrl+C sao chép" : "Chọn cột · Ctrl+C sao chép"}
@@ -670,6 +755,7 @@ export function DataGrid({
             >
               <td
                 className="row-number"
+                style={frozenStyle(0)}
                 data-grid-row={rangeSelection ? first + i : undefined}
                 data-grid-column={rangeSelection ? -1 : undefined}
                 title="Chọn dòng · Ctrl+C sao chép"
@@ -701,6 +787,7 @@ export function DataGrid({
               {row.map((v, k) => (
                 <td
                   key={k}
+                  style={frozenStyle(k + 1)}
                   data-grid-row={rangeSelection ? first + i : undefined}
                   data-grid-column={rangeSelection ? k : undefined}
                   title={v ?? "NULL"}
@@ -734,6 +821,35 @@ export function DataGrid({
           )}
         </tbody>
       </table>
+      {columnQuery !== undefined && <Modal title="Đi đến trường" onClose={closeColumnPicker}
+        className="table-goto-modal">
+        <form className="tool-body" onSubmit={event => { event.preventDefault(); goToColumn(); }}>
+          <label>Tên trường
+            <input autoFocus list={columnListId} placeholder="Nhập hoặc chọn trường…"
+              value={columnQuery} onChange={event => setColumnQuery(event.target.value)} />
+          </label>
+          <datalist id={columnListId}>
+            {matchingColumns.slice(0, 40).map((column, index) => <option key={index} value={column} />)}
+          </datalist>
+          <div className="flex justify-end gap-2">
+            <Button type="button" onClick={closeColumnPicker}>Hủy</Button>
+            <Button type="submit" variant="primary" disabled={chosenColumn === undefined}>Nhận</Button>
+          </div>
+        </form>
+      </Modal>}
+      {freezeMenu && createPortal(
+        <div role="menu" className="table-action-menu result-freeze-menu" style={{ position: "fixed", left: freezeMenu.x, top: freezeMenu.y }}>
+          <Button autoFocus role="menuitem" variant="ghost" onClick={() => {
+            setFrozenThrough(freezeMenu.column);
+            setFreezeMenu(undefined);
+            grid.current?.focus({ preventScroll: true });
+          }}>Khóa đến cột này</Button>
+          {frozenThrough >= 0 && <Button role="menuitem" variant="ghost" onClick={() => {
+            setFrozenThrough(-1);
+            setFreezeMenu(undefined);
+            grid.current?.focus({ preventScroll: true });
+          }}>Bỏ khóa cột</Button>}
+        </div>, window.document.body)}
       {table.rows.length === 0 && (
         <div className="empty">Không có dòng dữ liệu.</div>
       )}
