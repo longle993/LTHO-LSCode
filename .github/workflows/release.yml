@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 env:
-  RELEASE_VERSION: '1.2.1'
-  RELEASE_BUILD: '5'
+  RELEASE_VERSION: '1.2.2'
+  RELEASE_BUILD: '1'
 
 jobs:
   build:
