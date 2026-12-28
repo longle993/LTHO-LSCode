@@ -86,13 +86,23 @@ internal sealed class ExecuteStudioCommandHandler(
                 }
                 var directory = dialogs.OpenFolder();
                 if (directory is null) return null;
-                if (csvFiles.Keys.Any(name => File.Exists(Path.Combine(directory, name))))
-                    throw new IOException("Thư mục đã có file cùng tên. Hãy đổi tên file hoặc chọn thư mục khác.");
+                var existingCsvFiles = csvFiles.Keys
+                    .Where(name => File.Exists(Path.Combine(directory, name)))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (existingCsvFiles.Count > 0 && !dialogs.ConfirmOverwrite(
+                    $"Thư mục đã có {existingCsvFiles.Count} file CSV trùng tên. Nhấn OK để ghi đè các file này."))
+                    return null;
                 foreach (var (name, content) in csvFiles)
                 {
-                    await using var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write);
-                    await using var writer = new StreamWriter(output, new System.Text.UTF8Encoding(true));
-                    await writer.WriteAsync(content.AsMemory(), cancellationToken);
+                    var temporaryCsv = Path.Combine(directory, $".lscode-{Guid.NewGuid():N}.tmp");
+                    try
+                    {
+                        await using (var writer = new StreamWriter(new FileStream(temporaryCsv, FileMode.CreateNew), new System.Text.UTF8Encoding(true)))
+                            await writer.WriteAsync(content.AsMemory(), cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        File.Move(temporaryCsv, Path.Combine(directory, name), overwrite: existingCsvFiles.Contains(name));
+                    }
+                    finally { File.Delete(temporaryCsv); }
                 }
                 return directory;
             case "text.export":

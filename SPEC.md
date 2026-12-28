@@ -1,5 +1,9 @@
 # Mục tiêu LSCode
 
+## Xuất nhiều file CSV
+
+Cho phép xuất vào thư mục đã có. Nếu có file CSV trùng tên, hiện cảnh báo trước khi ghi. Chọn OK để thay thế các file trùng sau khi ghi xong nội dung mới. Chọn Hủy để dừng lượt xuất. Các file khác trong thư mục được giữ nguyên.
+
 ## Sửa dữ liệu và tra định nghĩa SQL
 
 - Trong bảng dữ liệu, chọn ô rồi gõ để sửa. Tùy chọn tự lưu ghi thay đổi của dòng hiện có khi rời ô. Dòng mới vẫn được lưu thủ công.

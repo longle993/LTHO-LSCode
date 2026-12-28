@@ -1,5 +1,11 @@
 # Kế hoạch và nghiệm thu
 
+## YC cập nhật
+
+- [x] Bỏ nút **Cập nhật LSCode từ mã nguồn** khỏi Cài đặt, giữ luồng cập nhật từ GitHub Releases.
+- [x] Giữ xử lý chép đè file CSV và merge project hiện có.
+- [x] Build, publish staging, kiểm tra EXE và push lên `Sub-Main`.
+
 ## Sửa dữ liệu và tra định nghĩa SQL
 
 - [x] Kiểm tra bằng Playwright luồng gõ và tự lưu ở bảng mẫu có khóa duy nhất, Ctrl+Alt+D đồng bộ App/Sys, Ctrl + chuột trái mở định nghĩa từ SQL và tìm khai báo trong XML.
