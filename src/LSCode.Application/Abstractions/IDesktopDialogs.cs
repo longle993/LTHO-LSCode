@@ -6,5 +6,6 @@ public interface IDesktopDialogs
     Task<string?> PickFileAsync();
     string[] OpenFiles();
     string? OpenFolder();
+    bool ConfirmOverwrite(string message);
     string? SaveFile(string? name, string? filter = null);
 }

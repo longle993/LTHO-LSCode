@@ -33,6 +33,13 @@ Thứ tự triển khai là SQL-1 → SQL-2 → SQL-3. Bố cục A đã đượ
 - [x] Tích hợp tab công cụ, hai khung nhập và chế độ kết quả trong cùng vùng. Giữ nội dung khi chuyển tab và khi quay lại sửa.
 - [x] Kiểm tra tab So sánh trên Chromium với văn bản mẫu ở giao diện sáng và tối. Bao phủ sửa, thêm, xóa, khung trống, hai bên giống nhau, chọn tệp và chuyển tab. Chạy lại hồi quy SQL Profiler.
 - [x] Build và publish đè staging, đối chiếu các tệp giao diện đã publish và hash cấu hình tại chỗ. EXE staging đạt 14 mục kiểm tra smoke Windows.
+
+## YC cập nhật
+
+- [x] Bỏ nút **Cập nhật LSCode từ mã nguồn** khỏi Cài đặt, giữ luồng cập nhật từ GitHub Releases.
+- [x] Giữ xử lý chép đè file CSV và merge project hiện có.
+- [x] Build, publish staging, kiểm tra EXE và push lên `Sub-Main`.
+
 ## Sửa dữ liệu và tra định nghĩa SQL
 
 - [x] Kiểm tra bằng Playwright luồng gõ và tự lưu ở bảng mẫu có khóa duy nhất, Ctrl+Alt+D đồng bộ App/Sys, Ctrl + chuột trái mở định nghĩa từ SQL và tìm khai báo trong XML.

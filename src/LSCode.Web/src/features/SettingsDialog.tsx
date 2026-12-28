@@ -74,12 +74,9 @@ export function SettingsDialog({
   const [cancellingUpdate, setCancellingUpdate] = useState(false);
   const cancelRequested = useRef(false);
   const [updateError, setUpdateError] = useState("");
-  const [staging, setStaging] = useState(false);
-  const [updateLater, setUpdateLater] = useState(false);
   useEffect(() => {
     let active = true;
-    void request<{ currentVersion: string; currentBuild?: number; staging?: boolean }>("update.info").then(info => {
-      if (active) setStaging(!!info.staging);
+    void request<{ currentVersion: string; currentBuild?: number }>("update.info").then(info => {
       if (active) setUpdate(previous => previous ?? info);
     }).catch(() => {});
     return () => { active = false; };
@@ -389,12 +386,6 @@ export function SettingsDialog({
                 <div>
                   {update && <p>Phiên bản đang dùng {update.currentVersion}
                     {!!update.currentBuild && ` (bản dựng ${update.currentBuild})`}</p>}
-                  {staging && <Button type="button" disabled={updateBusy || task.busy || dirty} onClick={() => void task.run(async () => {
-                    const choice = await request<string>("window.update");
-                    if (choice === "now") await onInstallUpdate();
-                    if (choice === "later") setUpdateLater(true);
-                  })}>Cập nhật LSCode từ mã nguồn</Button>}
-                  {updateLater && <p role="status">LSCode sẽ cập nhật khi bạn đóng cửa sổ cuối cùng.</p>}
                   <Button type="button" disabled={updateBusy} onClick={() => void checkUpdate()}>
                     {updateStatus === "error" ? "Thử lại cập nhật" : "Cập nhật"}
                   </Button>
