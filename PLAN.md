@@ -808,3 +808,9 @@ Phạm vi và tiêu chí nghiệm thu nằm trong [SPEC.md](SPEC.md#check-mail--
 - [x] Tiện ích tự điền user/mật khẩu và dừng để người dùng chọn **Đơn vị** nếu trang đăng nhập có nhiều lựa chọn.
 - [x] TypeScript/Vite, build .NET, 194 WebView checks và publish Windows x64 self-contained đạt.
 - [x] Extension LSCode tự chọn đơn vị đầu tiên, tìm lại nút `LoginExtender_Ok`, tự bấm **Có** theo nội dung cảnh báo phiên đang dùng và thử lại mỗi 100 ms; bản 1.1.8 mô phỏng sự kiện Tab/blur sau khi điền tên đăng nhập để FAST nạp danh sách Đơn vị trước khi điền mật khẩu.
+
+- Bổ sung nhận diện trang đăng nhập FAST mới trong bộ mở Web Host và extension. Kiểm tra bằng fixture chuyển hướng trên Chromium và publish bản Windows staging.
+
+- Đồng bộ thư mục dò controller, hiển thị cây và chẩn đoán với Đường dẫn Mobile khi chọn menu Mobile.
+
+Khi chưa cấu hình Đường dẫn Mobile, LSCode dò thêm App_Mobile và App_Service cùng cấp với workspace và dùng App_Data/Controllers/Mobile để tìm controller. Ưu tiên App_Mobile nếu cả hai thư mục cùng có controller Mobile.

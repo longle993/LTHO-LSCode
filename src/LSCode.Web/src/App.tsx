@@ -106,6 +106,7 @@ const safeSqlDebugReplayErrors = new Set([102, 105, 137, 156, 195, 207, 208, 319
 type TableTab = { id: string; number: number; target?: Target; table?: string; projectConnection?: "pending" | "ready" };
 type ControllerProblem = EditorDiagnostic & { path: string };
 type ControllerGroup = {
+  root?: string;
   id: string;
   link: string;
   file: string;
@@ -2605,7 +2606,7 @@ export default function App({
     try {
       const response = await task.promise;
       if (activeDiagnostics.get(id) !== task ||
-          root !== latest.current.settings.workspace) return;
+          workspace !== latest.current.settings.workspace) return;
       const controllerPaths = new Set(files.map(diagnosticPathKey));
       const problems = (response?.diagnostics ?? []).filter((problem) =>
         problem.path && controllerPaths.has(diagnosticPathKey(problem.path)));
@@ -2648,7 +2649,7 @@ export default function App({
         : entry));
     for (const group of controllers.filter((entry) => entry.id === expandedController && entry.sourceState === "ready" &&
       entry.files.some((path) => diagnosticPathKey(path) === fileKey))) {
-      queueControllerDiagnostics(group.id, latest.current.settings.workspace ?? "", group.files, 650, false);
+      queueControllerDiagnostics(group.id, group.root ?? latest.current.settings.workspace ?? "", group.files, 650, false);
     }
   }
   function queueControllerDiagnostics(id: string, root: string, files: string[], delay = 500, showLoading = true) {
@@ -2675,23 +2676,28 @@ export default function App({
   }
   async function refreshControllerIndex() {
     cancelControllerWork();
-    if (workspace) await request("project.controller.invalidate", { root: workspace });
+    for (const root of new Set([workspace, project?.mobilePath?.trim(), ...controllers.map(group => group.root)]))
+      if (root) await request("project.controller.invalidate", { root });
   }
   async function openController(link: string, employeeTab = false, sysId = "", openSource = false,
     preserveNavigation = false, menuType = "", findMore = false, kind: "web" | "mobile" = "web", menuName = "") {
-    const root = workspace;
+    let root = (kind === "mobile" && project?.mobilePath?.trim()) || workspace;
     if (!root) return;
     cancelControllerWork();
     const generation = controllerRequest.current;
     const selection = controllerSelection.current;
+    if (kind === "mobile") {
+      root = await request<string>("project.mobileSourceRoot", { root: workspace, mobilePath: project?.mobilePath }) || root;
+      if (selection !== controllerSelection.current || generation !== controllerRequest.current) return;
+    }
     const id = JSON.stringify([kind, link, sysId]);
     const started = performance.now();
     const isCurrent = () => selection === controllerSelection.current && generation === controllerRequest.current &&
-      root === latest.current.settings.workspace;
+      workspace === latest.current.settings.workspace;
     setControllers(current => {
       const previous = current.find(entry => entry.id === id);
       const group: ControllerGroup = {
-        id, link, file: previous?.file ?? "", files: (findMore ? previous?.files : previous?.primaryFiles) ?? [],
+        id, root, link, file: previous?.file ?? "", files: (findMore ? previous?.files : previous?.primaryFiles) ?? [],
         kind, selectingFiles: previous?.selectingFiles, selectedFiles: previous?.selectedFiles,
         primaryFiles: previous?.primaryFiles, stores: [], problems: findMore ? previous?.problems ?? [] : [],
         sourceState: findMore ? "loading" : "primary-loading", menuType: menuType || previous?.menuType,
@@ -2708,7 +2714,7 @@ export default function App({
       setSide(true);
     }
     const task = operation<ControllerSource>("project.controller",
-      { root, link, sysId, kind, primaryOnly: !findMore, stream: !findMore }, 45_000);
+      { root, workspaceRoot: workspace, link, sysId, kind, primaryOnly: !findMore, stream: !findMore }, 45_000);
     pendingController.current = task;
     let painted = false;
     let firstFileRequested = false;
@@ -3404,19 +3410,19 @@ export default function App({
                       const needle = treeFilter.trim().replaceAll("\\", "/").toLowerCase();
                       const visibleFiles = (files: string[]) => files.filter(path =>
                         (!hideF || !/\.f$/i.test(path)) &&
-                        (!needle || path.slice(workspace.replace(/[\\/]+$/, "").length).replaceAll("\\", "/").toLowerCase().includes(needle)));
+                        (!needle || path.slice((group.root ?? workspace).replace(/[\\/]+$/, "").length).replaceAll("\\", "/").toLowerCase().includes(needle)));
                       const primary = visibleFiles(group.primaryFiles ?? group.files);
                       const primaryPaths = new Set(primary.map(diagnosticPathKey));
                       const related = group.primaryFiles
                         ? visibleFiles(group.files).filter(path => !primaryPaths.has(diagnosticPathKey(path))) : [];
                       const primaryLoading = group.sourceState === "primary-loading";
                       const finding = group.sourceState === "loading";
-                      const selectableFiles = visibleFiles(group.files).filter(path => pathIsWithin(path, workspace));
+                      const selectableFiles = visibleFiles(group.files).filter(path => pathIsWithin(path, group.root ?? workspace));
                       const selectedPaths = new Set(group.selectedFiles?.map(diagnosticPathKey));
                       const selectedFiles = selectableFiles.filter(path => selectedPaths.has(diagnosticPathKey(path)));
                       const renderTree = (files: string[], pinnedFile?: string) => (
                           <ControllerExplorer
-                            root={workspace}
+                            root={group.root ?? workspace}
                             files={files}
                             pinnedFile={pinnedFile}
                             selectedFiles={selectedFiles}
@@ -3432,7 +3438,7 @@ export default function App({
                             activePath={suppressControllerFileSelection ? null : active?.path}
                             onOpen={(p) => {
                               if (/\.(xlsx|rpt|frx)$/i.test(p)) {
-                                void guard(() => request("workspace.openTemplate", { path: p, root: workspace }));
+                                void guard(() => request("workspace.openTemplate", { path: p, root: group.root ?? workspace }));
                                 return;
                               }
                               if (!ungroupedTabControllers.has(group.id)) setExpandedTabController(group.id);
@@ -3440,7 +3446,7 @@ export default function App({
                               if (diagnostics) {
                                 pendingControllerDiagnostics.current.delete(group.id);
                                 void diagnostics.cancel().catch(() => {});
-                                queueControllerDiagnostics(group.id, workspace, group.files);
+                                queueControllerDiagnostics(group.id, group.root ?? workspace, group.files);
                               }
                               void guard(() => open(p));
                             }}
@@ -3490,7 +3496,7 @@ export default function App({
                                 Chọn
                               </Button>
                               {group.selectingFiles && <Button variant="primary" disabled={!selectedFiles.length}
-                                onClick={() => setControllerCopy({ root: workspace, files: selectedFiles })}>
+                                onClick={() => setControllerCopy({ root: group.root ?? workspace, files: selectedFiles })}>
                                 Sao chép {selectedFiles.length} file…
                               </Button>}
                             </div>
@@ -4763,7 +4769,7 @@ export default function App({
             }
           });
         }} />}
-      {controllerCopy && controllerCopy.root === workspace && <CopyControllerFilesDialog {...controllerCopy}
+      {controllerCopy && <CopyControllerFilesDialog {...controllerCopy}
         projects={projects} onClose={() => setControllerCopy(undefined)} />}
       {dialog === "projects" && (
         <ProjectDialog

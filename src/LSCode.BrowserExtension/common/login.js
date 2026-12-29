@@ -1,5 +1,5 @@
 const api = globalThis.browser ?? globalThis.chrome;
-const isLoginPage = () => /\/Main\/Login\.aspx$/i.test(location.pathname);
+const isLoginPage = () => /\/Main\/Login(?:\.aspx)?$/i.test(location.pathname);
 
 function send(message) {
   if (globalThis.browser) return api.runtime.sendMessage(message);

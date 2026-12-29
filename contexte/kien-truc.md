@@ -305,6 +305,13 @@ Fixture dùng entity ngoài file gọi `zcBIPSalesOrderFilter`, với các contr
 `App.tsx` vẫn giữ một mục nhóm cho mỗi controller, nhưng nhóm được render thành khối dọc: hàng trên là tab tên controller và số file, hàng dưới là các tab file liên quan khi nhóm mở. `styles.css` dùng màu xen kẽ theo vị trí nhóm để người dùng phân biệt nhiều controller; file thường không bị đổi hành vi. Trạng thái bỏ nhóm và menu chuột phải dùng lại state hiện có, nên không phát sinh mô hình lưu cấu hình mới.
 
 Luồng trước phiên bản 1.2.0: `ProgramLauncher` dùng Web Host 2 cho cả mở thường và mở với user mặc định. Nút **Cài Extension** mở Chrome Extensions và thư mục Chromium. Tài khoản mặc định lưu trong DPAPI theo dự án. Cơ chế vé cũ chấp nhận chuyển host khi đường dẫn phân hệ khớp. Phần [Tiện ích FAST 1.2.0](#tiện-ích-fast-120) mô tả điều kiện khớp Web Host và luồng popup hiện tại.
+
+Luồng **Mở với user mặc định** dùng vé một lần của ProgramLoginManager. Đường dẫn chức năng dạng /Main/feature mở /Main/login. Extension nhận cả /Main/login và /Main/Login.aspx, dùng cùng định danh đăng nhập trên cùng origin và thư mục dự án. Đã đối chiếu DOM trang mới ngày 29/12/2026, gồm các trường FAST LoginExtender hiện có.
+
+Menu Mobile tìm source chính và source liên quan trong Đường dẫn Mobile của dự án. Khi trường này trống, dùng workspace hiện tại.
+
+Khi chưa cấu hình Đường dẫn Mobile, LSCode dò thêm App_Mobile và App_Service cùng cấp với workspace và dùng App_Data/Controllers/Mobile để tìm controller. Ưu tiên App_Mobile nếu cả hai thư mục cùng có controller Mobile.
+
 ## Decrypt SQL
 
 Tab công cụ [SqlDefinitionTool](../src/LSCode.Web/src/features/SqlDefinitionTool.tsx) gửi tên object và ID kết nối đã đăng ký đến `schema.definitions`. [DatabaseObjectScript](../src/LSCode.Infrastructure/DatabaseObjectScript.cs) đọc metadata bằng một truy vấn có tham số trong database đó và trả kết quả theo thứ tự nhập. Định nghĩa đọc được giữ nguyên văn bản từ SQL Server. Các trường hợp mã hóa, thiếu quyền đọc, không thấy metadata và loại chưa hỗ trợ có trạng thái riêng.

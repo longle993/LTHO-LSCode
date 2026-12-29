@@ -108,7 +108,7 @@ internal sealed class ControllerSourceDiscovery
     }
 
     public ControllerSourceResult Find(string root, string link, string sysId, IProgress<object>? progress,
-        CancellationToken ct, bool primaryOnly, bool mobile)
+        CancellationToken ct, bool primaryOnly, bool mobile, string workspaceRoot = "")
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var menuLink = Uri.UnescapeDataString(link.Split('?', '#')[0]);
@@ -121,7 +121,10 @@ internal sealed class ControllerSourceDiscovery
         var main = file is not null && HasExtension(file, ".aspx") ? read(file) : "";
         var names = ProjectConventions.Controllers(main);
         var metadata = ProjectConventions.ControllerFromPageMetadata(root, sysId, link, allowWithMain: mobile);
+        if (mobile && metadata is null && Path.IsPathFullyQualified(workspaceRoot) && !Paths.Equals(root, workspaceRoot))
+            metadata = ProjectConventions.ControllerFromPageMetadata(workspaceRoot, sysId, link, allowWithMain: true);
         if (!string.IsNullOrWhiteSpace(metadata)) names = [metadata];
+        if (mobile && metadata is not null && !string.IsNullOrWhiteSpace(sysId)) names = [metadata, sysId];
         if (names.Count == 0 && !string.IsNullOrWhiteSpace(sysId)) names = [sysId];
         var stem = Path.GetFileNameWithoutExtension(file ?? menuLink);
         var related = new HashSet<string>(names.Count == 0 ? [stem] : names, Paths);
