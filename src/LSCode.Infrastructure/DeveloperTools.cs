@@ -841,8 +841,25 @@ public sealed class DeveloperTools : IDeveloperTools, IAsyncDisposable
                 var copyFiles = p.GetProperty("files").Deserialize<SourceCollection.CopyFile[]>(Json) ?? [];
                 return await Task.Run(() => SourceCollection.CopyControllerAsync(S("root"), S("destination"),
                     copyFiles, method == "controller.copy.execute", ct), ct);
+            case "project.mobileSourceRoot":
+                var configuredRoot = S("mobilePath").Trim();
+                var webRoot = S("root");
+                var searchRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredRoot.Length > 0 ? configuredRoot : webRoot));
+                var candidates = new List<string> { searchRoot };
+                if (configuredRoot.Length == 0 && Directory.GetParent(searchRoot) is { } parent)
+                    candidates.AddRange(new[] { "App_Mobile", "App_Service" }.Select(name => Path.Combine(parent.FullName, name)));
+                foreach (var candidate in candidates)
+                {
+                    foreach (var relative in new[] { Path.Combine("App_Data", "Controllers", "Mobile"),
+                        Path.Combine("AppData", "Controllers", "Mobile"), Path.Combine("Controllers", "Mobile"), "Mobile" })
+                    {
+                        var folder = Path.Combine(candidate, relative);
+                        if (Directory.Exists(folder)) return folder;
+                    }
+                }
+                return searchRoot;
             case "project.controller":
-                return controllerSources.Find(S("root"), S("link"), S("sysId"), progress, ct, B("primaryOnly"), S("kind") == "mobile");
+                return controllerSources.Find(S("root"), S("link"), S("sysId"), progress, ct, B("primaryOnly"), S("kind") == "mobile", S("workspaceRoot"));
             case "project.controller.invalidate":
                 controllerSources.Invalidate(S("root"));
                 return true;

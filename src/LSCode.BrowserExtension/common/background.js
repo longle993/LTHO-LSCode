@@ -2,7 +2,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 const memory = new Map();
 const receiving = new Set();
 const restartingFromIcon = new Set();
-const loginPath = /\/Main\/Login\.aspx$/i;
+const loginPath = /\/Main\/Login(?:\.aspx)?$/i;
 const lifetime = 8 * 60 * 60 * 1000;
 
 function call(owner, method, ...args) {
@@ -39,14 +39,15 @@ function fastLoginUrl(value, strict = false) {
   const main = /^(.*?)\/Main(?:\/|$)/i.exec(url.pathname);
   if (strict && !main) throw new Error("Tab hiện tại chưa mở một trang FAST trong thư mục Main.");
   const root = (main?.[1] ?? url.pathname).replace(/\/+$/, "");
-  url.pathname = root + "/Main/Login.aspx";
+  const modern = /\/Main\/[^/.]+\/?$/i.test(url.pathname);
+  url.pathname = root + (modern ? "/Main/login" : "/Main/Login.aspx");
   url.search = "";
   url.hash = "";
   return url;
 }
 
 function identity(url) {
-  return url.origin + url.pathname.toLowerCase();
+  return url.origin + url.pathname.replace(loginPath, "/Main/Login.aspx").toLowerCase();
 }
 
 function siteLabel(url) {

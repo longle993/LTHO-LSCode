@@ -368,3 +368,9 @@ Thanh tab tài liệu hiển thị một tab nhóm theo tên controller/menu và
 ## Mở chương trình — Host cố định — 11/12/2026
 
 Click trái nút **Mở chương trình** luôn đọc **Web Host 2** rồi mở bằng trình duyệt hệ thống. Click phải mở đúng hai lựa chọn: **Mở chương trình** và **Mở với user mặc định**. Lựa chọn thứ hai cũng dùng Web Host 2 và tài khoản đã lưu riêng theo dự án và user Windows; nút bánh răng cạnh lựa chọn này mở form nhập tên đăng nhập/mật khẩu và lưu bằng Windows DPAPI, không ghi mật khẩu vào `settings.json` hay URL. Nút **Cài Extension** mở Chrome Extensions và thư mục Chromium để người dùng chọn **Load unpacked** một lần. Sau khi cài, chuột trái icon extension sẽ mở popup native dưới icon; nếu web chưa có user theo phiên, popup hiện form tên đăng nhập/mật khẩu và nút **OK**, sau đó xóa cookie, chuyển thẳng về `Main/Login.aspx`, nạp user và đăng nhập rồi tự đóng. Menu chuột phải chọn **Cài đặt** sẽ mở popup native ở chế độ quản lý. Popup có ON/OFF, tìm phiên gần đây và nút xóa cookie thủ công. Tiện ích LSCode điền tài khoản, tự chọn **Đơn vị** đầu tiên có giá trị, bấm **Nhận** và tự xác nhận **Có** khi FAST cảnh báo tài khoản đang được sử dụng; extension vẫn chấp nhận chuyển hướng giữa hai host khi cùng phân hệ.
+
+Nút **Mở với user mặc định** phải dùng được tài khoản đã lưu cho cả trang FAST /Main/login và /Main/Login.aspx, kể cả khi máy chủ chuyển hướng giữa hai địa chỉ.
+
+Menu Mobile tìm source chính và source liên quan trong Đường dẫn Mobile của dự án. Khi trường này trống, dùng workspace hiện tại.
+
+Khi chưa cấu hình Đường dẫn Mobile, LSCode dò thêm App_Mobile và App_Service cùng cấp với workspace và dùng App_Data/Controllers/Mobile để tìm controller. Ưu tiên App_Mobile nếu cả hai thư mục cùng có controller Mobile.

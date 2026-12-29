@@ -50,6 +50,8 @@ using (var ticketHttp = new HttpClient())
 var loginUrlMethod = typeof(ProgramLoginManager).GetMethod("LoginUrl", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
 Check((string)loginUrlMethod.Invoke(null, [new Uri("https://erp.example.test/Project/Main/Feature.aspx?id=1")])! ==
     "https://erp.example.test/Project/Main/Login.aspx" &&
+    (string)loginUrlMethod.Invoke(null, [new Uri("https://erp.example.test/Project/Main/feature")])! ==
+    "https://erp.example.test/Project/Main/login" &&
     (string)loginUrlMethod.Invoke(null, [new Uri("https://erp.example.test/Project/Main")])! ==
     "https://erp.example.test/Project/Main/Login.aspx",
     "Program login derives the FAST login page from a feature URL or Main directory");
@@ -1093,6 +1095,18 @@ await using (var projectTools = new DeveloperTools())
             "Controller diagnostics honor cancellation");
     }
     Directory.CreateDirectory(Path.Combine(modernRoot, "Main"));
+    foreach (var sibling in new[] { "App_Mobile", "App_Service" })
+    {
+        var web = Path.Combine(root, "sibling-test", sibling, "Web");
+        var mobileDir = Path.Combine(Path.GetDirectoryName(web)!, sibling, "App_Data", "Controllers", "Mobile");
+        Directory.CreateDirectory(Path.Combine(mobileDir, "Grid"));
+        var fixtureFile = Path.Combine(mobileDir, "Grid", "MobileFixture.xml");
+        File.WriteAllText(fixtureFile, "<grid/>");
+        var resolved = (string)(await CallProject("project.mobileSourceRoot", new { root = web }))!;
+        var found = JsonSerializer.SerializeToElement(await CallProject("project.controller",
+            new { root = resolved, kind = "mobile", sysId = "MobileFixture", primaryOnly = true }), Protocol.Json);
+        Check(resolved == mobileDir && SourcePaths(found).Contains(fixtureFile), $"Mobile source from sibling {sibling}");
+    }
     var mobileFiles = JsonSerializer.SerializeToElement(await CallProject("project.controller",
         new { root = modernRoot, link = "", sysId = "Customer" }), Protocol.Json);
     Check(mobileFiles.GetProperty("files").EnumerateArray().Select(item => item.GetString())

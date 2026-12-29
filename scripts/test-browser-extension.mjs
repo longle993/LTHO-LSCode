@@ -82,6 +82,11 @@ async function listen() {
       res.end(JSON.stringify(ticket ?? {}));
       return;
     }
+    if (req.url === "/One/Main/Login.aspx") {
+      res.writeHead(302, { Location: "/One/Main/login" });
+      res.end();
+      return;
+    }
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(fixtureLogin);
   });

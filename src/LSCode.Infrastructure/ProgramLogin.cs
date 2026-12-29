@@ -374,8 +374,10 @@ public sealed class ProgramLoginManager : IDisposable
         var path = program.AbsolutePath;
         var main = path.EndsWith("/Main", StringComparison.OrdinalIgnoreCase) ? path.Length - 5
             : path.IndexOf("/Main/", StringComparison.OrdinalIgnoreCase);
+        var route = main >= 0 ? path[(main + 5)..].Trim('/') : "";
+        var modern = route.Length > 0 && !route.Contains('/') && !route.Contains('.');
         path = main >= 0 ? path[..(main + 1)] : path.TrimEnd('/') + "/";
-        return new UriBuilder(program) { Path = path + "Main/Login.aspx", Query = "", Fragment = "" }.Uri.AbsoluteUri;
+        return new UriBuilder(program) { Path = path + (modern ? "Main/login" : "Main/Login.aspx"), Query = "", Fragment = "" }.Uri.AbsoluteUri;
     }
 
     private static Uri ResolveProgram(LegacyProject project)
